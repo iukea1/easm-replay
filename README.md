@@ -18,7 +18,7 @@
 
 <img src="docs/images/pipeline.svg" alt="Evidence chunks are verified, normalized by a versioned pipeline and written to projection tables, one transaction per chunk, with unsupported records quarantined" width="100%">
 
-Every evidence chunk is processed in one database transaction: verify the checksum and record count, normalize each record, write observations, assets and edges (or quarantine the record), then advance the checkpoint. A crash simply resumes from the last committed chunk. See [docs/architecture.md](docs/architecture.md) for the full design.
+Every evidence chunk is processed in one database transaction: verify the checksum and record count, normalize each record, write observations, assets and edges (or quarantine the record), then advance the checkpoint. A crash simply resumes from the last committed chunk. See [docs/replayable-pipeline.md](docs/replayable-pipeline.md) for the target design (diagrams, replay modes, acceptance criteria, roadmap) and [docs/architecture.md](docs/architecture.md) for the data model.
 
 ## Quick start (Docker)
 
@@ -81,6 +81,7 @@ The database is published on `127.0.0.1:55432` (user `easm`, password `local-dev
 │   └── test_replay_postgres.py  lifecycle guarantees against real PostgreSQL
 ├── scripts/demo.sh           guided walkthrough used by `docker compose run --rm demo`
 ├── docs/
+│   ├── replayable-pipeline.md  target design, replay modes, roadmap
 │   ├── architecture.md       intended production design and data model
 │   ├── images/               diagrams used in this README
 │   └── TEST_RESULTS.md       latest verified test and demo run
