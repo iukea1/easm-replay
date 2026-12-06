@@ -50,6 +50,32 @@ services:
     image: easm-replay:test
     profiles: [test]
 
+  # BBOT scan -> evidence -> candidate projection:  make scan
+  collector:
+    build:
+      context: .
+      dockerfile: collector/Dockerfile
+    image: easm-replay-collector:local
+    platform: linux/amd64
+    profiles: [scan]
+    environment:
+      DATABASE_URL: postgresql://easm:local-dev-only@postgres:5432/easm
+      TENANT: ${TENANT:-homelab}
+      BBOT_PRESETS: ${BBOT_PRESETS-subdomain-enum}
+      BBOT_ARGS: ${BBOT_ARGS:-}
+    volumes:
+      - evidence:/data/evidence
+      - scans:/scans                 # BBOT's own scan folders (logs, csv, txt, json)
+      - bbot-home:/root/.bbot        # BBOT tool installs, cached between scans
+      - ./config:/config:ro          # targets.txt, secrets.yml, blacklist.txt
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # masscan (the portscan module) needs raw sockets; uncomment if you add -m portscan:
+    # cap_add: [NET_RAW, NET_ADMIN]
+
 volumes:
   pgdata:
   evidence:
+  scans:
+  bbot-home:

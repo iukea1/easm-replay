@@ -7,3 +7,8 @@ dist/
 # local evidence store written by the CLI
 evidence/
 .env
+
+# local collector config
+config/targets.txt
+config/secrets.yml
+config/blacklist.txt

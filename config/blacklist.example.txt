@@ -1,0 +1,2 @@
+# Optional. Copy to config/blacklist.txt: hosts, IPs or CIDRs BBOT must never touch.
+# third-party-cdn.example.com

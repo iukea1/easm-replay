@@ -32,3 +32,11 @@ jobs:
       - run: docker compose run --rm -T demo
       - if: always()
         run: docker compose down -v
+
+  collector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile scan build collector
+      - name: BBOT and easm both work inside the collector image
+        run: docker compose run --rm -T --no-deps --entrypoint sh collector -c 'bbot --version && easm --help >/dev/null && echo ok'

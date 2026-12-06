@@ -1,0 +1,3 @@
+# Copy to config/targets.txt (git-ignored) and list one domain, host, IP or CIDR per line.
+# Only scan assets you own or have written permission to test.
+example.com

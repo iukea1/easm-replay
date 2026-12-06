@@ -64,7 +64,7 @@
   <!-- C: normalize -->
   <g transform="translate(568,138)">
     <rect width="250" height="196" rx="14" fill="#0f172a" stroke="#a78bfa" stroke-opacity="0.6"/>
-    <text x="20" y="32" class="k" fill="#a78bfa">NORMALIZE · v1.0.0</text>
+    <text x="20" y="32" class="k" fill="#a78bfa">NORMALIZE · v1.1.0</text>
     <text x="20" y="60" class="ct">Events → assets + edges</text>
     <text x="20" y="92" class="m" fill="#ddd6fe">DNS_NAME       → domain</text>
     <text x="20" y="114" class="m" fill="#ddd6fe">IP_ADDRESS     → ip</text>

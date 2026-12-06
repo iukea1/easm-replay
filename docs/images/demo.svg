@@ -57,7 +57,7 @@
   </g>
 
   <path d="M502 255H556" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
-  <text x="529" y="244" text-anchor="middle" class="cb">v1.0.0</text>
+  <text x="529" y="244" text-anchor="middle" class="cb">v1.1.0</text>
 
   <!-- graph -->
   <g transform="translate(562,130)">

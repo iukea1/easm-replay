@@ -1,19 +1,27 @@
 # Test results
 
-Last verified **2026-12-06** from a clean slate (`make clean build test demo`).
+Last verified **2026-12-06** from a clean slate (`make clean build test demo scan`).
 
 | Component | Version |
 |---|---|
 | PostgreSQL (container) | 16.16 |
 | Python (runtime image) | 3.12.16 |
-| Python (local, non-Docker run) | 3.14.8 |
+| BBOT (collector image) | 3.1.0 |
 | Docker Engine / Compose | 29.10.1 / 5.8.1 |
 
-**Verified:** unit tests, PostgreSQL integration, the guided demo, and the README's CLI examples. **Not verified:** AWS/S3 (the S3 adapter has no automated test).
+**Verified:** unit tests (including native BBOT 3.x parsing), PostgreSQL integration, the guided demo, the README's CLI examples, and a live end-to-end BBOT scan, promotion and replay. **Not verified:** AWS/S3 (the S3 adapter has no automated test).
 
 ## `make test` (Docker, against PostgreSQL)
 
 ```text
+test_epoch_timestamps_become_utc (test_bbot.NativeBbot.test_epoch_timestamps_become_utc) ... ok
+test_every_event_normalizes_without_quarantine (test_bbot.NativeBbot.test_every_event_normalizes_without_quarantine) ... ok
+test_in_scope_domain_and_its_ips (test_bbot.NativeBbot.test_in_scope_domain_and_its_ips) ... ok
+test_out_of_scope_names_are_not_assets (test_bbot.NativeBbot.test_out_of_scope_names_are_not_assets) ... ok
+test_resolved_hosts_become_edges (test_bbot.NativeBbot.test_resolved_hosts_become_edges) ... ok
+test_underscore_labels_are_valid (test_bbot.NativeBbot.test_underscore_labels_are_valid) ... ok
+test_uninterpreted_types_are_kept_without_assets (test_bbot.NativeBbot.test_uninterpreted_types_are_kept_without_assets) ... ok
+test_unknown_non_bbot_types_still_quarantine (test_bbot.NativeBbot.test_unknown_non_bbot_types_still_quarantine) ... ok
 test_determinism (test_core.Core.test_determinism) ... ok
 test_immutable (test_core.Core.test_immutable) ... ok
 test_integrity (test_core.Core.test_integrity) ... ok
@@ -27,14 +35,60 @@ test_registration_is_idempotent (test_replay_postgres.ReplayLifecycle.test_regis
 test_replay_is_deterministic (test_replay_postgres.ReplayLifecycle.test_replay_is_deterministic) ... ok
 test_stale_candidate_cannot_be_promoted (test_replay_postgres.ReplayLifecycle.test_stale_candidate_cannot_be_promoted) ... ok
 test_tampered_evidence_fails_the_run (test_replay_postgres.ReplayLifecycle.test_tampered_evidence_fails_the_run) ... ok
-Ran 13 tests in 0.293s
+Ran 21 tests in 0.690s
 OK
+```
+
+## `make scan` (live, end to end)
+
+Target: `scanme.nmap.org`, which the Nmap project provides for scan testing. Run with `BBOT_PRESETS=` and `BBOT_ARGS="--strict-scope -m http"` to keep it minimal.
+
+```text
+== 1. BBOT scan 20261206T235220Z (tenant: homelab)
+   targets: scanme.nmap.org 
+   presets: none
+== 2. Register raw BBOT events as immutable evidence
+   tenants/homelab/runs/20261206T235220Z/events/000001.jsonl.gz (11 events)
+== 3. Build a candidate projection
+{
+  "candidate": {
+    "observations": 11,
+    "assets": 3,
+    "asset_edges": 2,
+    "quarantine": 0
+  },
+  "active": null
+}
+Candidate projection: 13
+Review the comparison above, then promote it:
+  make promote TENANT=homelab P=13
+```
+
+Then `make promote TENANT=homelab P=13`, and a fresh replay of the same evidence into a new projection:
+
+```json
+{
+  "candidate": {
+    "observations": 11,
+    "assets": 3,
+    "asset_edges": 2,
+    "quarantine": 0
+  },
+  "active": {
+    "observations": 11,
+    "assets": 3,
+    "asset_edges": 2,
+    "quarantine": 0
+  },
+  "added": 0,
+  "removed": 0
+}
 ```
 
 ## `make demo`
 
 ```text
-== 1. Register immutable evidence (tenant: demo-1796585215)
+== 1. Register immutable evidence (tenant: demo-1796601132)
    3 synthetic events stored as gzip JSONL, catalogued with SHA-256 and record count
 == 2. Build a projection from that evidence and promote it
 {
@@ -85,6 +139,6 @@ OK
 == 6. Quarantine gate
    refused: ValueError: quarantined records require explicit review
    the OPEN_TCP_PORT event is outside this normalizer's subset, so it was quarantined, not dropped
-   after review an operator can run: easm --tenant demo-1796585215 promote 12 --allow-quarantine
+   after review an operator can run: easm --tenant demo-1796601132 promote 12 --allow-quarantine
 Done. Browse the data: psql postgresql://easm:local-dev-only@127.0.0.1:55432/easm (schema easm)
 ```
