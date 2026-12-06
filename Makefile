@@ -4,8 +4,12 @@ COMPOSE := docker compose
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
 
-build: ## Build the runtime, test and collector images
-	$(COMPOSE) --profile cli --profile test --profile scan build
+build: ## Build all images, pulling the newest base images (incl. BBOT stable)
+	$(COMPOSE) --profile cli --profile test --profile scan build --pull
+
+update-bbot: ## Rebuild the collector on the newest BBOT stable release
+	$(COMPOSE) --profile scan build --pull collector
+	$(COMPOSE) --profile scan run --rm --no-deps --entrypoint bbot collector --version
 
 up: ## Start PostgreSQL (schema applied on first start)
 	$(COMPOSE) up -d --wait postgres
@@ -33,4 +37,4 @@ down: ## Stop containers (keeps data)
 clean: ## Stop containers and delete the database and evidence volumes
 	$(COMPOSE) down -v
 
-.PHONY: help build up demo test scan promote psql down clean
+.PHONY: help build update-bbot up demo test scan promote psql down clean

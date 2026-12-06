@@ -1,6 +1,6 @@
 # Test results
 
-Last verified **2026-12-06** from a clean slate (`make clean build test demo scan`).
+Last verified **2026-12-06** from a clean slate (`make clean build test demo scan`; BBOT image `stable` = 3.1.0, digest `sha256:ff54812b6f08`).
 
 | Component | Version |
 |---|---|

@@ -28,6 +28,7 @@ if [ -f /config/blacklist.txt ] && grep -qvE '^[[:space:]]*(#|$)' /config/blackl
 fi
 
 step "1. BBOT scan $RUN (tenant: $TENANT)"
+printf '   bbot %s in container %s\n' "$(bbot --version 2>/dev/null | tail -n 1)" "$(hostname)"
 printf '   targets: %s\n   presets: %s\n' "$(tr '\n' ' ' < "$targets")" "${PRESETS:-none}"
 # shellcheck disable=SC2086  # BBOT_ARGS is intentionally word-split
 bbot "$@" $EXTRA

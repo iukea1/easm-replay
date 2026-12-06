@@ -55,6 +55,8 @@ services:
     build:
       context: .
       dockerfile: collector/Dockerfile
+      args:
+        BBOT_TAG: ${BBOT_TAG:-stable}
     image: easm-replay-collector:local
     platform: linux/amd64
     profiles: [scan]

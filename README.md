@@ -88,11 +88,12 @@ make promote TENANT=homelab P=<projection id printed by the scan>
 
 | Setting (`.env`) | Default | Purpose |
 |---|---|---|
+| `BBOT_TAG` | `stable` | BBOT image tag. `stable` tracks the newest release; `make update-bbot` pulls it. Pin (e.g. `3.1.0`) for reproducible builds |
 | `TENANT` | `homelab` | Evidence and inventory namespace |
 | `BBOT_PRESETS` | `subdomain-enum` | Space-separated presets (`web`, `baddns`, `web-screenshots`, `nuclei-budget`, ...); list them with `docker compose run --rm --entrypoint bbot collector -lp` |
 | `BBOT_ARGS` | *(empty)* | Extra flags, e.g. `--strict-scope`, `-em dnsbrute`, `-m portscan` (also uncomment `cap_add` in `compose.yaml` for masscan) |
 
-What pipeline 1.1.0 interprets from BBOT today: in-scope `DNS_NAME`s become domains, their A/AAAA results become IPs with `resolves_to` edges, and `IP_ADDRESS` events become IPs. Every other BBOT event (URLs, open ports, technologies, findings, ...) is kept as an observation without assets: the raw evidence is retained, so a future pipeline version can replay it. BBOT publishes `linux/amd64` images only; on Apple Silicon the collector runs under emulation (slower, but it works). BBOT's own scan folders (logs, CSV, TXT) stay in the `scans` volume.
+What pipeline 1.1.0 interprets from BBOT today: in-scope `DNS_NAME`s become domains, their A/AAAA results become IPs with `resolves_to` edges, and `IP_ADDRESS` events become IPs. Every other BBOT event (URLs, open ports, technologies, findings, ...) is kept as an observation without assets: the raw evidence is retained, so a future pipeline version can replay it. BBOT always runs inside the collector container (built from the official `blacklanternsecurity/bbot` image; each scan prints its version), never on the host. BBOT publishes `linux/amd64` images only; on Apple Silicon the collector runs under emulation (slower, but it works). BBOT's own scan folders (logs, CSV, TXT) stay in the `scans` volume.
 
 ## Projection lifecycle
 
