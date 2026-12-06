@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-labelledby="t d">
+  <title id="t">Projection lifecycle and promotion gates</title>
+  <desc id="d">A projection is started with a frozen watermark, built, compared, and promoted only if it is up to date with the evidence catalog and has no unreviewed quarantined records. Promotion atomically retires the previous active projection.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#131c33"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#64748b"/>
+    </marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#fbbf24"/>
+    </marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#fb7185"/>
+    </marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#4ade80"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .h1 { font-size: 30px; font-weight: 800; fill: #f8fafc; }
+    .sub { font-size: 16px; fill: #94a3b8; }
+    .st { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; }
+    .cb { font-size: 13px; fill: #94a3b8; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; white-space: pre; }
+    .q { font-size: 13px; font-weight: 700; fill: #fde68a; }
+    .yes { font-size: 12px; font-weight: 700; fill: #4ade80; }
+    .no { font-size: 12px; font-weight: 700; }
+  </style>
+
+  <rect width="1200" height="540" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="540" rx="22" fill="url(#grid)" opacity="0.55"/>
+
+  <text x="44" y="64" class="h1">Projection lifecycle</text>
+  <text x="44" y="94" class="sub">A candidate replaces the live inventory only after it is current, reviewed and switched atomically</text>
+
+  <!-- start -->
+  <g transform="translate(44,196)">
+    <rect width="132" height="84" rx="42" fill="#0f172a" stroke="#475569"/>
+    <text x="66" y="38" text-anchor="middle" class="m" fill="#e2e8f0">easm start</text>
+    <text x="66" y="58" text-anchor="middle" class="cb">freeze watermark</text>
+  </g>
+  <path d="M178 238H212" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+
+  <!-- building -->
+  <g transform="translate(218,190)">
+    <rect width="168" height="96" rx="16" fill="#2e1065" fill-opacity="0.55" stroke="#a78bfa"/>
+    <text x="84" y="40" text-anchor="middle" class="st" fill="#c4b5fd">BUILDING</text>
+    <text x="84" y="66" text-anchor="middle" class="m" fill="#ddd6fe">easm run P</text>
+  </g>
+  <path d="M388 238H422" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+
+  <!-- ready -->
+  <g transform="translate(428,190)">
+    <rect width="168" height="96" rx="16" fill="#0c4a6e" fill-opacity="0.5" stroke="#38bdf8"/>
+    <text x="84" y="40" text-anchor="middle" class="st" fill="#7dd3fc">READY</text>
+    <text x="84" y="66" text-anchor="middle" class="m" fill="#bae6fd">easm compare P</text>
+  </g>
+  <path d="M598 238H632" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+
+  <!-- gate 1 -->
+  <g transform="translate(704,238)">
+    <path d="M0 -62L66 0L0 62L-66 0Z" fill="#422006" fill-opacity="0.65" stroke="#fbbf24"/>
+    <text y="-6" text-anchor="middle" class="q">current with</text>
+    <text y="12" text-anchor="middle" class="q">catalog?</text>
+  </g>
+  <text x="778" y="222" class="yes">yes</text>
+  <path d="M772 238H806" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+
+  <!-- gate 2 -->
+  <g transform="translate(878,238)">
+    <path d="M0 -62L66 0L0 62L-66 0Z" fill="#422006" fill-opacity="0.65" stroke="#fbbf24"/>
+    <text y="-6" text-anchor="middle" class="q">quarantine</text>
+    <text y="12" text-anchor="middle" class="q">empty?</text>
+  </g>
+  <text x="952" y="222" class="yes">yes</text>
+  <path d="M946 238H980" stroke="#4ade80" stroke-width="2.5" marker-end="url(#ag)"/>
+
+  <!-- active -->
+  <g transform="translate(986,186)">
+    <rect width="170" height="104" rx="16" fill="#14532d" fill-opacity="0.6" stroke="#4ade80"/>
+    <text x="85" y="38" text-anchor="middle" class="st" fill="#86efac">● ACTIVE</text>
+    <text x="85" y="62" text-anchor="middle" class="m" fill="#bbf7d0">easm promote P</text>
+    <text x="85" y="84" text-anchor="middle" class="cb">atomic, tenant-locked</text>
+  </g>
+
+  <!-- retired -->
+  <g transform="translate(986,388)">
+    <rect width="170" height="84" rx="16" fill="#1e293b" stroke="#475569"/>
+    <text x="85" y="36" text-anchor="middle" class="st" fill="#94a3b8">RETIRED</text>
+    <text x="85" y="60" text-anchor="middle" class="cb">previous active, kept</text>
+  </g>
+  <path d="M1071 292V380" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#a)"/>
+  <text x="1080" y="342" class="cb">same transaction</text>
+
+  <!-- catch-up loop -->
+  <path d="M704 302V356Q704 372 688 372H318Q302 372 302 356V294" fill="none" stroke="#fbbf24" stroke-width="2.5" marker-end="url(#aa)"/>
+  <text x="692" y="330" text-anchor="end" class="no" fill="#fbbf24">no: new evidence arrived</text>
+  <rect x="396" y="356" width="216" height="32" rx="16" fill="#0b1220" stroke="#fbbf24" stroke-opacity="0.6"/>
+  <text x="504" y="377" text-anchor="middle" class="m" fill="#fde68a">easm run P --catch-up</text>
+
+  <!-- quarantine branch -->
+  <path d="M878 302V420" stroke="#fb7185" stroke-width="2.5" marker-end="url(#ar)"/>
+  <text x="888" y="330" class="no" fill="#fb7185">no</text>
+  <g transform="translate(660,426)">
+    <rect width="300" height="76" rx="14" fill="#4c0519" fill-opacity="0.35" stroke="#fb7185" stroke-opacity="0.7"/>
+    <text x="18" y="28" class="cb" fill="#fecdd3">refused until a human reviews it, then</text>
+    <text x="18" y="54" class="m" fill="#fda4af">promote P --allow-quarantine</text>
+  </g>
+
+  <!-- footnote -->
+  <text x="44" y="500" class="cb">Replaying never edits the active projection: every candidate is built side by side and compared first.</text>
+</svg>

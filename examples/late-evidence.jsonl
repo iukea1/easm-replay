@@ -1,0 +1,2 @@
+{"type":"DNS_RESOLUTION","data":{"name":"api.example.test","ip":"192.0.2.20"},"timestamp":"2026-11-02T00:00:00Z","module":"synthetic"}
+{"type":"OPEN_TCP_PORT","data":"api.example.test:443","timestamp":"2026-11-02T00:00:01Z","module":"synthetic"}

@@ -1,0 +1,120 @@
+<p align="center">
+  <img src="docs/images/hero.svg" alt="easm-replay: collect attack-surface evidence once, reinterpret it safely" width="100%">
+</p>
+
+# easm-replay
+
+**A replayable external attack surface management (EASM) pipeline.** Scanners describe *what was observed*; this project keeps that evidence immutable and rebuilds *what it means* as versioned, comparable projections in PostgreSQL. When the interpretation improves, you replay old evidence instead of re-scanning anyone.
+
+- **Evidence is immutable.** Gzip JSONL chunks on local disk or versioned S3, catalogued with SHA-256, record counts and object versions. Nothing is ever overwritten.
+- **Interpretation is versioned.** A projection records the pipeline version and the exact evidence watermark it was built from. The same input and version always give the same result.
+- **Changes are safe.** A new projection is built side by side, compared with the active one, and promoted atomically only when it is current and has no unreviewed quarantined records.
+- **Replay never touches targets.** The only network step is the original scan.
+
+> [!NOTE]
+> This is a deliberately narrow **reference implementation**, not a production EASM platform. See [Scope](#scope) for exactly what is and is not implemented.
+
+## How it works
+
+<img src="docs/images/pipeline.svg" alt="Evidence chunks are verified, normalized by a versioned pipeline and written to projection tables, one transaction per chunk, with unsupported records quarantined" width="100%">
+
+Every evidence chunk is processed in one database transaction: verify the checksum and record count, normalize each record, write observations, assets and edges (or quarantine the record), then advance the checkpoint. A crash simply resumes from the last committed chunk. See [docs/architecture.md](docs/architecture.md) for the full design.
+
+## Quick start (Docker)
+
+Requires Docker with Compose. Everything runs in containers; nothing is scanned.
+
+```bash
+docker compose up -d --wait postgres     # PostgreSQL 16 with the schema applied
+docker compose run --rm demo             # guided walkthrough of the whole lifecycle
+docker compose run --rm test             # unit + PostgreSQL integration tests
+```
+
+Use the CLI directly with the `easm` service (evidence is kept in a named volume):
+
+```bash
+easm() { docker compose run --rm -T easm "$@"; }
+
+easm --tenant demo register /app/examples/events.jsonl \
+  --key tenants/demo/runs/example/events/000001.jsonl.gz
+P=$(easm --tenant demo start)          # prints the new projection ID
+easm --tenant demo run "$P"
+easm --tenant demo compare "$P"
+easm --tenant demo promote "$P"
+easm --tenant demo summary "$P"
+```
+
+The database is published on `127.0.0.1:55432` (user `easm`, password `local-dev-only`, schema `easm`) so you can explore it with `psql` or any SQL client. `make help` lists shortcuts for all of the above.
+
+## Projection lifecycle
+
+<img src="docs/images/lifecycle.svg" alt="start, building, ready, then two gates (current with catalog, quarantine empty) before active; the previous active projection is retired in the same transaction" width="100%">
+
+| Command | What it does |
+|---|---|
+| `register FILE --key KEY` | Stores a chunk immutably and adds it to the evidence catalog (idempotent) |
+| `start` | Creates a projection with a frozen watermark (the catalog's high-water mark) |
+| `run P [--catch-up]` | Builds the projection chunk by chunk; `--catch-up` extends it to newer evidence |
+| `compare P` | Counts for the candidate and the active projection, plus assets added and removed |
+| `promote P [--allow-quarantine]` | Atomically makes `P` active and retires the previous one; refuses stale or unreviewed candidates |
+| `summary P` | Observation, asset, edge and quarantine counts |
+
+## What the demo shows
+
+<img src="docs/images/demo.svg" alt="Three synthetic events become two domains and one IP joined by two resolves_to edges; replaying gives an identical result" width="100%">
+
+`docker compose run --rm demo` then adds [`examples/late-evidence.jsonl`](examples/late-evidence.jsonl) to show the two promotion gates in action: the waiting candidate is refused as stale, `--catch-up` pulls in the new chunk, and its `OPEN_TCP_PORT` event (outside this normalizer's subset) is quarantined, which blocks promotion until an operator reviews it.
+
+## Repository layout
+
+```text
+.
+├── src/easm/                 Python package (CLI: `easm`)
+│   ├── cli.py                argparse entry point
+│   ├── evidence.py           immutable local/S3 evidence stores, checksums, chunk reader
+│   ├── pipeline.py           versioned, deterministic normalization
+│   └── replay.py             projections: build, compare, promote (PostgreSQL)
+├── migrations/001.sql        schema (applied automatically by the postgres container)
+├── examples/                 synthetic evidence (.test names, documentation IPs)
+├── tests/
+│   ├── test_core.py          unit tests, no database needed
+│   └── test_replay_postgres.py  lifecycle guarantees against real PostgreSQL
+├── scripts/demo.sh           guided walkthrough used by `docker compose run --rm demo`
+├── docs/
+│   ├── architecture.md       intended production design and data model
+│   ├── images/               diagrams used in this README
+│   └── TEST_RESULTS.md       latest verified test and demo run
+├── Dockerfile                runtime image (non-root) + test stage
+├── compose.yaml              postgres, easm CLI, demo and test services
+└── Makefile                  shortcuts
+```
+
+## Local development without Docker
+
+Requires Python 3.11+ and a PostgreSQL database with `migrations/001.sql` applied (`docker compose up -d --wait postgres` is the easiest way).
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e .
+export DATABASE_URL='postgresql://easm:local-dev-only@127.0.0.1:55432/easm'
+python -m unittest discover -s tests -v    # integration tests run when DATABASE_URL is set
+easm --help
+```
+
+## S3
+
+Set `EVIDENCE_BUCKET` to a private, versioned bucket with restricted IAM permissions. The S3 adapter uses conditional writes and exact version IDs. Use a trusted administrative environment and tenant-scoped credentials. Enable encryption, block public access, configure retention, and consider Object Lock where required. S3 access is network access; the intended offline guarantee refers to no contact with discovery targets. Enforce outbound allowlisting at deployment. Local sample does not use S3.
+
+## Scope
+
+This is a deliberately narrow reference implementation, not a production-ready EASM platform.
+
+### What's implemented
+
+Immutable compressed local/S3 evidence adapters, checksums and counts, restartable chunk transactions, deterministic event IDs, normalization for a small BBOT-style DNS/IP subset, observed-time min/max state, evidence-backed edges, quarantine, versioned projections, candidate comparison and transactional promotion, ownership decision schema separate from projections.
+
+### What's not implemented or verified
+
+No live scanners, full BBOT/ProjectDiscovery format adapters, scheduler, web UI, finding engine, ownership assessment persistence, full graph lifecycle, S3 reconciler, manifest writer, automated alert delivery, or live dual-ingestion. Registration is a trusted offline import, not lossless scanner collection (it parses and reserializes JSON). No production tenant authorization or RLS: tenant IDs must be supplied by a trusted operator; do not expose this CLI to untrusted users. No automated rollback of a retired projection. Pipeline version is a manually maintained constant and does not pin code hashes. No hard network sandbox. Evidence chunks are read into memory, and chunk sizes must be bounded by operators. S3 write/catalog registration is not atomic; orphan recovery is manual. PostgreSQL and AWS integration are not verified unless explicitly listed in test results. Read [docs/architecture.md](docs/architecture.md) for the intended production design.
+
+PostgreSQL integration is verified: see [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md). AWS/S3 is not.

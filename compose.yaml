@@ -1,0 +1,55 @@
+name: easm-replay
+
+x-easm: &easm
+  build:
+    context: .
+    target: runtime
+  image: easm-replay:local
+  environment:
+    DATABASE_URL: postgresql://easm:local-dev-only@postgres:5432/easm
+  volumes:
+    - evidence:/data/evidence
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: easm
+      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_DB: easm
+    ports: ["127.0.0.1:55432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations/001.sql:/docker-entrypoint-initdb.d/001.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U easm -d easm"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # One-off CLI:  docker compose run --rm easm --tenant demo summary 1
+  easm:
+    <<: *easm
+    profiles: [cli]
+
+  # Guided walkthrough of the whole replay lifecycle:  docker compose run --rm demo
+  demo:
+    <<: *easm
+    profiles: [demo]
+    entrypoint: ["sh", "/app/scripts/demo.sh"]
+
+  # Unit + PostgreSQL integration tests:  docker compose run --rm test
+  test:
+    <<: *easm
+    build:
+      context: .
+      target: test
+    image: easm-replay:test
+    profiles: [test]
+
+volumes:
+  pgdata:
+  evidence:

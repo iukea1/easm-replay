@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "easm-replay"
+version = "0.1.0"
+description = "Replayable EASM pipeline: immutable scanner evidence, versioned projections, safe promotion"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["psycopg[binary]>=3.2,<4", "boto3>=1.35,<2"]
+
+[project.scripts]
+easm = "easm.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["easm*"]

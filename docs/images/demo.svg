@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" role="img" aria-labelledby="t d">
+  <title id="t">What the sample evidence becomes</title>
+  <desc id="d">Three synthetic events normalize into two domains and one IP joined by two resolves_to edges, with the IP's first and last seen times widened across both observations. Replaying the same evidence gives an identical projection.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#131c33"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#64748b"/>
+    </marker>
+    <marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#a78bfa"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .h1 { font-size: 30px; font-weight: 800; fill: #f8fafc; }
+    .sub { font-size: 16px; fill: #94a3b8; }
+    .k { font-size: 11.5px; font-weight: 700; letter-spacing: 1.8px; }
+    .cb { font-size: 13px; fill: #94a3b8; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; white-space: pre; }
+    .node { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 700; }
+    .big { font-size: 38px; font-weight: 800; }
+    .cap { font-size: 13px; fill: #94a3b8; }
+  </style>
+
+  <rect width="1200" height="560" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="560" rx="22" fill="url(#grid)" opacity="0.55"/>
+
+  <text x="44" y="64" class="h1">What the sample evidence becomes</text>
+  <text x="44" y="94" class="sub">examples/events.jsonl · synthetic .test names and documentation IPs only</text>
+
+  <!-- events -->
+  <g transform="translate(44,130)">
+    <rect width="452" height="250" rx="16" fill="#0f172a" stroke="#2dd4bf" stroke-opacity="0.55"/>
+    <text x="22" y="32" class="k" fill="#2dd4bf">RAW EVIDENCE · 3 EVENTS</text>
+    <line x1="40" y1="58" x2="40" y2="222" stroke="#1e293b" stroke-width="3"/>
+
+    <circle cx="40" cy="70" r="7" fill="#0f172a" stroke="#2dd4bf" stroke-width="2.5"/>
+    <text x="62" y="66" class="m" fill="#5eead4">2026-10-01 00:01</text>
+    <text x="62" y="86" class="m" fill="#cbd5e1">DNS_RESOLUTION</text>
+    <text x="62" y="104" class="m" fill="#94a3b8">old.example.test → 192.0.2.10</text>
+
+    <circle cx="40" cy="134" r="7" fill="#0f172a" stroke="#2dd4bf" stroke-width="2.5"/>
+    <text x="62" y="130" class="m" fill="#5eead4">2026-11-01 00:00</text>
+    <text x="62" y="150" class="m" fill="#cbd5e1">DNS_NAME</text>
+    <text x="62" y="168" class="m" fill="#94a3b8">"Example.test."  ⟶ example.test</text>
+
+    <circle cx="40" cy="198" r="7" fill="#0f172a" stroke="#2dd4bf" stroke-width="2.5"/>
+    <text x="62" y="194" class="m" fill="#5eead4">2026-11-01 00:01</text>
+    <text x="62" y="214" class="m" fill="#cbd5e1">DNS_RESOLUTION</text>
+    <text x="62" y="232" class="m" fill="#94a3b8">example.test → 192.0.2.10</text>
+  </g>
+
+  <path d="M502 255H556" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="529" y="244" text-anchor="middle" class="cb">v1.0.0</text>
+
+  <!-- graph -->
+  <g transform="translate(562,130)">
+    <rect width="594" height="250" rx="16" fill="#0f172a" stroke="#a78bfa" stroke-opacity="0.55"/>
+    <text x="22" y="32" class="k" fill="#a78bfa">PROJECTION · ASSET GRAPH</text>
+
+    <!-- edges -->
+    <path d="M222 92L364 120" stroke="#a78bfa" stroke-width="2.2" marker-end="url(#av)"/>
+    <path d="M222 196L364 160" stroke="#a78bfa" stroke-width="2.2" marker-end="url(#av)"/>
+    <text x="282" y="90" text-anchor="middle" class="m" fill="#c4b5fd" transform="rotate(11 282 90)">resolves_to</text>
+    <text x="284" y="200" text-anchor="middle" class="m" fill="#c4b5fd" transform="rotate(-14 284 200)">resolves_to</text>
+
+    <!-- domains -->
+    <rect x="30" y="68" width="192" height="46" rx="23" fill="#0c4a6e" fill-opacity="0.55" stroke="#38bdf8"/>
+    <text x="126" y="97" text-anchor="middle" class="node" fill="#e0f2fe">example.test</text>
+    <text x="126" y="132" text-anchor="middle" class="cap">domain · seen Nov 1</text>
+
+    <rect x="30" y="172" width="192" height="46" rx="23" fill="#0c4a6e" fill-opacity="0.55" stroke="#38bdf8"/>
+    <text x="126" y="201" text-anchor="middle" class="node" fill="#e0f2fe">old.example.test</text>
+    <text x="126" y="236" text-anchor="middle" class="cap">domain · seen Oct 1</text>
+
+    <!-- ip -->
+    <rect x="372" y="116" width="196" height="50" rx="25" fill="#14532d" fill-opacity="0.6" stroke="#4ade80"/>
+    <text x="470" y="147" text-anchor="middle" class="node" fill="#dcfce7">192.0.2.10</text>
+    <text x="470" y="186" text-anchor="middle" class="cap">ip · first seen Oct 1</text>
+    <text x="470" y="204" text-anchor="middle" class="cap">last seen Nov 1</text>
+  </g>
+
+  <!-- stats -->
+  <g transform="translate(44,410)">
+    <g>
+      <rect width="206" height="104" rx="16" fill="#0f172a" stroke="#334155"/>
+      <text x="22" y="56" class="big" fill="#5eead4">3</text>
+      <text x="22" y="84" class="cap">observations</text>
+    </g>
+    <g transform="translate(222,0)">
+      <rect width="206" height="104" rx="16" fill="#0f172a" stroke="#334155"/>
+      <text x="22" y="56" class="big" fill="#7dd3fc">3</text>
+      <text x="22" y="84" class="cap">assets</text>
+    </g>
+    <g transform="translate(444,0)">
+      <rect width="206" height="104" rx="16" fill="#0f172a" stroke="#334155"/>
+      <text x="22" y="56" class="big" fill="#c4b5fd">2</text>
+      <text x="22" y="84" class="cap">edges, backed by evidence</text>
+    </g>
+    <g transform="translate(666,0)">
+      <rect width="206" height="104" rx="16" fill="#0f172a" stroke="#334155"/>
+      <text x="22" y="56" class="big" fill="#86efac">0</text>
+      <text x="22" y="84" class="cap">quarantined</text>
+    </g>
+    <g transform="translate(888,0)">
+      <rect width="224" height="104" rx="16" fill="#14532d" fill-opacity="0.35" stroke="#4ade80" stroke-opacity="0.6"/>
+      <text x="22" y="56" class="big" fill="#4ade80">+0 −0</text>
+      <text x="22" y="84" class="cap">replayed again: identical</text>
+    </g>
+  </g>
+</svg>

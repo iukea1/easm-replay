@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="t d">
+  <title id="t">How a replay run works</title>
+  <desc id="d">Evidence chunks are read in catalog order up to a frozen watermark, verified, normalized by a versioned pipeline and written to projection tables, one transaction per chunk. Unsupported or malformed records go to quarantine.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#131c33"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#64748b"/>
+    </marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#fb7185"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .h1 { font-size: 30px; font-weight: 800; fill: #f8fafc; }
+    .sub { font-size: 16px; fill: #94a3b8; }
+    .k { font-size: 11.5px; font-weight: 700; letter-spacing: 1.8px; }
+    .ct { font-size: 18px; font-weight: 700; fill: #f1f5f9; }
+    .cb { font-size: 13.5px; fill: #94a3b8; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; white-space: pre; }
+    .lbl { font-size: 12px; fill: #94a3b8; }
+  </style>
+
+  <rect width="1200" height="640" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="640" rx="22" fill="url(#grid)" opacity="0.55"/>
+
+  <text x="44" y="64" class="h1">How a replay run works</text>
+  <text x="44" y="94" class="sub">One processing path for live and historical evidence · one database transaction per evidence chunk</text>
+
+  <!-- A: evidence store -->
+  <g transform="translate(44,138)">
+    <rect width="214" height="196" rx="14" fill="#0f172a" stroke="#2dd4bf" stroke-opacity="0.6"/>
+    <text x="20" y="32" class="k" fill="#2dd4bf">EVIDENCE STORE</text>
+    <text x="20" y="60" class="ct">Immutable chunks</text>
+    <g transform="translate(20,78)">
+      <rect width="174" height="26" rx="6" fill="#134e4a" fill-opacity="0.7"/>
+      <text x="10" y="18" class="m" fill="#99f6e4">000001.jsonl.gz</text>
+      <rect y="32" width="174" height="26" rx="6" fill="#134e4a" fill-opacity="0.7"/>
+      <text x="10" y="50" class="m" fill="#99f6e4">000002.jsonl.gz</text>
+      <rect y="64" width="174" height="26" rx="6" fill="#134e4a" fill-opacity="0.35" stroke="#2dd4bf" stroke-opacity="0.4" stroke-dasharray="4 3"/>
+      <text x="10" y="82" class="m" fill="#5eead4" opacity="0.7">000003 (new)</text>
+    </g>
+    <text x="20" y="184" class="lbl">local disk · versioned S3</text>
+  </g>
+
+  <!-- B: verify & read -->
+  <g transform="translate(300,138)">
+    <rect width="226" height="196" rx="14" fill="#0f172a" stroke="#334155"/>
+    <text x="20" y="32" class="k" fill="#38bdf8">VERIFY &amp; READ</text>
+    <text x="20" y="60" class="ct">Trust nothing</text>
+    <text x="20" y="92" class="cb">✓ exact object version</text>
+    <text x="20" y="116" class="cb">✓ SHA-256 matches catalog</text>
+    <text x="20" y="140" class="cb">✓ record count matches</text>
+    <text x="20" y="164" class="cb">✓ 8 MiB per-record limit</text>
+    <text x="20" y="184" class="lbl">mismatch ⇒ run marked failed</text>
+  </g>
+
+  <!-- C: normalize -->
+  <g transform="translate(568,138)">
+    <rect width="250" height="196" rx="14" fill="#0f172a" stroke="#a78bfa" stroke-opacity="0.6"/>
+    <text x="20" y="32" class="k" fill="#a78bfa">NORMALIZE · v1.0.0</text>
+    <text x="20" y="60" class="ct">Events → assets + edges</text>
+    <text x="20" y="92" class="m" fill="#ddd6fe">DNS_NAME       → domain</text>
+    <text x="20" y="114" class="m" fill="#ddd6fe">IP_ADDRESS     → ip</text>
+    <text x="20" y="136" class="m" fill="#ddd6fe">DNS_RESOLUTION → domain</text>
+    <text x="20" y="152" class="m" fill="#ddd6fe">  ─resolves_to→ ip</text>
+    <text x="20" y="184" class="lbl">deterministic IDs · UTC time</text>
+  </g>
+
+  <!-- D: projection -->
+  <g transform="translate(860,138)">
+    <rect width="296" height="196" rx="14" fill="#0f172a" stroke="#4ade80" stroke-opacity="0.55"/>
+    <text x="20" y="32" class="k" fill="#4ade80">PROJECTION · POSTGRESQL</text>
+    <text x="20" y="60" class="ct">Rebuildable inventory</text>
+    <text x="20" y="92" class="m" fill="#bbf7d0">observations</text>
+    <text x="150" y="92" class="lbl">one per event</text>
+    <text x="20" y="116" class="m" fill="#bbf7d0">assets</text>
+    <text x="150" y="116" class="lbl">first/last seen</text>
+    <text x="20" y="140" class="m" fill="#bbf7d0">asset_edges</text>
+    <text x="150" y="140" class="lbl">relationships</text>
+    <text x="20" y="164" class="m" fill="#bbf7d0">edge_evidence</text>
+    <text x="150" y="164" class="lbl">cites observations</text>
+    <text x="20" y="184" class="lbl">keyed by tenant + projection</text>
+  </g>
+
+  <path d="M260 236H292" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+  <path d="M528 236H560" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+  <path d="M820 236H852" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+
+  <!-- F: catalog -->
+  <g transform="translate(300,382)">
+    <rect width="226" height="112" rx="14" fill="#0f172a" stroke="#334155"/>
+    <text x="20" y="30" class="k" fill="#38bdf8">EVIDENCE CATALOG</text>
+    <text x="20" y="56" class="cb">key · version · sha256 · count</text>
+    <text x="20" y="80" class="cb">append-only, ordered by id</text>
+    <text x="20" y="100" class="lbl">watermark = highest id at start</text>
+  </g>
+  <path d="M413 380V342" stroke="#64748b" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="426" y="370" class="lbl">next chunk ≤ watermark</text>
+
+  <!-- E: quarantine -->
+  <g transform="translate(568,382)">
+    <rect width="250" height="112" rx="14" fill="#4c0519" fill-opacity="0.35" stroke="#fb7185" stroke-opacity="0.7"/>
+    <text x="20" y="30" class="k" fill="#fb7185">QUARANTINE</text>
+    <text x="20" y="56" class="cb">malformed or unsupported</text>
+    <text x="20" y="80" class="cb">records kept with a reason</text>
+    <text x="20" y="100" class="lbl">blocks promotion until reviewed</text>
+  </g>
+  <path d="M693 336V374" stroke="#fb7185" stroke-width="2.5" marker-end="url(#ar)"/>
+
+  <!-- checkpoint note -->
+  <g transform="translate(860,382)">
+    <rect width="296" height="112" rx="14" fill="#0f172a" stroke="#334155" stroke-dasharray="5 4"/>
+    <text x="20" y="30" class="k" fill="#fbbf24">CRASH-SAFE</text>
+    <text x="20" y="56" class="cb">checkpoint = last committed chunk</text>
+    <text x="20" y="80" class="cb">re-running resumes, never duplicates</text>
+    <text x="20" y="100" class="lbl">inserts are idempotent (ON CONFLICT)</text>
+  </g>
+
+  <!-- transaction band -->
+  <g transform="translate(44,530)">
+    <rect width="1112" height="72" rx="14" fill="#0f172a" stroke="#334155"/>
+    <text x="20" y="26" class="k" fill="#64748b">EACH CHUNK = ONE TRANSACTION</text>
+    <g class="m" transform="translate(20,40)">
+      <rect width="66" height="22" rx="11" fill="#1e293b"/><text x="33" y="15" text-anchor="middle" fill="#cbd5e1">BEGIN</text>
+      <text x="80" y="15" fill="#475569">›</text>
+      <rect x="94" width="132" height="22" rx="11" fill="#1e293b"/><text x="160" y="15" text-anchor="middle" fill="#cbd5e1">lock projection</text>
+      <text x="234" y="15" fill="#475569">›</text>
+      <rect x="248" width="132" height="22" rx="11" fill="#1e293b"/><text x="314" y="15" text-anchor="middle" fill="#7dd3fc">verify chunk</text>
+      <text x="388" y="15" fill="#475569">›</text>
+      <rect x="402" width="160" height="22" rx="11" fill="#1e293b"/><text x="482" y="15" text-anchor="middle" fill="#c4b5fd">normalize records</text>
+      <text x="570" y="15" fill="#475569">›</text>
+      <rect x="584" width="196" height="22" rx="11" fill="#1e293b"/><text x="682" y="15" text-anchor="middle" fill="#86efac">write rows / quarantine</text>
+      <text x="788" y="15" fill="#475569">›</text>
+      <rect x="802" width="168" height="22" rx="11" fill="#1e293b"/><text x="886" y="15" text-anchor="middle" fill="#fcd34d">advance checkpoint</text>
+      <text x="978" y="15" fill="#475569">›</text>
+      <rect x="992" width="78" height="22" rx="11" fill="#1e293b"/><text x="1031" y="15" text-anchor="middle" fill="#cbd5e1">COMMIT</text>
+    </g>
+  </g>
+</svg>
