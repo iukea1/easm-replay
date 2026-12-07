@@ -72,7 +72,7 @@ cp config/blacklist.example.txt config/blacklist.txt   # optional: things BBOT m
 cp .env.example .env                                   # optional: tenant, presets, extra BBOT flags
 ```
 
-**2. Scan** (the first run takes a while: BBOT installs its module tools into a cached volume):
+**2. Scan** (the first build downloads the ~3 GB `bbot:stable-full` image, which ships every module's tools pre-installed, so scans start immediately):
 
 ```bash
 make scan
@@ -88,7 +88,7 @@ make promote TENANT=homelab P=<projection id printed by the scan>
 
 | Setting (`.env`) | Default | Purpose |
 |---|---|---|
-| `BBOT_TAG` | `stable` | BBOT image tag. `stable` tracks the newest release; `make update-bbot` pulls it. Pin (e.g. `3.1.0`) for reproducible builds |
+| `BBOT_TAG` | `stable-full` | BBOT image tag. `stable-full` is the newest release with every module's tools pre-installed; `make update-bbot` pulls it. Pin (e.g. `3.1.0-full`) for reproducible builds |
 | `TENANT` | `homelab` | Evidence and inventory namespace |
 | `BBOT_PRESETS` | `subdomain-enum` | Space-separated presets (`web`, `baddns`, `web-screenshots`, `nuclei-budget`, ...); list them with `docker compose run --rm --entrypoint bbot collector -lp` |
 | `BBOT_ARGS` | *(empty)* | Extra flags, e.g. `--strict-scope`, `-em dnsbrute`, `-m portscan` (also uncomment `cap_add` in `compose.yaml` for masscan) |

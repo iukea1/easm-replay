@@ -7,7 +7,7 @@ help: ## List targets
 build: ## Build all images, pulling the newest base images (incl. BBOT stable)
 	$(COMPOSE) --profile cli --profile test --profile scan build --pull
 
-update-bbot: ## Rebuild the collector on the newest BBOT stable release
+update-bbot: ## Rebuild the collector on the newest BBOT stable-full release
 	$(COMPOSE) --profile scan build --pull collector
 	$(COMPOSE) --profile scan run --rm --no-deps --entrypoint bbot collector --version
 

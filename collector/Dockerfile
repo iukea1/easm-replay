@@ -1,8 +1,9 @@
 # BBOT 3.x plus the easm CLI. BBOT publishes linux/amd64 images only
 # (Apple Silicon runs them under emulation: slower, but it works).
-# BBOT_TAG=stable tracks the newest stable release (pulled fresh by `make build` / `make update-bbot`).
-# Pin a release for reproducible builds, e.g. BBOT_TAG=3.1.0 in .env.
-ARG BBOT_TAG=stable
+# stable-full: the newest stable BBOT release with every module's tools pre-installed
+# (nuclei, gowitness, masscan, trufflehog, ...), pulled fresh by `make build` / `make update-bbot`.
+# Pin a release for reproducible builds, e.g. BBOT_TAG=3.1.0-full in .env.
+ARG BBOT_TAG=stable-full
 FROM blacklanternsecurity/bbot:${BBOT_TAG}
 
 # easm lives in its own virtualenv so its dependencies can never break BBOT's.

@@ -1,12 +1,12 @@
 # Test results
 
-Last verified **2026-12-06** from a clean slate (`make clean build test demo scan`; BBOT image `stable` = 3.1.0, digest `sha256:ff54812b6f08`).
+Last verified **2026-12-06** from a clean slate (`make clean build test demo scan`; BBOT image `stable-full` = 3.1.0, digest `sha256:2816772ec3d9`).
 
 | Component | Version |
 |---|---|
 | PostgreSQL (container) | 16.16 |
 | Python (runtime image) | 3.12.16 |
-| BBOT (collector image) | 3.1.0 |
+| BBOT (collector image) | 3.1.0 (`stable-full`, all module tools pre-installed) |
 | Docker Engine / Compose | 29.10.1 / 5.8.1 |
 
 **Verified:** unit tests (including native BBOT 3.x parsing), PostgreSQL integration, the guided demo, the README's CLI examples, and a live end-to-end BBOT scan, promotion and replay. **Not verified:** AWS/S3 (the S3 adapter has no automated test).

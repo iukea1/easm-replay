@@ -56,7 +56,7 @@ services:
       context: .
       dockerfile: collector/Dockerfile
       args:
-        BBOT_TAG: ${BBOT_TAG:-stable}
+        BBOT_TAG: ${BBOT_TAG:-stable-full}
     image: easm-replay-collector:local
     platform: linux/amd64
     profiles: [scan]
@@ -68,7 +68,6 @@ services:
     volumes:
       - evidence:/data/evidence
       - scans:/scans                 # BBOT's own scan folders (logs, csv, txt, json)
-      - bbot-home:/root/.bbot        # BBOT tool installs, cached between scans
       - ./config:/config:ro          # targets.txt, secrets.yml, blacklist.txt
     depends_on:
       postgres:
@@ -80,4 +79,3 @@ volumes:
   pgdata:
   evidence:
   scans:
-  bbot-home:
