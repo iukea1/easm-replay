@@ -95,6 +95,44 @@ make promote TENANT=homelab P=<projection id printed by the scan>
 
 What pipeline 1.1.0 interprets from BBOT today: in-scope `DNS_NAME`s become domains, their A/AAAA results become IPs with `resolves_to` edges, and `IP_ADDRESS` events become IPs. Every other BBOT event (URLs, open ports, technologies, findings, ...) is kept as an observation without assets: the raw evidence is retained, so a future pipeline version can replay it. BBOT always runs inside the collector container (built from the official `blacklanternsecurity/bbot` image; each scan prints its version), never on the host. BBOT publishes `linux/amd64` images only; on Apple Silicon the collector runs under emulation (slower, but it works). BBOT's own scan folders (logs, CSV, TXT) stay in the `scans` volume.
 
+## Running on a Mac
+
+Works with [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Apple Silicon and Intel Macs. PostgreSQL and the `easm` images run natively; only the BBOT collector needs emulation, because BBOT publishes `linux/amd64` images only (`compose.yaml` already sets `platform: linux/amd64` for it).
+
+**1. Install the tools**
+
+```bash
+xcode-select --install          # provides make and git, if you don't have them
+brew install --cask docker      # or download Docker Desktop from docker.com
+```
+
+**2. Turn on Rosetta (Apple Silicon only).** In Docker Desktop open **Settings → General**, choose **Apple Virtualization framework** under *Virtual Machine Options*, enable **Use Rosetta for x86_64/amd64 emulation on Apple Silicon**, then **Apply & restart**. It is on by default on macOS 14.1 and later. Check it works:
+
+```bash
+docker run --rm --platform linux/amd64 alpine uname -m    # prints x86_64
+```
+
+**3. Give Docker enough room.** In **Settings → Resources → Advanced**:
+
+| Resource | Recommendation | Why |
+|---|---|---|
+| Disk | 10 GB free | The `bbot:stable-full` image is about 3.2 GB; PostgreSQL and the easm images add about 1 GB; scans and evidence grow from there |
+| Memory | 8 GB or more | BBOT, nuclei and headless Chrome (screenshots) run side by side on larger presets |
+| CPUs | 4 or more | Emulated code is CPU-heavy |
+
+**4. Build and scan** as described in [Scan your own domains with BBOT](#scan-your-own-domains-with-bbot):
+
+```bash
+make build    # first run downloads ~3 GB for the BBOT image
+make scan
+```
+
+**Good to know**
+
+- **Emulation is slower** than running natively. Small scans are fine; for large or recurring scans, use an x86_64 Linux host, where the same `compose.yaml` runs BBOT natively.
+- **Smaller download:** `BBOT_TAG=stable` in `.env` uses the ~850 MB image instead, but BBOT then installs its module tools at the start of every scan (there is no tool cache volume, so the `-full` tools are never hidden).
+- **Clean up:** `make clean` deletes the database, evidence and scan volumes; `make purge` also removes this project's images, including the ~3 GB BBOT image.
+
 ## Projection lifecycle
 
 <img src="docs/images/lifecycle.svg" alt="start, building, ready, then two gates (current with catalog, quarantine empty) before active; the previous active projection is retired in the same transaction" width="100%">

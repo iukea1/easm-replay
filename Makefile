@@ -37,4 +37,8 @@ down: ## Stop containers (keeps data)
 clean: ## Stop containers and delete the database and evidence volumes
 	$(COMPOSE) down -v
 
-.PHONY: help build update-bbot up demo test scan promote psql down clean
+purge: ## clean, then remove this project's images (incl. the ~3 GB BBOT image)
+	$(COMPOSE) --profile cli --profile test --profile scan --profile demo down -v --rmi all --remove-orphans
+	-docker image rm blacklanternsecurity/bbot:$(or $(BBOT_TAG),stable-full) postgres:16 2>/dev/null
+
+.PHONY: help build update-bbot up demo test scan promote psql down clean purge
