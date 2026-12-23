@@ -48,6 +48,10 @@ scan: up ## Scan a target and follow it: make scan TENANT=acme TARGET=web [PROFI
 	$(COMPOSE) --profile worker up -d --wait worker scanner
 	$(IN_TENANT) -e TARGET -e PROFILE -e EMAIL -e CONFIRM admin -c 'exec python /app/scripts/scan.py'
 
+coverage: up ## Compare scans with a list of known hosts: make coverage TENANT=acme TARGET=web KNOWN=private/known.jsonl [RUN=<scan>]
+	@test -n "$(TARGET)" && test -n "$(KNOWN)" || (echo "usage: make coverage TENANT=<tenant> TARGET=<target> KNOWN=<file> [RUN=<scan>]"; exit 2)
+	$(COMPOSE) run --rm -T -e TARGET -e RUN --entrypoint python easm /app/scripts/coverage.py - < "$(KNOWN)"
+
 collect: up ## BBOT scan of config/targets.txt -> evidence -> candidate projection, without a target
 	$(IN_TENANT) admin -c 'easm-admin tenant create "$$TENANT" --if-missing'
 	$(COMPOSE) --profile scan run --rm collector
@@ -74,4 +78,4 @@ purge: ## clean, then remove this project's images (incl. the ~3 GB BBOT image)
 	$(COMPOSE) --profile cli --profile test --profile scan --profile worker --profile demo --profile admin down -v --rmi all --remove-orphans
 	-docker image rm blacklanternsecurity/bbot:3.1.1-full blacklanternsecurity/bbot:$(or $(BBOT_TAG),stable-full) postgres:16 2>/dev/null
 
-.PHONY: help build update-bbot up migrate web start tenant invite demo test test-scanner lab scan collect promote psql down clean purge
+.PHONY: help build update-bbot up migrate web start tenant invite demo test test-scanner lab scan coverage collect promote psql down clean purge

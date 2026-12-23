@@ -192,12 +192,16 @@ make start
 │   ├── ownership_corpus.py   made-up hosts with the truth, to notice a worse ownership scoring
 │   ├── lab.sh                real scans in a network without a way out
 │   └── test_*.py             isolation, accounts, permission, scans, issues, API, pages
-├── scripts/demo.sh           guided walkthrough used by `docker compose run --rm demo`
+├── scripts/
+│   ├── demo.sh               guided walkthrough used by `docker compose run --rm demo`
+│   ├── scan.py               one scan from the terminal, for `make scan`
+│   └── coverage.py           scans against a list of known hosts, for `make coverage`
 ├── docs/
 │   ├── setup.md              install, settings, operating, replay from the command line
 │   ├── accounts-and-isolation.md  tenants, roles, sessions and the API
 │   ├── scanning.md           permission, profiles, scanner and worker
 │   ├── ownership-accuracy.md  measuring the automatic ownership answers
+│   ├── first-real-scan.md    a first scan of a domain you own, and what it missed
 │   ├── feature-map.md        what came from recon-recursion, and how
 │   ├── replayable-pipeline.md  target design, replay modes, roadmap
 │   ├── architecture.md       intended production design and data model

@@ -106,7 +106,7 @@ API keys, Jira, ServiceNow, GitHub, Slack, Splunk and Elastic are encrypted with
 - Whose server it is can't be told from registration data (who holds an address or domain), because no scan collects it. Without an approved network or a cloud export, most servers stay a question for a person.
 - The list of hosting services is short and kept by hand, in `src/easm/recon/assets.py`. A service that isn't on it stays a question.
 - The scanner's network must stay IPv4-only; its block covers nothing else.
-- `make lab` proves the whole way with its own offline profile. `standard` and `full` contact public sources, so they were not run end to end as part of this repository.
+- `make lab` proves the whole way with its own offline profile. `standard` and `full` contact public sources, so they were not run end to end as part of this repository. [Your first real scan](first-real-scan.md) says how to do it, and how to count what it missed.
 - One worker runs one scan at a time. For more, add another worker and scanner pair with a spool volume of its own.
 - On Apple Silicon the scanner runs under emulation, which is slower.
 - Leaked passwords that a scan finds are hidden in pages, exports and messages. The stored evidence still has them in full, so protect that volume or bucket.
