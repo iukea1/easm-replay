@@ -514,6 +514,12 @@ class Runs(Folder):
             self.assertTrue(self.refresh()["promoted"])
         self.assertIsNotNone(self.body(late[0]))
 
+    def test_a_job_that_was_lost_meanwhile_leaves_nothing(self):
+        with self.assertRaises(runs.Lost):
+            runs.store_run(self.conn, self.store, self.t, "corp", self.folder(), {}, lambda conn: False)
+        for table in ("scan_runs", "evidence_objects"):
+            self.assertEqual(self.conn.execute(f"SELECT count(*) FROM {table} WHERE tenant=%s", (self.t,)).fetchone()[0], 0)
+
 
 @support.needs_postgres
 class RunsAsTheService(Runs):

@@ -220,13 +220,17 @@ def _complete(path, data):
     return True
 
 
-def store_run(conn, store, t, target, folder, manifest):
+class Lost(Exception):
+    """Whoever brings this run may no longer do so."""
+
+
+def store_run(conn, store, t, target, folder, manifest, held=None):
     """Keep one scan folder as evidence and return the run's name. Doing it again changes nothing.
 
     See `keep` for the manifest. The bytes are stored first. Then one transaction lists all of them, so there is
-    never half a run.
+    never half a run. `held(conn)` is asked in that transaction: if the job was lost meanwhile, nothing is listed.
     """
-    return catalogue(conn, t, keep(conn, store, t, target, folder, manifest))
+    return catalogue(conn, t, keep(conn, store, t, target, folder, manifest), held)
 
 
 def keep(conn, store, t, target, folder, manifest):
@@ -286,12 +290,14 @@ def _manifest(given, profile):
     return found
 
 
-def catalogue(conn, t, kept):
+def catalogue(conn, t, kept, held=None):
     """The second half: list the files and the run. Returns its name."""
     run, target, purpose, at, manifest, found = kept
     with conn.transaction():
         replay.lock(conn, t)
         replay.known(conn, t)
+        if held and not held(conn):
+            raise Lost('the job was lost while its results were being stored')
         if not conn.execute('SELECT 1 FROM targets WHERE tenant=%s AND id=%s', (t, target)).fetchone():
             raise LookupError(f"no target '{target}'")
         with conn.cursor() as cursor:

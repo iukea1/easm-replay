@@ -58,8 +58,8 @@ API keys, Jira, ServiceNow, GitHub, Slack, Splunk and Elastic are encrypted with
 ## Known limits
 
 - The scanner blocks private addresses with a packet filter, which needs Linux 5.16 or newer (Docker Desktop has it). On older kernels it prints a warning, and a tool that a hostile server took over during a `full` scan could get past the block. Either way, run the scanner where nothing private is in reach.
-- If BBOT itself were taken over during a scan, it could fake the results of that one scan and read the API keys given to it. It can't reach other customers' jobs.
-- A scan may bring up to 500,000 events. One that large takes about 40 minutes to store, and the worker does nothing else meanwhile.
+- If BBOT itself were taken over during a scan, it could fake the results of that one scan and read the API keys given to it. Rechecks get no keys, and no scan can reach other customers' jobs.
+- A scan may bring up to 500,000 events. Storing takes roughly 15 minutes for one that large, and the worker does nothing else meanwhile.
 - Update the worker and the scanner together.
 - The scanner's network must stay IPv4-only; its block covers nothing else.
 - `make lab` proves the whole way with its own offline profile. `standard` and `full` contact public sources, so they were not run end to end as part of this repository.

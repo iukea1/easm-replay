@@ -34,16 +34,23 @@ def start(conn,t):
         conn.execute('INSERT INTO replay_runs(tenant,projection) VALUES(%s,%s)',(t,p))
         return p
 
-def write_observation(conn,t,p,e,seq,o):
-    cur=conn.execute('INSERT INTO observations VALUES(%s,%s,%s,%s,%s,%s,%s::jsonb) ON CONFLICT DO NOTHING',(t,p,o['id'],e,seq,o['observed_at'],json.dumps(o)))
-    if not cur.rowcount: return
-    at=o['observed_at']
-    for a in o['assets']:
-        conn.execute('INSERT INTO assets VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(tenant,projection,id) DO UPDATE SET first_seen=least(assets.first_seen,excluded.first_seen),last_seen=greatest(assets.last_seen,excluded.last_seen)',(t,p,asset_id(a),*a,at,at))
-    for a,r,b in o['edges']:
-        src,dst=asset_id(a),asset_id(b)
-        conn.execute('INSERT INTO asset_edges VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(tenant,projection,src,relation,dst) DO UPDATE SET first_seen=least(asset_edges.first_seen,excluded.first_seen),last_seen=greatest(asset_edges.last_seen,excluded.last_seen)',(t,p,src,r,dst,at,at))
-        conn.execute('INSERT INTO edge_evidence VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',(t,p,src,r,dst,o['id']))
+def write_chunk(conn,t,p,e,found,damaged):
+    """All records of a chunk in a few batches, because one statement for each takes forever on large scans."""
+    seen,edges,cited={},{},[]
+    def widen(rows,key,at):
+        first,last=rows.get(key,(at,at)); rows[key]=(min(first,at),max(last,at))  # ISO texts in UTC sort by time
+    for _,o in found:
+        for a in o['assets']: widen(seen,(asset_id(a),*a),o['observed_at'])
+        for a,r,b in o['edges']:
+            edge=(asset_id(a),r,asset_id(b)); widen(edges,edge,o['observed_at']); cited.append((t,p,*edge,o['id']))
+    with conn.cursor() as cursor:
+        for query,rows in (
+            ('INSERT INTO quarantine VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',[(t,p,e,seq,printable(error)) for seq,error in damaged]),
+            ('INSERT INTO observations VALUES(%s,%s,%s,%s,%s,%s,%s::jsonb) ON CONFLICT DO NOTHING',[(t,p,o['id'],e,seq,o['observed_at'],json.dumps(o)) for seq,o in found]),
+            ('INSERT INTO assets VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(tenant,projection,id) DO UPDATE SET first_seen=least(assets.first_seen,excluded.first_seen),last_seen=greatest(assets.last_seen,excluded.last_seen)',[(t,p,*key,*times) for key,times in seen.items()]),
+            ('INSERT INTO asset_edges VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(tenant,projection,src,relation,dst) DO UPDATE SET first_seen=least(asset_edges.first_seen,excluded.first_seen),last_seen=greatest(asset_edges.last_seen,excluded.last_seen)',[(t,p,*key,*times) for key,times in edges.items()]),
+            ('INSERT INTO edge_evidence VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',cited)):
+            if rows: cursor.executemany(query,rows)
 
 MAX_KEY=500  # characters; PostgreSQL cannot index much longer ones
 
@@ -82,14 +89,15 @@ def run(conn,store,t,p,catch_up=False):
                     conn.execute("UPDATE projections SET status='ready' WHERE tenant=%s AND id=%s",(t,p))
                     conn.execute("UPDATE replay_runs SET status='complete' WHERE tenant=%s AND projection=%s",(t,p)); return
                 e,key,version,sha,count=row
+                found,damaged=[],[]
                 for seq,raw,error in records(store.read(key,version),sha,count):
                     if error is None:
                         # Any failure is the record's: scanned servers wrote parts of it, and it must not stop the run.
                         try: o=storable(normalize(raw,e,seq))
                         except Exception as exc: error=str(exc) or type(exc).__name__
-                    if error is not None:
-                        conn.execute('INSERT INTO quarantine VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',(t,p,e,seq,printable(error)))
-                    else: write_observation(conn,t,p,e,seq,o)
+                    if error is not None: damaged.append((seq,error))
+                    else: found.append((seq,o))
+                write_chunk(conn,t,p,e,found,damaged)
                 conn.execute('UPDATE replay_runs SET checkpoint=%s WHERE tenant=%s AND projection=%s',(e,t,p))
     except Exception as exc:
         with conn.transaction():

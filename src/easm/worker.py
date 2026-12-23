@@ -219,7 +219,8 @@ class Worker:
             elif not all((kept / name).is_file() for name in ('output.json', 'kit.json')):
                 raise spool.Hostile('output.json or kit.json is missing')
             with self._alive(job):
-                run = runs.store_run(conn, self.store, t, target, kept, manifest)
+                run = runs.store_run(conn, self.store, t, target, kept, manifest,
+                                     lambda c: jobs.held(c, t, job['id'], job['attempt']))
                 try:
                     ready = runs.refresh(conn, self.store, t)
                 except Exception:  # the evidence is safe, and the next refresh catches up
@@ -241,7 +242,8 @@ class Worker:
                                  (t, job['grant_id'], target)).fetchone()
             ws = state.workspace(conn, self.store, t, target)
             own = rules.of(ws.records.get('rules'))
-            keys = integrations.load(conn, t, 'bbot') or {}
+            # Rechecks look at one place and ask no public source, so they get no keys.
+            keys = job['kind'] == 'scan' and integrations.load(conn, t, 'bbot') or {}
             networks = [self.lab] if self.lab else targets.networks(conn, t)
         found = state.state(conn, self.store, t, target)
         issues, issue = ws.register['issues'], None

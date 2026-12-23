@@ -400,6 +400,11 @@ def _work(conn, t, job, attempt):
     return found[0] if found else None
 
 
+def held(conn, t, job, attempt):
+    """Does this attempt still have the job? The answer holds until the transaction ends."""
+    return _work(conn, t, job, attempt) is not None
+
+
 def claim(pool, lease=LEASE, now=None):
     """The next job of any tenant that may run now, or None. `pool` is easm_worker's, from db.pool.
 
