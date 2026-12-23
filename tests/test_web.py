@@ -10,18 +10,16 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
+import fastapi.routing
+import psycopg
+from argon2 import PasswordHasher
+from cryptography.fernet import Fernet
+from psycopg_pool import PoolTimeout
+from starlette.testclient import TestClient
+
 import support
-
-if support.ADMIN:
-    import fastapi.routing
-    import psycopg
-    from argon2 import PasswordHasher
-    from cryptography.fernet import Fernet
-    from psycopg_pool import PoolTimeout
-    from starlette.testclient import TestClient
-
-    from easm import accounts, db, demo, inventory, replay, state, targets, web
-    from easm.evidence import LocalEvidence, digest, encode
+from easm import accounts, db, demo, inventory, replay, state, targets, web
+from easm.evidence import LocalEvidence, digest, encode
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 URL = "http://127.0.0.1:8080"
