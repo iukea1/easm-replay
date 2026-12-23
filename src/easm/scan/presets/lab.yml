@@ -1,0 +1,7 @@
+description: "Offline profile for the local test lab (tests/lab.sh). Not for real targets."
+modules:
+  - http
+  - git # finds exposed .git folders, so the lab has something to report
+  - gowitness
+exclude_modules:
+  - cloudcheck # needs the internet

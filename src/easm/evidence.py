@@ -1,6 +1,7 @@
 """Read immutable, catalogued gzip JSONL evidence; never contact scan targets."""
-import gzip, hashlib, json, io
+import copy, gzip, hashlib, json, io
 from pathlib import Path
+from .db import tenant_id
 
 MAX_LINE = 8 * 1024 * 1024
 
@@ -11,14 +12,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 class LocalEvidence:
-    def __init__(self, root): self.root = Path(root).resolve()
-    def read(self, key, version=None):
-        p = (self.root / key).resolve()
-        if not p.is_relative_to(self.root): raise ValueError('invalid evidence key')
-        return p.read_bytes()
+    def __init__(self, root): self.root = self.folder = Path(root).resolve()
+    def path(self, key):
+        p = (self.root / key).resolve()  # follows symlinks, so one that leads out of the folder is refused as well
+        if not p.is_relative_to(self.folder): raise ValueError('invalid evidence key')
+        return p
+    def read(self, key, version=None): return self.path(key).read_bytes()
     def put(self, key, data):
-        p = (self.root / key).resolve()
-        if not p.is_relative_to(self.root): raise ValueError('invalid evidence key')
+        p = self.path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
         try:
             with p.open('xb') as f: f.write(data)
@@ -42,17 +43,42 @@ class S3Evidence:
         if not version or version == 'null': raise ValueError('enable bucket versioning before ingestion')
         return version
 
+def check_key(tenant, key):
+    """The key, if it is a plain path below the tenant's folder. Otherwise ValueError."""
+    prefix = f'tenants/{tenant_id(tenant)}/'
+    if (not isinstance(key, str) or not key.startswith(prefix) or '\\' in key or '\0' in key
+            or any(part in ('', '.', '..') for part in key.split('/'))):
+        raise ValueError(f'invalid evidence key: it must be a plain path below {prefix}')
+    return key
+
+class TenantEvidence:
+    """A store that can only reach one tenant's folder."""
+    def __init__(self, store, tenant): self.store, self.tenant = store, tenant_id(tenant)
+    def read(self, key, version=None): return self.store.read(check_key(self.tenant, key), version)
+    def put(self, key, data): return self.store.put(check_key(self.tenant, key), data)
+
+def for_tenant(store, tenant):
+    """The store, limited to the keys and, on disk, the real folder of one tenant."""
+    if isinstance(store, LocalEvidence):
+        store = copy.copy(store)
+        store.folder = store.root / 'tenants' / tenant_id(tenant)
+    return TenantEvidence(store, tenant)
+
 def records(data, expected_sha, expected_count):
     if digest(data) != expected_sha: raise ValueError('checksum mismatch')
     with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
         n = 0
         while line := stream.readline(MAX_LINE+1):
-            if len(line)>MAX_LINE: raise ValueError('record exceeds size limit')
             n += 1
+            if n > expected_count: raise ValueError('record count mismatch')
+            if len(line)>MAX_LINE:
+                while line and not line.endswith(b'\n'): line = stream.readline(MAX_LINE+1)
+                yield n, None, 'record exceeds size limit'
+                continue
             try:
                 value = json.loads(line)
                 if not isinstance(value, dict): raise ValueError('record is not an object')
                 yield n, value, None
-            except (ValueError, UnicodeError) as e:
+            except (ValueError, RecursionError) as e:
                 yield n, None, str(e)
         if n != expected_count: raise ValueError('record count mismatch')

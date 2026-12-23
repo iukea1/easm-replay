@@ -7,3 +7,5 @@ evidence
 docs
 *.md
 !README.md
+.env
+config

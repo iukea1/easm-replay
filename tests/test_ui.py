@@ -1,0 +1,192 @@
+"""The browser code has no build step, so these tests catch what a compiler would."""
+import re
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+import easm
+
+UI = Path(easm.__path__[0]) / 'ui'
+SCRIPTS = sorted(UI.glob('*.js'))
+SOURCE = {path.name: path.read_text() for path in SCRIPTS}
+CODE = '\n'.join(SOURCE.values())
+PAGE = (UI / 'index.html').read_text()
+STYLE = (UI / 'style.css').read_text()
+# Example addresses in forms, and the one provider whose command has an address in it. Nothing opens them.
+SHOWN = re.compile(r'https://([\w-]+\.)*(example\.com|atlassian\.net|service-now\.com|hooks\.slack\.com|slack\.com'
+                   r'|api\.cloudflare\.com)\b')
+CALL = re.compile(r'\b(get|post|put|patch|del|openStream)\(\s*'
+                  r'(`(?:[^`$]|\$\{(?:[^{}`]|`[^`]*`|\{[^{}]*\})*\})*`|"[^"]*"|X\(\w+\))')
+
+
+def calls(text):
+    """(method, address) of every request in a script. What is filled in later is '~'."""
+    for name, address in CALL.findall(text):
+        address = f'${{{address}}}' if address.startswith('X(') else address[1:-1]
+        address = re.sub(r'^\$\{T\(\)\}', '/api/tenants/~', address)
+        address = re.sub(r'^\$\{X\([^)]*(?:\([^)]*\))?[^)]*\)\}', '/api/tenants/~/targets/~', address)
+        address = re.sub(r'\$\{(?:[^{}`]|`[^`]*`|\{[^{}]*\})*\}', '~', address)
+        yield {'del': 'DELETE', 'openStream': 'POST'}.get(name, name.upper()), address.partition('?')[0]
+
+
+class Page(unittest.TestCase):
+    def test_scan_text_can_never_become_html(self):
+        unsafe = (r'innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|document\.write'
+                  r'|\beval\(|new Function|srcdoc|DOMParser|javascript:')
+        self.assertIsNone(re.search(unsafe, CODE))
+
+    def test_nothing_the_content_policy_blocks(self):
+        self.assertIsNone(re.search(r'\son\w+=|style=|<style|<script(?![^>]*src=)', PAGE))
+        # In h(), `vars` sets custom properties one by one. A style attribute would be blocked, and so would a handler
+        # that is a text.
+        self.assertIsNone(re.search(r'[{,]\s*style:|setAttribute\("(style|on\w+)"|\bon[a-z]+: ["`]', CODE))
+
+    def test_nothing_is_loaded_from_elsewhere(self):
+        outside = {url for url in re.findall(r'https?://[^\s"\'`)]+', PAGE + STYLE + CODE) if not SHOWN.match(url)}
+        self.assertLessEqual(outside, {'http://www.w3.org/2000/svg'})
+        for name in re.findall(r'(?:src|href)="/?([^"#]+)"', PAGE) + re.findall(r'url\(/([^)]+)\)', STYLE):
+            self.assertTrue((UI / name).is_file(), name)
+
+    def test_imports_exist(self):
+        found = 0
+        for name, text in SOURCE.items():
+            imports = re.findall(r'^import .* from "([^"]+)";', text, re.M)
+            named = re.findall(r'^import \{([^}]+)\} from "\./(\w+\.js)";', text, re.M)
+            self.assertEqual(len(imports), len(named), f'{name} has an import this test cannot read')
+            for names, source in named:
+                self.assertIn(source, SOURCE, name)
+                for wanted in names.split(','):
+                    found += 1
+                    exported = rf'^export (async )?(const|let|function\*?|class) {wanted.strip()}\b'
+                    self.assertRegex(SOURCE[source], re.compile(exported, re.M), f'{name}: {wanted} from {source}')
+        self.assertGreater(found, 50)
+
+    def test_imports_are_used(self):
+        for name, text in SOURCE.items():
+            body = re.sub(r'^import .*$', '', text, flags=re.M)
+            for names in re.findall(r'^import \{([^}]+)\}', text, re.M):
+                for wanted in map(str.strip, names.split(',')):
+                    self.assertRegex(body, rf'\b{wanted}\b', f'{name} imports {wanted} and never uses it')
+
+    def test_icons_exist(self):
+        drawn = set(re.findall(r'^  (\w+): "[Mm]', SOURCE['ui.js'], re.M))
+        self.assertEqual(set(re.findall(r'icon\("(\w+)"', CODE)), drawn)
+
+    def test_every_color_is_set_in_both_themes(self):
+        blocks = re.findall(r'color-scheme: (light|dark);([^}]+)', STYLE)
+        colors = [(scheme, dict(re.findall(r'--([\w-]+): ([^;]+);', block))) for scheme, block in blocks]
+        self.assertEqual([scheme for scheme, _ in colors], ['light', 'dark', 'dark'])
+        self.assertEqual(colors[1][1], colors[2][1])  # chosen by hand, and by the system
+        self.assertLessEqual(set(colors[1][1]), set(colors[0][1]))
+        known = set(colors[0][1]) | set(re.findall(r'"--(\w+)":', CODE)) | set(re.findall(r'--([\w-]+):', STYLE))
+        self.assertLessEqual(set(re.findall(r'var\(--([\w-]+)\)', STYLE + CODE)), known)
+
+    def test_all_motion_respects_the_system_setting(self):
+        self.assertEqual([name for name, text in SOURCE.items() if '.animate(' in text], ['motion.js'])
+        calm = STYLE.split('prefers-reduced-motion: reduce')[1]
+        self.assertIn('animation: none !important', calm)
+        self.assertIn('transition: none !important', calm)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_syntax(self):
+        for name, text in SOURCE.items():
+            done = subprocess.run(['node', '--input-type=module', '--check'], input=text, capture_output=True,
+                                  text=True)
+            self.assertEqual(done.returncode, 0, f'{name}: {done.stderr}')
+
+
+class AuditLog(unittest.TestCase):
+    def test_every_action_has_a_sentence(self):
+        """An action the page doesn't know would read as "operator scan limit set"."""
+        code = ''.join(path.read_text() for path in UI.parent.glob('*.py'))
+        # audit(conn, t, 'x', ...), _audit(conn, 'x', ...), 'operator','x' in SQL, and *_who(member), 'x' in api.py.
+        names = r"""['"]([a-z]+(?:_[a-z]+)+)['"]"""
+        found = set(re.findall(rf'audit\(conn, (?:[\w.]+, )?{names}', code))
+        found |= set(re.findall(rf"""'operator', ?{names}""", code))
+        found |= set(re.findall(rf'_who\(member\), {names}', code))
+        found |= set(re.findall(rf'request, member, target, \'\w+\', {names}', code))
+        found |= set(re.findall(rf"""audit\(conn, t, {names} if \w+ else {names}""", code).pop())
+        # These belong to an account or to the whole service, so no customer's log has them.
+        elsewhere = {'login_refused', 'password_changed', 'password_reset', 'account_disabled', 'account_enabled',
+                     'platform_stopped', 'platform_resumed'}
+        said = set(re.findall(r'\b([a-z_]+): "', SOURCE['settings.js'].split('const DID = {')[1].split('};')[0]))
+        self.assertGreater(len(found), 25)
+        self.assertEqual(found - elsewhere - said, set())
+
+
+class Customers(unittest.TestCase):
+    """Nothing of one customer may be shown at another, or to the next person."""
+
+    def test_only_one_module_talks_to_the_service(self):
+        network = re.compile(r'\bfetch\(|XMLHttp|EventSource|sendBeacon|WebSocket')
+        self.assertEqual([name for name, text in SOURCE.items() if network.search(text)], ['api.js'])
+
+    def test_what_a_module_remembers_is_dropped_on_leaving(self):
+        for name, text in SOURCE.items():
+            # A Map, Set or list that lives as long as the page, and something that isn't a constant.
+            kept = re.search(r'^(const|let) \w+ = (new (Map|Set)\(\)|\[\]|\{\})|^let ', text, re.M)
+            if kept and name not in ('place.js', 'api.js', 'motion.js'):
+                self.assertIn('onLeave(', text, f'{name} keeps {kept[0]!r}')
+        self.assertIn('onLeave(() => spots.clear())', SOURCE['motion.js'])
+
+    def test_the_browser_stores_only_the_theme_and_ticked_steps(self):
+        for name, text in SOURCE.items():
+            for key in re.findall(r'localStorage\.\w+Item\(([^,)]+)', text):
+                self.assertEqual(key, '"theme"', name)
+        self.assertEqual([name for name, text in SOURCE.items() if 'sessionStorage' in text], ['issue.js'])
+        self.assertIsNone(re.search(r'indexedDB|document\.cookie|caches\.', CODE))
+
+
+class Addresses(unittest.TestCase):
+    """Every address the page uses is one the service has."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from easm import web
+        except ImportError as e:
+            raise unittest.SkipTest(f'needs the web extra: {e}') from None
+        cls.routes = [(method, route.path) for router in (web.session_routes, web.tenant_routes)
+                      for route in router.routes for method in route.methods]
+        cls.exports = set(web.api.EXPORTS)
+        cls.packaged = web.packaged(UI)
+
+    def exists(self, method, address):
+        for there, path in self.routes:
+            parts = [re.escape(p) for p in re.split(r'\{[^}]+\}', path)]
+            if there == method and re.fullmatch('[^/]+'.join(parts), address):
+                return True
+        return False
+
+    def test_every_request_has_a_route(self):
+        used = {(method, address, name) for name, text in SOURCE.items() if name != 'api.js'
+                for method, address in calls(text)}
+        self.assertGreater(len(used), 40)
+        for method, address, name in sorted(used):
+            self.assertTrue(address.startswith('/api/'), f'{name}: {address}')
+            self.assertTrue(self.exists(method, address), f'{name}: {method} {address}')
+
+    def test_no_request_is_missed(self):
+        """Requests whose address isn't written out would go unchecked."""
+        for name, text in SOURCE.items():
+            if name == 'api.js':
+                continue
+            text = re.sub(r'^import .*$', '', text, flags=re.M)
+            every = re.findall(r'(?<![.\w])(?:get|post|put|patch|del|openStream)\(', text)
+            self.assertEqual(len(every), len(CALL.findall(text)), name)
+
+    def test_exports_exist(self):
+        links = SOURCE['views.js'].split('exportLinks = ')[1].split('.map')[0]
+        used = set(re.findall(r'\["([\w.]+)", "[^"]+"\]', links))
+        self.assertEqual(used, self.exports)
+
+    def test_the_service_hands_out_every_file(self):
+        for path in UI.rglob('*'):
+            if path.is_file() and path.name not in ('index.html', 'LICENSE'):
+                self.assertIn('/' + path.relative_to(UI).as_posix(), self.packaged)
+        self.assertIn('/', self.packaged)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,6 +1,24 @@
 # Test results
 
-Last verified **2026-12-06** from a clean slate (`make clean build test demo scan`; BBOT image `stable-full` = 3.1.0, digest `sha256:2816772ec3d9`).
+## Multi-tenant platform (2026-12-23, version 0.4.0)
+
+Run on macOS (Apple Silicon) with Docker 29.10.2, PostgreSQL 16, Python 3.12 and BBOT 3.1.1.
+
+| Check | Result |
+|---|---|
+| Whole test suite on a fresh Docker installation (Linux) | 961 tests: all pass, 45 skipped because they need BBOT |
+| Gate, scanner and checks inside the BBOT image (`make test-scanner`) | 164 tests: all pass, 8 skipped |
+| Real BBOT scans in a network without a way out (`make lab`) | 36 of 36 checks |
+| The made-up company, compared field by field with recon-recursion | the same, apart from documented wording and addresses |
+| Every page in a browser, on the fresh installation | no script errors |
+| Isolation: every tenant table and address attacked from another tenant | nothing read or changed |
+| Another customer's results page while one customer overloads the service | 0.2 seconds |
+
+**Not verified:** `standard` and `full` scans against public sources from start to finish, proof of a real domain, S3, real Jira, ServiceNow, GitHub, Slack, Splunk or Elastic accounts, a real Ollama model, and the service behind an HTTPS proxy.
+
+## Before accounts (2026-12-06, version 0.2.0)
+
+Verified from a clean slate (`make clean build test demo scan`; BBOT image `stable-full` = 3.1.0, digest `sha256:2816772ec3d9`).
 
 | Component | Version |
 |---|---|

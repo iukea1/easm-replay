@@ -7,6 +7,7 @@ ARG BBOT_TAG=stable-full
 FROM blacklanternsecurity/bbot:${BBOT_TAG}
 
 # easm lives in its own virtualenv so its dependencies can never break BBOT's.
+# No `web` extra: the collector needs neither the service nor accounts.
 COPY pyproject.toml README.md /opt/easm-src/
 COPY src /opt/easm-src/src
 RUN python3 -m venv /opt/easm \

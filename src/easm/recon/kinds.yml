@@ -1,0 +1,149 @@
+# What sort of problem each playbook closes. Read by kinds.py, for attack paths and for audit evidence.
+#
+# titles: the playbooks (playbooks.yml) of this kind. A playbook can have several kinds.
+# rules: true adds every exposure rule, ours and the customer's.
+# controls: which requirements such a problem touches. PCI DSS 4.0.1, ISO/IEC 27001:2022 Annex A,
+#   and the SOC 2 trust services criteria. The names are ours, shortened; the standards are copyrighted.
+
+kinds:
+  takeover-server:
+    titles: [Stop the remote code execution]
+    controls: {pci: [6.2.4, 6.3.3], iso: [A.8.8], soc2: [CC6.8, CC7.1]}
+  outdated:
+    titles: [Stop the remote code execution, Patch the vulnerable software, Confirm the reported CVEs, Update Telerik UI,
+      Update the ASP.NET application, Update the JavaScript library]
+    controls: {pci: [6.3.3], iso: [A.8.8], soc2: [CC7.1]}
+  code-flaw:
+    titles: [Fix the SQL injection, Fix the file disclosure, Fix the server-side request forgery, Fix the cross-site scripting,
+      Check the serialized data, Check the file upload, Fix the open redirect, Limit cross-origin access,
+      Stop output after the redirect]
+    controls: {pci: [6.2.4], iso: [A.8.26, A.8.28], soc2: [CC7.1]}
+  secret:
+    titles: [Replace the leaked private key, Revoke the leaked secret, Replace the publicly known key, Confirm the signing key,
+      Check the token in the page]
+    controls: {pci: [8.6.2], iso: [A.5.17], soc2: [CC6.1]}
+  leak:
+    titles: [Block the exposed .git folder, Stop publishing source maps, Remove the public backup file,
+      Remove the exposed configuration, Turn off directory listing, Check the archived file, Hide debug and error details,
+      Hide the internal monitoring data]
+    controls: {pci: [2.2.6], iso: [A.8.9, A.8.12], soc2: [CC6.1]}
+  source-code:
+    titles: [Block the exposed .git folder, Stop publishing source maps, Remove the public backup file,
+      Remove the exposed configuration]
+    controls: {iso: [A.8.4]}
+  open-storage:
+    titles: [Lock the open Firebase database, Close the open storage bucket]
+    controls: {pci: [7.2.1], iso: [A.8.3, A.8.12], soc2: [CC6.1]}
+  unlocked:
+    titles: [Close the public setup page, Change the default password, Close the unprotected service]
+    controls: {pci: [2.2.2], iso: [A.8.9], soc2: [CC6.1]}
+  door:
+    rules: true
+    titles: [Hide the admin login, Turn off public NTLM login, Protect the login from guessing, Harden the SSH server,
+      Close the exposed network service]
+    controls: {pci: [1.4.2, 2.2.4], iso: [A.8.20, A.8.21], soc2: [CC6.6]}
+  sign-in:
+    titles: [Confirm the public login service, Review Microsoft Entra seamless SSO, Review certificate-based login,
+      Protect the hybrid identity servers, Confirm the public tenant details]
+    controls: {iso: [A.8.5], soc2: [CC6.1]}
+  dangling:
+    titles: [Close the subdomain takeover, Remove the dangling delegation, Remove the dangling helper record,
+      Remove the dangling mail record, Remove the stale TXT entry]
+    controls: {iso: [A.5.9, A.8.9], soc2: [CC6.6]}
+  dns:
+    titles: [Block public zone transfers, Limit DNSSEC zone walking, Remove the loopback DNS record, Review the DNS setting]
+    controls: {iso: [A.8.9, A.8.21], soc2: [CC6.6]}
+  mail:
+    titles: [Stop SPF from allowing everyone, Merge the SPF records, Publish an SPF record, Remove the dead SPF include,
+      Tighten the SPF record, Lock the unused mail domain, Publish a DMARC record, Keep one DMARC record,
+      Enforce the DMARC policy]
+    controls: {pci: [5.4.1], iso: [A.5.14], soc2: [CC6.6]}
+  lookalike:
+    titles: [Respond to the lookalike domain]
+    controls: {pci: [5.4.1], iso: [A.5.7], soc2: [CC7.2]}
+  encryption:
+    titles: [Repair the MTA-STS setup, Replace the expired certificate, Renew the certificate now, Fix the certificate name,
+      Install a trusted certificate, Turn off old TLS versions]
+    controls: {pci: [4.2.1], iso: [A.8.24], soc2: [CC6.7]}
+  hardening:
+    titles: [Restrict the GraphQL schema, Disable IIS short names, Review the public API description,
+      Review the exposed service address, Add the missing browser protections]
+    controls: {pci: [2.2.1], iso: [A.8.9], soc2: [CC7.1]}
+  other:
+    titles: [Contain this now, Confirm and fix this week, Confirm and plan a fix, Fix with regular maintenance,
+      Check that this is intended]
+    controls: {iso: [A.8.8], soc2: [CC7.1]}
+
+frameworks:
+  pci: PCI DSS 4.0.1
+  iso: ISO/IEC 27001:2022
+  soc2: SOC 2
+
+controls:
+  "1.4.2": Limit inbound traffic from untrusted networks
+  "2.2.1": Keep configuration standards
+  "2.2.2": Manage vendor default accounts
+  "2.2.4": Run only the services that are needed
+  "2.2.6": Set security parameters to prevent misuse
+  "4.2.1": Protect card data in transit with strong cryptography
+  "5.4.1": Protect people against phishing
+  "6.2.4": Prevent common software attacks
+  "6.3.3": Install security updates in time
+  "7.2.1": Define who may access what
+  "8.6.2": Keep passwords out of code and configuration files
+  A.5.7: Threat intelligence
+  A.5.9: Inventory of assets
+  A.5.14: Safe transfer of information
+  A.5.17: Protection of passwords and keys
+  A.8.3: Restricted access to information
+  A.8.4: Access to source code
+  A.8.5: Secure sign-in
+  A.8.8: Management of technical vulnerabilities
+  A.8.9: Configuration management
+  A.8.12: Prevention of data leaks
+  A.8.20: Network security
+  A.8.21: Security of network services
+  A.8.24: Use of cryptography
+  A.8.26: Security requirements for applications
+  A.8.28: Secure coding
+  CC6.1: Logical access is restricted
+  CC6.6: Protection against threats from outside
+  CC6.7: Protection of data in transit
+  CC6.8: Prevention of unauthorized software
+  CC7.1: Detection of vulnerabilities and configuration changes
+  CC7.2: Monitoring for anomalies
+
+# Problems that are worse together. `from` is where an attacker starts, `to` is what it opens up.
+#
+# from, to: lists of kinds. near: host (same host), address (same host or IP address) or domain (below the same target)
+paths:
+  - title: A leaked secret and a door to try it on
+    why: The secret may open one of these logins or tools.
+    from: [secret]
+    to: [door]
+    near: domain
+  - title: Fake mail that looks real
+    why: The lookalike domain could send mail, and weak mail protection makes your own address easier to fake too.
+    from: [lookalike]
+    to: [mail]
+    near: domain
+  - title: An unlocked page into an admin tool
+    why: Whoever completes the setup or uses the default password controls the tool behind it.
+    from: [unlocked]
+    to: [door]
+    near: address
+  - title: One break-in, more to take
+    why: Whoever takes over this server also reaches what else runs or lies on it.
+    from: [takeover-server]
+    to: [secret, source-code, door, unlocked]
+    near: address
+  - title: Source code that explains the way in
+    why: Public code often holds passwords, and shows how to use the other weakness.
+    from: [source-code]
+    to: [door, unlocked, code-flaw]
+    near: address
+  - title: A trusted name in the wrong hands
+    why: A page on the taken-over name can imitate your sign-in, and people will trust the address.
+    from: [dangling]
+    to: [sign-in]
+    near: domain

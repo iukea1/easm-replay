@@ -2,9 +2,10 @@
 import hashlib, json, ipaddress
 from datetime import datetime, timezone
 
+# 1.2.0: a snapshot of every run (easm.recon.model), from which issues and assets are judged.
 # 1.1.0: native BBOT 3.x events (epoch timestamps, resolved_hosts, scope_distance),
 #        underscores allowed in DNS labels, uninterpreted BBOT types kept as observations.
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 
 # Native BBOT events are recognized by the scan ID BBOT stamps on every event.
 # Types this version does not turn into assets are recorded as observations without
