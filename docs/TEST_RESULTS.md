@@ -1,6 +1,24 @@
 # Test results
 
-Last verified **2026-12-06** from a clean slate (`make clean build test demo scan`; BBOT image `stable-full` = 3.1.0, digest `sha256:2816772ec3d9`).
+## Accounts and tenant isolation (2026-12-23)
+
+Run on macOS with Docker 29.10.2, PostgreSQL 16 and Python 3.12.
+
+| Check | Result |
+|---|---|
+| `docker compose run --rm test` on a fresh installation | 173 tests pass |
+| `docker compose run --rm demo`, `web` health check | pass |
+| Isolation: every tenant table attacked as `easm_app` and `easm_auth`, with two populated tenants | nothing of the other tenant read or changed |
+| Upgrade of a volume created by version 0.2.0, with data | data kept |
+| Two collectors started in the same second, with a stand-in for BBOT | results stay apart |
+| 1,000 simultaneous wrong sign-ins | slowest request of another customer 0.04 s |
+| 400 simultaneous searches by one person over 300,000 assets | slowest request of another customer 0.03 s |
+
+**Not verified:** a real BBOT scan through the changed collector, the collector image build, S3, and the service behind an HTTPS proxy.
+
+## Before accounts (2026-12-06, version 0.2.0)
+
+Verified from a clean slate (`make clean build test demo scan`; BBOT image `stable-full` = 3.1.0, digest `sha256:2816772ec3d9`).
 
 | Component | Version |
 |---|---|

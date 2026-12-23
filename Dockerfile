@@ -9,13 +9,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install . \
+RUN pip install '.[web]' \
  && useradd --system --uid 10001 --create-home easm \
  && mkdir -p /data/evidence && chown -R easm:easm /data
 
 COPY migrations ./migrations
 COPY examples ./examples
 COPY scripts ./scripts
+# The package is installed, so it cannot find the folder by itself.
+ENV EASM_MIGRATIONS=/app/migrations
 
 USER easm
 # The CLI's local evidence store defaults to ./evidence, i.e. /data/evidence (a volume).
@@ -25,7 +27,10 @@ CMD ["--help"]
 
 # Same image plus the test suite: `docker compose run --rm test`
 FROM runtime AS test
-COPY --chown=easm:easm tests /app/tests
 WORKDIR /app
+USER root
+RUN pip install '.[test]'
+USER easm
+COPY --chown=easm:easm tests ./tests
 ENTRYPOINT ["python", "-m", "unittest"]
 CMD ["discover", "-s", "tests", "-v"]

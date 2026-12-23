@@ -15,6 +15,10 @@ expect_refusal() {
   printf '   refused: %s\n' "$(printf '%s\n' "$out" | tail -n 1)"
 }
 
+# Only the operator can create a tenant. The rest runs as easm_app, which sees this tenant and no other.
+easm-admin tenant create "$TENANT" --if-missing >/dev/null
+unset EASM_ADMIN_DATABASE_URL
+
 step "1. Register immutable evidence (tenant: $TENANT)"
 easm_ register "$EXAMPLES/events.jsonl" --key "$RUN/000001.jsonl.gz" >/dev/null
 note "3 synthetic events stored as gzip JSONL, catalogued with SHA-256 and record count"
@@ -46,4 +50,4 @@ expect_refusal promote "$P2"
 note "the OPEN_TCP_PORT event is outside this normalizer's subset, so it was quarantined, not dropped"
 note "after review an operator can run: easm --tenant $TENANT promote $P2 --allow-quarantine"
 
-printf '\n\033[1;32mDone.\033[0m Browse the data: psql postgresql://easm:local-dev-only@127.0.0.1:55432/easm (schema easm)\n'
+printf '\n\033[1;32mDone.\033[0m Browse the data: make psql (schema easm, tenant %s)\n' "$TENANT"

@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install .
+      - run: pip install '.[test]'
       - run: python -m unittest discover -s tests -v
 
   docker:
@@ -30,6 +30,7 @@ jobs:
       - run: docker compose up -d --wait postgres
       - run: docker compose run --rm -T test
       - run: docker compose run --rm -T demo
+      - run: docker compose up -d --wait web
       - if: always()
         run: docker compose down -v
 

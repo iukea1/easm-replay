@@ -6,7 +6,9 @@ TENANT="${TENANT:-homelab}"
 PRESETS="${BBOT_PRESETS-subdomain-enum}"
 EXTRA="${BBOT_ARGS:-}"
 CHUNK="${CHUNK_RECORDS:-5000}"
-RUN="$(date -u +%Y%m%dT%H%M%SZ)"
+# Two scans can start in the same second, and BBOT adds to an output file that is already there.
+RUN="$(date -u +%Y%m%dT%H%M%SZ)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+SCANS="/scans/$TENANT"
 EVIDENCE_UID=10001   # the runtime easm image's user, so `docker compose run easm` can read and extend the store
 
 step() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
@@ -18,7 +20,14 @@ if [ ! -s "$targets" ]; then
   exit 2
 fi
 
-set -- -t "$targets" -n "$RUN" -o /scans -y
+# The results can only be registered for a tenant that exists, and this container cannot create one.
+# Find out before the scan, not after it.
+easm --tenant "$TENANT" summary 0 >/dev/null || {
+  echo "Cannot work on tenant '$TENANT'. To create it: make tenant TENANT=$TENANT"
+  exit 2
+}
+
+set -- -t "$targets" -n "$RUN" -o "$SCANS" -y
 presets="$PRESETS"
 [ -f /config/secrets.yml ] && presets="$presets /config/secrets.yml"
 [ -n "$presets" ] && set -- "$@" -p $presets
@@ -33,7 +42,7 @@ printf '   targets: %s\n   presets: %s\n' "$(tr '\n' ' ' < "$targets")" "${PRESE
 # shellcheck disable=SC2086  # BBOT_ARGS is intentionally word-split
 bbot "$@" $EXTRA
 
-out="/scans/$RUN/output.json"
+out="$SCANS/$RUN/output.json"
 [ -s "$out" ] || { echo "BBOT produced no events ($out)"; exit 1; }
 
 step "2. Register raw BBOT events as immutable evidence"

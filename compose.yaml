@@ -1,56 +1,130 @@
 name: easm-replay
 
-x-easm: &easm
+# One image, several jobs. Each container gets only the database user its job needs:
+#   the owner   migrate, admin, test (and demo, for the one step that creates its tenant)
+#   easm_app    easm, demo, collector, web    one tenant's evidence and inventory
+#   easm_auth   web                           accounts and sessions
+# Passwords come from .env. They may contain anything but ' and \.
+x-image: &image
   build:
     context: .
     target: runtime
   image: easm-replay:local
-  environment:
-    DATABASE_URL: postgresql://easm:local-dev-only@postgres:5432/easm
-  volumes:
-    - evidence:/data/evidence
-  depends_on:
-    postgres:
-      condition: service_healthy
+
+x-migrated: &migrated
+  migrate:
+    condition: service_completed_successfully
+
+x-owner-dsn: &owner-dsn "host=postgres dbname=easm user=easm password='${EASM_OWNER_PASSWORD:-local-dev-only}'"
+x-app-dsn: &app-dsn "host=postgres dbname=easm user=easm_app password='${EASM_APP_PASSWORD:-app-local-dev-only}'"
+x-auth-dsn: &auth-dsn "host=postgres dbname=easm user=easm_auth password='${EASM_AUTH_PASSWORD:-auth-local-dev-only}'"
+x-public-url: &public-url "${EASM_PUBLIC_URL:-http://127.0.0.1:${EASM_WEB_PORT:-8080}}"
+x-tenant: &tenant "${TENANT:-homelab}"
 
 services:
   postgres:
     image: postgres:16
     environment:
       POSTGRES_USER: easm
-      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_PASSWORD: ${EASM_OWNER_PASSWORD:-local-dev-only}   # only read when the volume is created
       POSTGRES_DB: easm
-    ports: ["127.0.0.1:55432:5432"]
+    ports: ["127.0.0.1:${EASM_DB_PORT:-55432}:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./migrations/001.sql:/docker-entrypoint-initdb.d/001.sql:ro
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U easm -d easm"]
+      # Over TCP: the server that sets up a new volume listens on its socket only.
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U easm -d easm"]
       interval: 2s
       timeout: 3s
       retries: 20
 
+  # Runs before everything else and exits: applies new migrations, sets the passwords of the restricted users
+  migrate:
+    <<: *image
+    entrypoint: [easm-admin]
+    command: [migrate]
+    environment:
+      EASM_ADMIN_DATABASE_URL: *owner-dsn
+      EASM_APP_PASSWORD: ${EASM_APP_PASSWORD:-app-local-dev-only}
+      EASM_AUTH_PASSWORD: ${EASM_AUTH_PASSWORD:-auth-local-dev-only}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Accounts and inventory API:  make web
+  web:
+    <<: *image
+    entrypoint: [easm-web]
+    command: []
+    environment:
+      DATABASE_URL: *app-dsn
+      EASM_AUTH_DATABASE_URL: *auth-dsn
+      EASM_PUBLIC_URL: *public-url
+      EASM_WEB_HOST: 0.0.0.0
+      EASM_WEB_PORT: "8080"
+      EASM_TRUSTED_PROXIES: ${EASM_TRUSTED_PROXIES:-}
+    ports: ["127.0.0.1:${EASM_WEB_PORT:-8080}:8080"]
+    depends_on: *migrated
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 20s
+
+  # Tenants and accounts, for the operator:  docker compose run --rm admin tenant list
+  admin:
+    <<: *image
+    entrypoint: [easm-admin]
+    command: [--help]
+    profiles: [admin]
+    environment:
+      EASM_ADMIN_DATABASE_URL: *owner-dsn
+      EASM_PUBLIC_URL: *public-url
+      TENANT: *tenant
+    depends_on: *migrated
+
   # One-off CLI:  docker compose run --rm easm --tenant demo summary 1
   easm:
-    <<: *easm
+    <<: *image
     profiles: [cli]
+    environment:
+      DATABASE_URL: *app-dsn
+      TENANT: *tenant
+    volumes:
+      - evidence:/data/evidence
+    depends_on: *migrated
 
   # Guided walkthrough of the whole replay lifecycle:  docker compose run --rm demo
   demo:
-    <<: *easm
+    <<: *image
     profiles: [demo]
-    entrypoint: ["sh", "/app/scripts/demo.sh"]
+    entrypoint: [sh, /app/scripts/demo.sh]
+    command: []
+    environment:
+      DATABASE_URL: *app-dsn
+      EASM_ADMIN_DATABASE_URL: *owner-dsn    # creates the demo's tenant; the script then drops it
+    volumes:
+      - evidence:/data/evidence
+    depends_on: *migrated
 
-  # Unit + PostgreSQL integration tests:  docker compose run --rm test
+  # Unit + PostgreSQL integration tests, in databases of their own:  docker compose run --rm test
   test:
-    <<: *easm
     build:
       context: .
       target: test
     image: easm-replay:test
     profiles: [test]
+    environment:
+      EASM_TEST_DATABASE_URL: *owner-dsn
+      EASM_APP_PASSWORD: ${EASM_APP_PASSWORD:-app-local-dev-only}
+      EASM_AUTH_PASSWORD: ${EASM_AUTH_PASSWORD:-auth-local-dev-only}
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # BBOT scan -> evidence -> candidate projection:  make scan
+  # It handles hostile data, so it never gets the owner's or the accounts' credentials.
   collector:
     build:
       context: .
@@ -61,17 +135,15 @@ services:
     platform: linux/amd64
     profiles: [scan]
     environment:
-      DATABASE_URL: postgresql://easm:local-dev-only@postgres:5432/easm
-      TENANT: ${TENANT:-homelab}
+      DATABASE_URL: *app-dsn
+      TENANT: *tenant
       BBOT_PRESETS: ${BBOT_PRESETS-subdomain-enum}
       BBOT_ARGS: ${BBOT_ARGS:-}
     volumes:
       - evidence:/data/evidence
       - scans:/scans                 # BBOT's own scan folders (logs, csv, txt, json)
       - ./config:/config:ro          # targets.txt, secrets.yml, blacklist.txt
-    depends_on:
-      postgres:
-        condition: service_healthy
+    depends_on: *migrated
     # masscan (the portscan module) needs raw sockets; uncomment if you add -m portscan:
     # cap_add: [NET_RAW, NET_ADMIN]
 
