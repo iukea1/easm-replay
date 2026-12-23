@@ -8,12 +8,16 @@ portscan takes the addresses of every name in scope, and fingerprintx asks DNS a
                    as it does without a port scan, so their websites are still found
     fingerprintx   gets the address that was checked instead of the name
 
+    shodan_idb     stays as it is. BBOT marks it as a port scan, but it only asks Shodan which ports are known. That holds
+                   for the code we read, so any other code is refused
+
 What was left out goes to a file, because "not looked at" must never read as "nothing there". If BBOT's modules don't
 look the way this file expects, there is no scan.
 
     python -m easm.scan.bounded <file with {"networks": [...], "skipped": path}> <arguments of bbot>
 """
 import functools
+import hashlib
 import inspect
 import ipaddress
 import json
@@ -22,6 +26,9 @@ from pathlib import Path
 
 WRAPPED = ("portscan", "fingerprintx")
 OTHER_PROBES = ("legba", "medusa")  # they log in to services, and no profile of ours has them
+# Modules that look ports up and send the host nothing, by the SHA-256 of their class. Read a new version before
+# changing it here.
+LOOKUPS = {"shodan_idb": "7459291f8c873fae0af69f8c43080306a5aa8b932487bf7b8c0229e0b19bad6a"}
 
 
 class Changed(Exception):
@@ -130,6 +137,10 @@ def fingerprintx(cls, bounds):
 
 def bind(name, cls, bounds):
     """The class of a module that was just loaded, within bounds."""
+    if name in LOOKUPS:
+        if hashlib.sha256(inspect.getsource(cls).encode()).hexdigest() != LOOKUPS[name]:
+            raise Changed(f"{name} is not the version that was read, and it may probe ports now")
+        return cls
     if name in OTHER_PROBES or ("portscan" in getattr(cls, "flags", ()) and name != "portscan"):
         raise Changed(f"{name} probes ports, and nobody limits it")
     if name in WRAPPED:

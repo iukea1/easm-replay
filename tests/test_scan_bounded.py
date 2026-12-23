@@ -13,7 +13,9 @@ if not importlib.util.find_spec("bbot"):
 
 from bbot.core.modules import MODULE_LOADER, ModuleLoader
 
-from easm.scan import bounded
+from easm.scan import bounded, gate
+
+PRESETS = Path(bounded.__file__).parent / "presets"
 
 
 class Event(SimpleNamespace):
@@ -155,6 +157,29 @@ class FailClosed(Case):
         bounded.bind("portscan", cls, self.bounds)
         with self.assertRaises(bounded.Changed):
             asyncio.run(object.__new__(cls).make_targets([], Tracker()))
+
+    def test_a_lookup_in_a_database_is_no_probe(self):
+        """BBOT gives shodan_idb the flag `portscan`, but it only asks Shodan what is known about an address."""
+        cls = MODULE_LOADER.load_module("shodan_idb")
+        self.assertIn("portscan", cls.flags)
+        self.assertIs(bounded.bind("shodan_idb", cls, self.bounds), cls)
+
+    def test_a_lookup_that_changed_is_refused(self):
+        class shodan_idb(MODULE_LOADER.load_module("shodan_idb")):
+            async def handle_event(self, event):
+                await self.run_process(["masscan", event.host])
+
+        with self.assertRaises(bounded.Changed):
+            bounded.bind("shodan_idb", shodan_idb, self.bounds)
+
+    def test_every_module_of_our_profiles_loads(self):
+        """A module that is refused ends the scan, so a profile with one never works."""
+        for profile in ("passive", "standard", "full"):
+            with self.subTest(profile):
+                preset = gate.resolve(["-p", str(PRESETS / f"{profile}.yml"), "--no-deps"])
+                self.assertIn("shodan_idb", preset.modules)
+                for name in preset.modules:
+                    bounded.bind(name, MODULE_LOADER.load_module(name), self.bounds)
 
     def test_other_modules_that_probe_ports(self):
         for name in ("legba", "medusa"):
