@@ -24,8 +24,8 @@ Each role can do everything the one before it can.
 | Role | Can |
 |---|---|
 | `viewer` | Read inventory, projections and quarantine |
-| `analyst` | Work on issues, assets, companies, owners and tickets, recheck a fix, stop scans |
-| `admin` | Targets, proofs, `passive` and `standard` scans, schedules, rules, integrations, promote projections, read the audit log, invite, change and remove members up to `admin` |
+| `analyst` | Say what is yours and what is not, which narrows scans but never widens them. Work on issues, assets, companies, owners and tickets, recheck a fix, stop scans |
+| `admin` | Targets, proofs, adding confirmed assets to a permission, `passive` and `standard` scans, schedules, rules, integrations, promote projections, read the audit log, invite, change and remove members up to `admin` |
 | `owner` | The same for owners, and `full` scans. A tenant always keeps at least one owner |
 
 ## Database

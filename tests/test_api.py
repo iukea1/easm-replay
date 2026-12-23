@@ -77,7 +77,7 @@ class Reading(ApiCase):
         self.assertEqual((listed["role"], listed["demo"]), ("owner", False))
         self.assertEqual([p["name"] for p in listed["profiles"]], ["passive", "standard", "full"])
         about = self.get(self.real)
-        self.assertEqual(about.keys(), {"permission", "history", "proofs", "unproven", "schedule"})
+        self.assertEqual(about.keys(), {"permission", "history", "proofs", "proposed", "unproven", "schedule"})
         self.assertEqual(about["permission"], about["history"][0]["permission"])
         self.assertEqual(about["history"][0].keys(), {"id", "at", "actor", "permission"})
         self.assertEqual(about["proofs"][0].keys(), {
@@ -441,6 +441,40 @@ class SettingUp(ApiCase):
         self.ok(self.owner.delete(path))
         self.assertRefused(self.owner.get(path), 404, "not_found")
         self.assertNotIn("kite", [t["name"] for t in self.get(self.base + "/targets")["targets"]])
+
+    def test_from_ours_to_the_permission(self):
+        """An analyst says it is ours, and an admin proves and adds it. Nobody is scanned by saying so."""
+        permission = {**PERMISSION, "targets": ["den.example"]}
+        before = self.post(self.base + "/targets", {"id": "den", "permission": permission}, 201)
+        analyst, den = self.person(self.tenant, "analyst"), self.base + "/targets/den"
+        marked = self.ok(analyst.post(den + "/assets", json={"hosts": ["shop.fox.test-corp.com"], "mine": "yes"}))
+        self.assertEqual(marked["shop.fox.test-corp.com"]["seed"], False)
+        about = self.ok(analyst.get(den))
+        self.assertEqual(about["permission"], before["permission"])
+        self.assertIn({"host": "shop.fox.test-corp.com", "domain": "test-corp.com", "proven": False, "problem": ""},
+                      about["proposed"])
+        add = den + "/additions", {"host": "Shop.fox.test-corp.com"}
+        self.assertRefused(analyst.post(add[0], json=add[1]), 403, "forbidden")
+        self.refused(*add, "no proof yet")
+        proof = self.post(self.base + "/proofs", {"value": "shop.fox.test-corp.com"})
+        self.assertEqual(proof["record"], "_easm-challenge.test-corp.com")
+        with mock.patch.object(targets, "look_up", lambda value: lambda name: [proof["token"]]):
+            self.assertTrue(self.post(self.base + "/proofs/check", {"value": "test-corp.com"})["found"])
+        self.assertRefused(analyst.post(add[0], json=add[1]), 403, "forbidden")  # a proof changes no role
+        about = self.post(*add)
+        self.assertEqual(about["permission"]["targets"], [*before["permission"]["targets"], "shop.fox.test-corp.com"])
+        self.assertNotIn("shop.fox.test-corp.com", [p["host"] for p in about["proposed"]])
+        self.refused(*add, "covered already")
+
+    def test_not_ours_says_what_the_next_scan_does(self):
+        host = f"www.{REAL}.example"
+        said = self.post(self.real + "/assets", {"hosts": [host], "mine": "no"})[host]
+        self.assertEqual((said["state"], said["seed"], bool(said["left_out"])), ("rejected", False, True))
+        shown = self.get(self.real + "/state")
+        self.assertIn(host, [e["host"] for e in shown["excluded"]])
+        self.assertEqual(shown["target"]["left_out"], 1)
+        said = self.post(self.real + "/assets", {"hosts": [host], "mine": ""})[host]
+        self.assertEqual((said["left_out"], self.get(self.real + "/state")["excluded"]), ("", []))
 
     def test_a_refused_permission_leaves_no_target(self):
         self.refused(self.base + "/targets", {"id": "half", "permission": {**PERMISSION, "targets": ["com"]}})

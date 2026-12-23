@@ -227,7 +227,8 @@ def _runs(conn, t, target):
                 (t, active[0], missing[start:start + 10])).fetchall():
             weight, body = 1 + len(body) // 1024, json.loads(body)
             snapshot = model.Snapshot.from_json(body['snapshot'])
-            found[name] = register.Run(snapshot, body['health'], body['complete'], ended[name])
+            found[name] = register.Run(snapshot, body['health'], body['complete'], ended[name],
+                                       body.get('excluded') or [])
             _snapshots.put((t, active[0], name), found[name], weight)
     return [found[name] for name in names]
 

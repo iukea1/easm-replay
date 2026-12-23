@@ -54,6 +54,7 @@ ROUTES = {
     ("GET", TARGET + "/rules"): ("admin", None, 200),
     ("POST", TARGET + "/rules"): ("admin", {"text": ""}, 200),
     ("PUT", TARGET + "/permission"): ("admin", {"permission": PERMISSION}, 200),
+    ("POST", TARGET + "/additions"): ("admin", {"host": "added.example"}, 200),
     ("DELETE", TARGET): ("admin", None, 200),
     ("POST", "/targets"): ("admin", {"id": "fresh", "permission": PERMISSION}, 201),
     ("GET", "/proofs"): ("admin", None, 200),
@@ -177,6 +178,11 @@ class WebCase(unittest.TestCase):
         tenant = support.new_tenant()
         self.build(tenant, "events.jsonl", "late-evidence.jsonl", promote=True)
         ids = self.companies(tenant)
+        with contextlib.closing(psycopg.connect(self.dsn["admin"], autocommit=True)) as conn:
+            conn.execute("UPDATE easm.target_records SET body=body || %s WHERE tenant=%s AND target=%s AND kind='assets'",
+                         ('{"added.example": {"mine": "yes", "tags": [], "at": ""}}', tenant, ids["target"]))
+            conn.execute("INSERT INTO easm.scan_proofs(tenant, value, token, checked_at, verified_at) "
+                         "VALUES(%s,'added.example','x',now(),now())", (tenant,))
         projection = self.build(tenant)
         asset, = self.admin.execute("SELECT id FROM easm.assets WHERE projection=%s LIMIT 1", (projection,)).fetchone()
         invitation = accounts.operator_invite(self.admin, tenant, "invited@example.test", "viewer")["id"]

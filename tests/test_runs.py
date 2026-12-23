@@ -155,7 +155,7 @@ class Runs(Folder):
         done = self.refresh()
         self.assertEqual((done["promoted"], done["reason"]), (True, ""))
         body = self.body(run)
-        self.assertEqual(set(body), {"snapshot", "health", "complete"})
+        self.assertEqual(set(body), {"snapshot", "health", "complete", "excluded"})
         self.assertTrue(body["complete"] and body["snapshot"]["finished"])
         self.assertEqual(body["snapshot"]["modules"], ["email", "http"])
         self.assertEqual(set(body["health"]["failed"]), {"email", "crt"})

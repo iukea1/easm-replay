@@ -97,6 +97,7 @@ def summary(shown):
         "new": sum(i["new"] for i in unresolved),
         "top_score": max((i["score"]["value"] for i in unresolved), default=0),
         "seeds": len(owned.seeds(shown["assets"])),
+        "left_out": sum(not row["held"] for row in shown["excluded"]),
         "last_scan": shown["scans"][0]["at"] if shown["scans"] else None,
     }
 
@@ -130,6 +131,7 @@ def info(ws, numbers=None):
         "new": 0,
         "top_score": 0,
         "seeds": 0,
+        "left_out": 0,
         "tickets": "Demo" if ws.demo else ws.tickets,
         "analyst": ws.analyst or ("Demo" if ws.demo else None),
         "last_scan": None,
@@ -193,6 +195,7 @@ def body(ws):
         unproven=() if ws.demo else ws.unproven,  # the companies of a demo do not exist
     )  # fmt: skip
     assets = owned.judge(allowed, assets, unresolved, related["domains"], marks, midnight)
+    excluded = owned.leave_out(allowed, assets)
     answers = {a["host"]: a["mine"]["state"] for a in assets if a["mine"]["tracked"]}
     related["domains"] = [d for d in related["domains"] if answers.get(d["domain"]) != "rejected"]
     for domain in related["domains"]:
@@ -213,6 +216,7 @@ def body(ws):
         "intel_updated": known.updated,
         "issues": rated,
         "assets": assets,
+        "excluded": excluded,
         "map": discovered,
         "cloud": matched and {key: value for key, value in matched.items() if key != "hosts"},
         "family": related,
@@ -222,7 +226,7 @@ def body(ws):
         "health": health,
         "trend": register.trend(issues),
         "time_to_fix": register.time_to_fix(issues),
-        "changes": _changes(snaps, scans, rated),
+        "changes": _changes(snaps, scans, rated, {run.snapshot.name: run.left_out for run in ws.runs}),
         "scans": scans,
         "retire": [
             {**row, "src": shot(ws.tenant, ws.target, row["scan"], row["screenshot"])}
@@ -257,8 +261,8 @@ def _with_shots(ws, row):
     return {**row, "before": with_src(row["before"]), "after": with_src(row["after"])}
 
 
-def _changes(snaps, scans, issues):
-    """New and gone since the scan before, for the same profile."""
+def _changes(snaps, scans, issues, left_out):
+    """New and gone since the scan before, for the same profile. What the other scan left out is neither."""
     empty = {"hosts": [], "ports": [], "findings": []}
     pair = [s for s in snaps if s.profile == snaps[0].profile][:2]
     if len(pair) < 2:
@@ -270,19 +274,22 @@ def _changes(snaps, scans, issues):
         """What one scan saw and the other did not, although it looked."""
         state = health.get(other.name, {"failed": {}, "skipped": {}})
         looked = (set(other.modules) | register.ALWAYS_ON) - set(state["skipped"])
-        known = {f["id"] for f in other.findings}
+        known, skipped = {f["id"] for f in other.findings}, left_out[other.name].by
         missing = [
             f
             for f in one.findings
             if f["id"] not in known
+            and not skipped(f["host"])
             and f["module"] in looked
             and not broke(state, f["module"])
             and not (f["module"] == "certificate" and f["place"] in other.silent)
         ]
         missing.sort(key=lambda f: (-model.SEVERITIES.index(f["severity"]), f["host"], f["id"]))
         return {
-            "hosts": sorted(set(one.hosts) - set(other.hosts)),
-            "ports": sorted(set(one.ports) - set(other.ports)),
+            "hosts": sorted(host for host in set(one.hosts) - set(other.hosts) if not skipped(host)),
+            "ports": sorted(
+                port for port in set(one.ports) - set(other.ports) if not skipped(one.ports[port]["host"])
+            ),
             "findings": [
                 {"id": f["id"], "title": titles.get(f["id"], f["name"]), "host": f["host"], "severity": f["severity"]}
                 for f in missing

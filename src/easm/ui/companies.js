@@ -3,7 +3,7 @@
 import { post } from "./api.js";
 import { foldAway, refuse } from "./motion.js";
 import { X, can } from "./place.js";
-import { permissionSheet } from "./targets.js";
+import { additionSheet, permissionSheet } from "./targets.js";
 import { ago, choice, counter, dialog, field, fill, form, h, plural, sheetHead, toast } from "./ui.js";
 
 const STATES = {
@@ -70,7 +70,7 @@ export function companiesView(s, { refresh }) {
       h("div", { class: "grow" }, h("div", { class: "host cut" }, d.domain), h("div", { class: "soft" }, d.why.join(". "))),
       h("span", { class: d.certainty === "possible" ? "soft" : "off", tabindex: 0, tip: CERTAIN[d.certainty][1] }, CERTAIN[d.certainty][0]),
       !may || d.certainty === "yours" ? null : h("button", { class: "btn small", onclick: () => confirm(d.domain, row) }, "Yes, ours"),
-      can("admin") ? h("button", { class: "btn small", tip: "Say that it may be scanned", onclick: () => permissionSheet(name, { add: d.domain, kind: s.target.kind, done: refresh }) }, "Add to permission") : null,
+      can("admin") ? h("button", { class: "btn small", tip: "Prove it, then say that it may be scanned", onclick: () => (s.target.kind === "supplier" ? permissionSheet(name, { add: d.domain, kind: s.target.kind, done: refresh }) : additionSheet(name, d.domain, refresh)) }, "Add to permission") : null,
       may ? h("button", { class: "btn small", onclick: () => decide(d.domain, false, row) }, "Not ours") : null);
     return row;
   };

@@ -435,10 +435,17 @@ class Scope:
     kind: str = "owned"  # a supplier's systems are not ours to test, so only passive scans
     limits: Limits | None = None
     description: str = ""
+    # What people said is not theirs, [{host, keeps}]. No part of the permission: it only takes away, see gate.without.
+    excluded: list = field(default_factory=list)
 
     @cached_property
     def border(self):
         return Border(self.targets, self.blacklist, self.strict)
+
+    @property
+    def off_limits(self):
+        """Everything to stay away from, as entries for BBOT's blacklist."""
+        return [*self.blacklist, *(_all_but(row["host"], row["keeps"]) for row in self.excluded)]
 
     def expired(self, today=None):
         return (today or dt.datetime.now(dt.timezone.utc).date()) > self.expires
@@ -447,9 +454,23 @@ class Scope:
         """The subset of the permission that BBOT itself enforces."""
         pace = self.limits.config() if self.limits else {}
         preset = {"targets": self.targets, "config": {"scope": {"strict": self.strict}, **pace}}
-        if self.blacklist:
-            preset["blacklist"] = self.blacklist
+        if self.off_limits:
+            preset["blacklist"] = self.off_limits
         return preset
+
+
+def _all_but(host, keeps):
+    """An entry for BBOT's blacklist: the host and all below it, but not `keeps` and what is below those.
+
+    A plain entry always takes everything below it, so with `keeps` it is a pattern. BBOT searches that in host names
+    and in whole URLs. It also cuts its lists at commas and spaces, so a pattern can't have any.
+    """
+    if not keeps:
+        return host
+    below, end = r"(?:[a-z0-9_-]+\.)*", r"(?::\d+)?(?:[/?#]|$)"
+    kept = "|".join(map(re.escape, keeps))
+    start = r"^(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#@]*@)?"
+    return f"REGEX:{start}(?!{below}(?:{kept}){end}){below}{re.escape(host)}{end}"
 
 
 # Reading one

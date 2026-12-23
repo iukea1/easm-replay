@@ -100,6 +100,46 @@ export async function permissionSheet(name, { add, done, about, kind }) {
   box.querySelector("textarea").focus();
 }
 
+// ---- from "this is ours" to the permission ----
+
+// One asset that the permission does not cover yet. Three steps, each done by a person: ours, proven, added.
+export async function additionSheet(name, host, done) {
+  const body = h("div", { class: "sheet" }), box = dialog("side", body);
+  const step = (title, ...parts) => fill(body, sheetHead(title, () => box.dismiss()), ...parts);
+  const paint = async () => {
+    const about = await get(X(name)), row = about.proposed.find((p) => p.host === host), p = about.permission;
+    if (!p) return step(host, h("p", null, "First say what may be scanned at all."), h("div", { class: "acts" }, h("a", { class: "btn main", href: link("~settings", "targets", name), onclick: () => box.dismiss() }, "Give permission")));
+    if (!row) return step(`Is ${host} yours?`, h("p", { class: "soft" }, "This alone does not allow a scan."), h("div", { class: "acts" }, h("button", { class: "btn main", onclick: (e) => run(e, async () => {
+      const said = await post(`${X(name)}/assets`, { hosts: [host], mine: "yes" });
+      done?.();
+      if (said[host]?.scope !== "outside") return box.dismiss(); // covered or off limits in the meantime
+      await paint();
+    }) }, "Yes, ours")));
+    if (row.problem) return step(host, h("p", { class: "state warn" }, sentence(row.problem)));
+    if (!row.proven && !row.domain) return step(`Prove ${host}`, h("p", null, "DNS can't prove addresses. The operator of this service checks them by hand. Ask them, then come back."));
+    if (!row.proven) return step(`Prove ${row.domain}`, record(await post(`${T()}/proofs`, { value: row.domain }), true, () => paint().catch(failed)));
+    step(`Add ${host}?`,
+      h("p", null, `${row.domain || host} is proven. Scans may then visit `, h("b", null, host), p.strict_scope ? "." : row.domain ? " and everything below it." : "."),
+      h("p", { class: "soft" }, `It joins the permission given by ${p.authorization.granted_by} until ${day(p.authorization.expires)}. A scan that is running now ends.`),
+      h("div", { class: "acts" }, h("button", { class: "btn main", onclick: (e) => run(e, async () => {
+        await post(`${X(name)}/additions`, { host });
+        box.dismiss();
+        toast(`${host} may be scanned now`, "good");
+        done?.();
+      }) }, "Add to permission")));
+  };
+  const failed = (e) => step(host, h("p", { class: "hot" }, e.message));
+  await paint().catch(failed);
+}
+
+function proposedSection(name, about, changed) {
+  if (!about.proposed?.length) return null;
+  return h("section", { class: "stack" }, h("h2", null, "Yours, but not covered"), h("p", { class: "soft" }, "Somebody confirmed these. They are scanned once they are proven and an admin has added them."),
+    h("div", { class: "rows" }, about.proposed.map((p) => h("div", { class: "row" }, h("span", { class: "grow host cut" }, p.host),
+      p.problem ? h("span", { class: "warn", tabindex: 0, tip: sentence(p.problem) }, "Can't be added") : h("span", { class: p.proven ? "good" : "soft" }, p.proven ? "Proven" : "Not proven yet"),
+      can("admin") && !p.problem ? h("button", { class: "btn small", onclick: () => additionSheet(name, p.host, changed) }, p.proven ? "Add" : "Prove and add") : null))));
+}
+
 // ---- settings: all targets, and one of them ----
 
 export function targetsSection(name, ctx) {
@@ -169,6 +209,7 @@ function oneTarget(name, ctx) {
           ["Hours and speed", t.limits?.summary],
         ]) : h("p", { class: "soft" }, "Nobody has said what may be scanned, so nothing is.")),
       p && t.kind !== "demo" ? proofSection(about, supplier, changed) : null,
+      p && t.tickets !== "Demo" ? proposedSection(name, about, changed) : null,
       p && t.tickets !== "Demo" ? scheduleSection(name, about, ctx, changed) : null, // made up, so never scanned
       h("section", { class: "stack" }, h("h2", null, "Scans"), t.stopped ? h("p", { class: "hot" }, "Stopped. Nothing is scanned until an admin resumes.") : h("p", { class: "soft" }, "Allowed, as far as the permission goes."),
         h("div", { class: "acts" },

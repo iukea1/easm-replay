@@ -20,10 +20,12 @@ import collections
 import contextlib
 import datetime as dt
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from urllib.parse import urlsplit
 
 from . import KitError, health, model, rules
+from .assets import LeftOut
 
 FINDING = ('name', 'module', 'severity', 'confidence', 'host', 'port', 'url', 'place', 'description', 'cves', 'path')
 UNRESOLVED = ('open', 'unseen')
@@ -41,6 +43,11 @@ class Run:
     health: dict  # see health.report
     complete: bool  # did the kit's own checks finish? If not, nothing in this run proves a fix
     ended: str | None = None  # when the scan was over; its name only says when it began
+    excluded: list = field(default_factory=list)  # [{host, keeps}]: "not yours", which it was told to stay away from
+
+    @cached_property
+    def left_out(self):
+        return LeftOut(self.excluded)
 
 
 def _moment(value):
@@ -122,6 +129,8 @@ def _verdict(issue, run, places=None):
     ran = (set(snap.modules) | ALWAYS_ON) - set(run.health['skipped'])
     if issue['module'] not in ran:
         return None, ''
+    if run.left_out.by(issue['host']):  # nobody looked there, whatever the rest of the scan suggests
+        return 'unseen', 'Left out as not yours'
     finders = {issue['module']} | _beyond(issue, run)
     if 'rule' in issue:
         finders |= set(issue['needs'])  # a rule sees only what these modules brought
@@ -319,6 +328,7 @@ def _apply_run(issues, rows, run):
         'new': 0,
         'fixed': 0,
         'kit': run.complete,
+        'left_out': {'count': len(run.excluded), 'hosts': [row['host'] for row in run.excluded[:20]]},
     })
 
 
