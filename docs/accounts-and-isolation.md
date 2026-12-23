@@ -1,6 +1,10 @@
 # Accounts and tenant isolation
 
-One installation serves many customers. Each customer is a **tenant** with its own evidence, inventory, decisions and people. A person has one account and can belong to several tenants, with a different role in each.
+A list of everything a company exposes is what an attacker would like to have. When one installation holds that list for many customers, a single forgotten filter in a query could hand one customer's weak spots to another.
+
+Here the database itself refuses. If the application forgets to ask for the right customer, PostgreSQL returns nothing. This page explains how that works, who may do what, and [what it does not cover](#not-covered).
+
+Each customer is a **tenant** with its own evidence, inventory, decisions and people. A person has one account and can belong to several tenants, with a different role in each.
 
 ## Decisions
 

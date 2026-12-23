@@ -1,6 +1,8 @@
 # Bringing recon-recursion's features here
 
-How each feature of [recon-recursion](https://github.com/iukea1/recon-recursion) (MIT, same author) moves into this multi-tenant platform, and in which order. All stages are built, except the GitHub Action, which needs API tokens. The page stays as the record of what moved and why; [scanning.md](scanning.md) and [accounts-and-isolation.md](accounts-and-isolation.md) describe the result.
+[recon-recursion](https://github.com/iukea1/recon-recursion) (MIT, same author) shows one person, on one computer, what their company exposes and what to fix first. easm-replay does that for many customers at once, and keeps the evidence behind every answer.
+
+This page shows how each feature moved here, and in which order. All stages are built, except the GitHub Action, which needs API tokens. The page stays as the record of what moved and why; [scanning.md](scanning.md) and [accounts-and-isolation.md](accounts-and-isolation.md) describe the result.
 
 **In short:** most of its rules can be reused, because they work on a cleaned-up copy of a scan. Its storage, web server and job handling can't: they assume one person, one computer and one scan at a time. And before "proven fixed" can work here, the collector has to keep more than BBOT's events.
 

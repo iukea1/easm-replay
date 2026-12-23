@@ -1,6 +1,8 @@
 # Replayable discovery pipeline: design
 
-Separate discovering infrastructure from interpreting it. BBOT and ProjectDiscovery collect evidence; application code normalizes, correlates, attributes and evaluates findings. PostgreSQL remains the inventory and graph; S3 preserves original evidence. Avoid Kafka, Redis, Spark, Neo4j and additional workflow orchestration initially.
+For people who build on this project: the intended production design in detail, and the [data model](#data-model-as-implemented-in-migrations001sql) underneath it. [Replayable discovery pipeline](replayable-pipeline.md) explains why it is built this way.
+
+The guiding idea is to separate discovering infrastructure from interpreting it. BBOT and ProjectDiscovery collect evidence; application code normalizes, correlates, attributes and evaluates findings. PostgreSQL remains the inventory and graph; S3 preserves original evidence. Avoid Kafka, Redis, Spark, Neo4j and additional workflow orchestration initially.
 
 ## Intended architecture
 

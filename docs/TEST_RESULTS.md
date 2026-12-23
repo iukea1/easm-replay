@@ -1,5 +1,7 @@
 # Test results
 
+What was checked, on what, and what nobody has checked yet. Read the *Not verified* parts before you rely on something.
+
 ## Multi-tenant platform (2026-12-23, version 0.4.0)
 
 Run on macOS (Apple Silicon) with Docker 29.10.2, PostgreSQL 16, Python 3.12 and BBOT 3.1.1.
@@ -13,6 +15,14 @@ Run on macOS (Apple Silicon) with Docker 29.10.2, PostgreSQL 16, Python 3.12 and
 | Every page in a browser, on the fresh installation | no script errors |
 | Isolation: every tenant table and address attacked from another tenant | nothing read or changed |
 | Another customer's results page while one customer overloads the service | 0.2 seconds |
+
+Run again the same day on x86_64 Linux (kernel 6.8, Docker 29.10.1), without emulation:
+
+| Check | Result |
+|---|---|
+| Test suite, split into six parallel runs | 960 tests: no failures, 42 skipped. The three test files that need BBOT ran in the next check instead |
+| Gate, scanner and checks inside the BBOT image | 164 tests: all pass, 8 skipped |
+| Real BBOT scans in a network without a way out (`make lab`) | 36 of 36 checks |
 
 **Not verified:** `standard` and `full` scans against public sources from start to finish, proof of a real domain, S3, real Jira, ServiceNow, GitHub, Slack, Splunk or Elastic accounts, a real Ollama model, and the service behind an HTTPS proxy.
 

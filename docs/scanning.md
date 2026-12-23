@@ -1,6 +1,8 @@
 # Scanning for customers
 
-Who may scan what, how a scan runs, and what is kept.
+A scanner that anyone can point anywhere is a weapon. One that calls an unreachable server "fixed" is worse than having none, because people stop looking.
+
+So a scan here needs permission before it starts and keeps checking for it while it runs, and it marks an issue fixed only on proof. This page explains who may scan what, how a scan runs, what ends it and what is kept.
 
 ## From a domain to a scan
 
@@ -67,5 +69,5 @@ API keys, Jira, ServiceNow, GitHub, Slack, Splunk and Elastic are encrypted with
 - On Apple Silicon the scanner runs under emulation, which is slower.
 - Leaked passwords that a scan finds are hidden in pages, exports and messages. The stored evidence still has them in full, so protect that volume or bucket.
 - Every new version of the inventory reads all evidence again, which takes longer as it grows.
-- `make collect` is the operator's old way to scan `config/targets.txt`. It checks no permission and knows no issues.
+- `make collect` is the operator's old way to scan `config/targets.txt`. It checks no permission and knows no issues. Copy `config/*.example.*` to set it up; `.env.example` lists its settings.
 - BBOT's license is AGPL-3.0. Get advice before you offer this as a hosted service.
