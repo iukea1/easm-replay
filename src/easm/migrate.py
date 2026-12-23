@@ -5,7 +5,7 @@ from pathlib import Path
 from psycopg import sql
 
 DIRECTORY = Path(os.getenv('EASM_MIGRATIONS') or Path(__file__).resolve().parents[2] / 'migrations')
-ROLES = {'easm_app': 'EASM_APP_PASSWORD', 'easm_auth': 'EASM_AUTH_PASSWORD'}
+ROLES = {'easm_app': 'EASM_APP_PASSWORD', 'easm_auth': 'EASM_AUTH_PASSWORD', 'easm_worker': 'EASM_WORKER_PASSWORD'}
 LOCK = 0x6561736D  # "easm"
 
 

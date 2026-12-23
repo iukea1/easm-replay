@@ -1,15 +1,16 @@
-"""The operator's command line: migrations, tenants and accounts.
+"""The operator's command line: migrations, tenants, accounts, and what only an operator may allow to be scanned.
 
 It connects as the owner of the tables, whom tenant isolation does not bind, so it stays with the operator:
 the service, the scanner and customers never get EASM_ADMIN_DATABASE_URL.
 """
-import argparse, os, sys
+import argparse, base64, os, sys
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
 from . import migrate as migrations
 from .db import tenant_id
+from .recon import KitError
 
 
 class Refused(Exception):
@@ -66,9 +67,88 @@ def tenant_create(conn, a):
 
 
 def tenant_list(conn, a):
-    table(('ID', 'NAME', 'MEMBERS', 'ACTIVE PROJECTION', 'CREATED'), conn.execute(
+    table(('ID', 'NAME', 'MEMBERS', 'ACTIVE PROJECTION', 'SCANS UP TO', 'CREATED'), conn.execute(
         "SELECT id, name, (SELECT count(*) FROM memberships m WHERE m.tenant=t.id), "
-        "coalesce(active_projection::text,'-'), created_at::date FROM tenants t ORDER BY id").fetchall())
+        "coalesce(active_projection::text,'-'), max_intensity, created_at::date FROM tenants t ORDER BY id").fetchall())
+
+
+def tenant_limit(conn, a):
+    require_tenant(conn, a.id)
+    with conn.transaction():
+        conn.execute('UPDATE tenants SET max_intensity=%s WHERE id=%s', (a.intensity, a.id))
+        _audit(conn, a.id, 'scan_limit_set', max_intensity=a.intensity)
+    print(f"'{a.id}' may scan up to '{a.intensity}'. Louder scans that run now end within moments")
+
+
+def _audit(conn, tenant, action, **detail):
+    from .inventory import audit
+    audit(conn, tenant, action, detail, 'operator')
+
+
+def target_approve(conn, a):
+    from . import targets
+    require_tenant(conn, a.tenant)
+    value = targets.approve(conn, a.tenant, a.value, a.supplier)
+    print(f"'{a.tenant}' may {'watch the supplier' if a.supplier else 'scan'} {value}")
+
+
+def target_withdraw(conn, a):
+    from . import targets
+    require_tenant(conn, a.tenant)
+    print(f"withdrew the proof of '{a.tenant}' for {targets.withdraw(conn, a.tenant, a.value)}")
+
+
+def stop(conn, a):
+    with conn.transaction():
+        if conn.execute("INSERT INTO platform_stop(actor) VALUES('operator') ON CONFLICT DO NOTHING").rowcount:
+            _audit(conn, None, 'platform_stopped')
+    print('No scans start, for anyone, and running ones end within moments. Undo it with: easm-admin resume')
+
+
+def resume(conn, a):
+    with conn.transaction():
+        if gone := conn.execute('DELETE FROM platform_stop').rowcount:
+            _audit(conn, None, 'platform_resumed')
+    print('Scans can start again. Customers\' own stops stay' if gone else 'nothing was stopped')
+
+
+def demo(conn, a):
+    from . import demo as made_up
+    from .evidence import LocalEvidence, S3Evidence
+    bucket, folder = os.getenv('EVIDENCE_BUCKET'), os.getenv('EASM_EVIDENCE')
+    if not bucket and not folder:
+        raise Refused('set EVIDENCE_BUCKET, or EASM_EVIDENCE to the folder of the evidence, as for the web service')
+    tenant_create(conn, argparse.Namespace(id=a.tenant, name=None, if_missing=True))
+    conn.execute("SELECT set_config('easm.tenant',%s,false)", (a.tenant,))
+    names = made_up.create(conn, S3Evidence(bucket) if bucket else LocalEvidence(folder), a.tenant)
+    print(f"made up {', '.join(names)}. Let someone in with: easm-admin invite {a.tenant} EMAIL")
+
+
+def lists_refresh(conn, a):
+    from psycopg.types.json import Jsonb
+
+    from .recon import family, intel, ranges
+    failed = []
+    for name, module in (('intel', intel), ('ranges', ranges), ('companies', family)):
+        old = conn.execute('SELECT body FROM public_lists WHERE name=%s', (name,)).fetchone()
+        try:
+            body = module.download(old and old[0])
+        except KitError as exc:
+            failed.append(str(exc))
+            continue
+        conn.execute('INSERT INTO public_lists(name,body) VALUES(%s,%s) ON CONFLICT (name) DO UPDATE '
+                     'SET body=excluded.body, updated_at=now()', (name, Jsonb(body)))
+        problems = body.get('problems')
+        print(f'updated {name}' + (f", but not {', '.join(map(str, problems))}" if problems else ''))
+    if failed:
+        raise Refused('. '.join(failed))
+
+
+def secret_key(conn, a):
+    """32 random bytes, in the form that Fernet reads."""
+    print('Keep it safe: without it, saved integrations are lost. Set it for the web service and the worker as '
+          'EASM_SECRET_KEY:', file=sys.stderr)
+    print(base64.urlsafe_b64encode(os.urandom(32)).decode())
 
 
 def invite(conn, a):
@@ -104,16 +184,43 @@ def user_set_disabled(conn, a):
 def parser():
     p = argparse.ArgumentParser(prog='easm-admin', description="The operator's tools. Needs EASM_ADMIN_DATABASE_URL.")
     sub = p.add_subparsers(dest='command', required=True)
-    sub.add_parser('migrate', help='bring the database up to date; also sets the passwords of easm_app and easm_auth '
-                                   'from EASM_APP_PASSWORD and EASM_AUTH_PASSWORD').set_defaults(do=migrate)
+    sub.add_parser('migrate', help='bring the database up to date; also sets the passwords of easm_app, easm_auth '
+                                   'and easm_worker from EASM_APP_PASSWORD, EASM_AUTH_PASSWORD and '
+                                   'EASM_WORKER_PASSWORD').set_defaults(do=migrate)
 
-    tenants = sub.add_parser('tenant', help='create or list tenants').add_subparsers(dest='what', required=True)
+    tenants = sub.add_parser('tenant', help='create, list or limit tenants').add_subparsers(dest='what', required=True)
     s = tenants.add_parser('create')
     s.add_argument('id', help='lower-case letters, digits and hyphens; it cannot be changed later')
     s.add_argument('--name', help='shown to people (default: the ID)')
     s.add_argument('--if-missing', action='store_true', help='succeed if it already exists')
     s.set_defaults(do=tenant_create)
     tenants.add_parser('list').set_defaults(do=tenant_list)
+    s = tenants.add_parser('limit', help='the loudest scans a tenant may start')
+    s.add_argument('id')
+    s.add_argument('intensity', choices=('passive', 'standard', 'full'))
+    s.set_defaults(do=tenant_limit)
+
+    about = sub.add_parser('target', help='vouch for what a DNS record cannot prove').add_subparsers(
+        dest='what', required=True)
+    s = about.add_parser('approve', help='after you checked that the tenant may scan it')
+    s.add_argument('tenant')
+    s.add_argument('value', help='a network such as 203.0.113.0/24, an address, or a registered domain')
+    s.add_argument('--supplier', action='store_true', help='only for watching it passively, as a supplier')
+    s.set_defaults(do=target_approve)
+    s = about.add_parser('withdraw', help='take back an approval or a DNS proof; scans that need it end')
+    s.add_argument('tenant')
+    s.add_argument('value')
+    s.set_defaults(do=target_withdraw)
+
+    sub.add_parser('stop', help='emergency stop for the scans of all tenants').set_defaults(do=stop)
+    sub.add_parser('resume', help='lift the emergency stop').set_defaults(do=resume)
+    s = sub.add_parser('demo', help='fill a tenant with made-up companies; creates it if needed')
+    s.add_argument('tenant')
+    s.set_defaults(do=demo)
+    lists = sub.add_parser('lists', help='public lists of exploited problems and cloud addresses')
+    lists.add_subparsers(dest='what', required=True).add_parser(
+        'refresh', help='download them now').set_defaults(do=lists_refresh)
+    sub.add_parser('secret-key', help='print a new EASM_SECRET_KEY').set_defaults(do=secret_key)
 
     s = sub.add_parser('invite', help='print a one-time link that lets someone join a tenant')
     s.add_argument('tenant')
@@ -143,7 +250,10 @@ def reason(exc):
 
 def main(argv=None):
     a = parser().parse_args(argv)
-    expected = (Refused, ValueError, psycopg.Error)
+    if a.do is secret_key:  # needs no database
+        a.do(None, a)
+        return 0
+    expected = (Refused, KitError, LookupError, ValueError, OSError, psycopg.Error)
     if a.command in ('invite', 'user'):
         try:
             from .accounts import AccountError

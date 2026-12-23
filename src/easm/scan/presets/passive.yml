@@ -1,0 +1,7 @@
+description: "Passive: third-party sources and DNS lookups only. Safe to run often."
+include:
+  - subdomain-enum
+require_flags:
+  - passive
+exclude_flags:
+  - loud

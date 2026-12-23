@@ -1,0 +1,493 @@
+# The story behind the demo: who owns what, and in which scan it was there.
+#
+# `scans: 1-3,6-` means present in scans 1, 2, 3 and from 6 on; left out means always.
+# Short names belong to the company's first domain. Everything is fictional: only .example
+# names and documentation addresses (RFC 2606, RFC 5737). No value below is a working secret.
+#
+# hosts:  via + from say how a host was found (see Scan._source in demo.py).
+# sites:  shot is a file in demo_shots/. `changes` overrides fields in some scans.
+# issues: findings of BBOT modules. checks: findings of the kit's own checks.
+# decisions: what people did after a scan. A `check` is a proof-of-fix scan.
+
+no_key: [c99, censys_dns, chaos, fullhunt, github_codesearch, github_org, hunterio, securitytrails, shodan_dns, virustotal]
+checks_run:
+  passive: [email]
+  standard: [email, lookalike, certificate]
+  full: [email, lookalike, certificate]
+modules:
+  passive: [
+    anubisdb, asn, azure_tenant, bevigil, bufferoverrun, builtwith, certspotter, crt, crt_db, dnsbimi, dnscaa,
+    dnsdumpster, dnstlsrpt, hackertarget, leakix, myssl, otilabs, otx, postman, postman_download, rapiddns,
+    shodan_idb, social, subdomaincenter, subdomainradar, trickest, urlscan, wayback]
+  standard: [
+    anubisdb, asn, azure_tenant, bevigil, bufferoverrun, builtwith, certspotter, crt, crt_db, dnsbimi, dnscaa,
+    dnsdumpster, dnstlsrpt, hackertarget, leakix, myssl, otilabs, otx, postman, postman_download, rapiddns,
+    shodan_idb, social, subdomaincenter, subdomainradar, trickest, urlscan, wayback,
+    baddns, baddns_direct, baddns_zone, badsecrets, bucket_amazon, bucket_firebase, bucket_google,
+    bucket_microsoft, dnscommonsrv, filedownload, git, gowitness, graphql_introspection, http, js_unpacker, ntlm,
+    oauth, retirejs, robots, securitytxt, sslcert]
+  full: [
+    anubisdb, asn, azure_tenant, bevigil, bufferoverrun, builtwith, certspotter, crt, crt_db, dnsbimi, dnscaa,
+    dnsdumpster, dnstlsrpt, hackertarget, leakix, myssl, otilabs, otx, postman, postman_download, rapiddns,
+    shodan_idb, social, subdomaincenter, subdomainradar, trickest, urlscan, wayback,
+    baddns, baddns_direct, baddns_zone, badsecrets, bucket_amazon, bucket_firebase, bucket_google,
+    bucket_microsoft, dnscommonsrv, filedownload, git, gowitness, graphql_introspection, http, js_unpacker, ntlm,
+    oauth, retirejs, robots, securitytxt, sslcert,
+    dnsbrute, dnsbrute_mutations, iis_shortnames, ipneighbor, nuclei, portscan, trufflehog, webbrute_shortnames]
+
+# Real entries of the two public lists (22 December 2026), only for products of this story.
+intel:
+  exploited:
+    - [CVE-2021-41773, Apache, HTTP Server, Apache HTTP Server Path Traversal Vulnerability, 2021-11-03, Known]
+    - [CVE-2021-42013, Apache, HTTP Server, Apache HTTP Server Path Traversal Vulnerability, 2021-11-03, Known]
+    - [CVE-2024-23897, Jenkins, Jenkins Command Line Interface (CLI), Jenkins Command Line Interface (CLI) Path Traversal Vulnerability, 2024-08-19, Known]
+    - [CVE-2021-43798, Grafana Labs, Grafana, Grafana Path Traversal Vulnerability, 2025-10-09, Unknown]
+    - [CVE-2020-11023, JQuery, JQuery, JQuery Cross-Site Scripting (XSS) Vulnerability, 2025-01-23, Unknown]
+    - [CVE-2024-21410, Microsoft, Exchange Server, Microsoft Exchange Server Privilege Escalation Vulnerability, 2024-02-15, Unknown]
+    - [CVE-2024-4577, PHP Group, PHP, PHP-CGI OS Command Injection Vulnerability, 2024-06-12, Known]
+    - [CVE-2009-1151, phpMyAdmin, phpMyAdmin, phpMyAdmin Remote Code Execution Vulnerability, 2022-03-25, Unknown]
+  likelihood:
+    CVE-2009-1151: 0.96565
+    CVE-2012-6708: 0.08632
+    CVE-2019-11358: 0.8682
+    CVE-2020-11023: 0.84887
+    CVE-2021-41773: 0.99992
+    CVE-2021-42013: 0.99964
+    CVE-2021-43798: 0.9723
+    CVE-2023-48795: 0.94191
+    CVE-2024-21410: 0.68193
+    CVE-2024-23897: 0.99999
+    CVE-2024-4577: 0.99985
+
+companies:
+  # ---------------------------------------------------------------- the main company
+  - name: northwind-robotics
+    targets: [northwind-robotics.example, tinkerfox.example]
+    scope:
+      description: Northwind Robotics, warehouse robots (fictional demo company)
+      authorization:
+        granted_by: Demo Person, Head of Security, Northwind Robotics
+        reference: Demo ticket SEC-114
+        days: 180
+        max_intensity: full
+      limits: {max_requests_per_second: 50}
+    scans:
+      - {ago: 98, profile: standard}
+      - {ago: 77, profile: standard}
+      - {ago: 56, profile: standard}
+      - {ago: 35, profile: full}
+      - {ago: 21, profile: standard}
+      - {ago: 7, profile: standard}
+      - {ago: 0, profile: standard}
+    failed:
+      - {scans: 2, modules: {hackertarget: 10 failed HTTP requests}}
+      - {scans: 7, modules: {wayback: 10 failed HTTP requests}}
+
+    # what Wikidata would say, and what the certificate check read
+    family:
+      - {id: 1, name: Northwind Robotics, site: "https://www.northwind-robotics.example/"}
+      - {id: 2, name: Tinkerfox, owner: 1, site: "https://tinkerfox.example/", since: "2025-04-01"}
+      - {id: 3, name: Larkspur Vision, owner: 1, site: "https://www.larkspur-vision.example/", since: "2026-02-10"}
+      - {id: 4, name: Quietgear GmbH, owner: 3, site: "https://quietgear.example/"}
+      - {id: 5, name: Pocket Heron, owner: 1, site: "https://pocketheron.example/", since: "2023-09-01"}
+      - {id: 6, name: Oldmill Drives, owner: 1, site: "https://oldmill-drives.example/", since: "2016-01-01", until: "2024-06-30"}
+      - {id: 7, name: Bramble Labs, owner: 2, site: "https://bramblelabs.example/", dissolved: "2024-12-31"}
+    certificates:
+      - {host: shop.northwind-robotics.example, org: "", domains: [northwind-robotics.example, northwind-parts.example]}
+      - {host: www.tinkerfox.example, org: "Tinkerfox, Inc.", domains: [tinkerfox.example, tinkerfox-cloud.example]}
+    owners:
+      "*.tinkerfox.example": Tinkerfox IT
+      shop.northwind-robotics.example: Web team
+      staging-shop.northwind-robotics.example: Web team
+      northwind-robotics.example: Email team
+      "tag:Berlin office": Berlin IT
+    tickets:
+      - {host: files, module: nuclei}
+      - {host: dev, module: git, told: open}
+    tracked:
+      - {hosts: [shop.northwind-robotics.example], mine: "yes", tags: [Crown jewel, Payments]}
+      - {hosts: [portal.northwind-robotics.example, sso.northwind-robotics.example], tags: [Customers]}
+      - {hosts: [northwind-parts.example], mine: "yes", tags: [Resellers]}
+    cloud:
+      account: "111122223333"
+      region: eu-central-1
+      unknown: [staging-shop, db-admin, legacy]
+      unseen: [192.0.2.99, 192.0.2.140]
+      records:
+        - [www.northwind-robotics.example, A, 192.0.2.10]
+        - [old-api.northwind-robotics.example, A, 192.0.2.99]
+        - [warehouse-vpn.northwind-robotics.example, A, 192.0.2.141]
+      ranges:
+        aws: [[192.0.2.0/24, eu-central-1, false]]
+        google: [[198.51.100.40/29, europe-west3, false]]
+        cloudflare: [[198.51.100.0/28, "", true]]
+
+    hosts:
+      northwind-robotics.example: {ip: 192.0.2.10}
+      tinkerfox.example: {ip: 198.51.100.40}
+      # public face
+      www: {ip: 192.0.2.10, via: crt, from: northwind-robotics.example}
+      shop: {ip: 192.0.2.20, via: crt, from: northwind-robotics.example}
+      blog: {ip: 192.0.2.12, via: crt, from: northwind-robotics.example}
+      careers: {ip: 192.0.2.14, via: link, from: "https://www/"}
+      investors: {ip: 192.0.2.14, via: link, from: "https://www/"}
+      docs: {ip: 192.0.2.30, via: crt, from: northwind-robotics.example}
+      status: {ip: 198.51.100.11, via: link, from: "https://www/"}
+      cdn: {ip: 192.0.2.13, via: link, from: "https://shop/"}
+      assets: {ip: 192.0.2.13, via: CNAME, from: www}
+      media: {ip: 198.51.100.77, via: link, from: "https://blog/", scans: 3-}
+      # customers and partners
+      portal: {ip: 192.0.2.22, via: crt, from: northwind-robotics.example}
+      sso: {ip: 192.0.2.23, via: link, from: "https://portal/"}
+      support: {ip: 192.0.2.26, via: link, from: "https://portal/"}
+      training: {ip: 192.0.2.27, via: link, from: "https://docs/"}
+      partners: {ip: 192.0.2.24, via: certspotter, from: northwind-robotics.example}
+      booking: {ip: 192.0.2.28, via: robots, from: "https://www/", scans: 5-}
+      # product
+      api: {ip: 192.0.2.21, via: sslcert, from: www}
+      telemetry: {ip: 192.0.2.80, via: link, from: "https://docs/", ports: [9090]}
+      mqtt: {ip: 192.0.2.81, via: SRV, from: northwind-robotics.example, ports: [8883]}
+      firmware: {ip: 192.0.2.82, via: link, from: "https://docs/"}
+      fleet: {ip: 192.0.2.83, via: sslcert, from: portal, scans: 2-}
+      # engineering
+      ci: {ip: 192.0.2.62, via: sslcert, from: docs}
+      git: {ip: 192.0.2.63, via: certspotter, from: northwind-robotics.example}
+      grafana: {ip: 192.0.2.61, via: sslcert, from: api}
+      staging-shop: {ip: 192.0.2.71, via: sslcert, from: shop, scans: 7-, ports: [22]}
+      dev: {ip: 192.0.2.72, via: crt, from: northwind-robotics.example}
+      test-api: {ip: 192.0.2.73, via: otx, from: northwind-robotics.example}
+      db-admin: {ip: 192.0.2.64, via: sslcert, from: ci, scans: 4-}
+      # office
+      vpn: {ip: 192.0.2.5, via: crt, from: northwind-robotics.example}
+      mail: {ip: 192.0.2.25, via: MX, from: northwind-robotics.example, ports: [25, 587]}
+      autodiscover: {ip: 192.0.2.25, via: SRV, from: mail}
+      ns1: {ip: 192.0.2.2, via: NS, from: northwind-robotics.example, ports: [53]}
+      ns2: {ip: 198.51.100.2, via: NS, from: northwind-robotics.example, ports: [53]}
+      files: {ip: 192.0.2.50, via: anubisdb, from: northwind-robotics.example}
+      intranet: {ip: 192.0.2.95, via: rapiddns, from: northwind-robotics.example}
+      # leftovers
+      legacy: {ip: 192.0.2.90, via: rapiddns, from: northwind-robotics.example}
+      forms: {ip: 192.0.2.92, via: wayback, from: northwind-robotics.example, scans: 1-6}
+      demo2023: {ip: 192.0.2.91, via: certspotter, from: northwind-robotics.example}
+      promo: {alias: northwind-promo.launchpages.example, via: crt, from: northwind-robotics.example, scans: 5-}
+      events: {via: crt, from: northwind-robotics.example}
+      # the startup bought last year
+      www.tinkerfox.example: {ip: 198.51.100.40, via: crt, from: tinkerfox.example}
+      shop.tinkerfox.example: {ip: 198.51.100.41, via: crt, from: tinkerfox.example}
+      wiki.tinkerfox.example: {ip: 198.51.100.42, via: certspotter, from: tinkerfox.example, ports: [443]}
+      app.tinkerfox.example: {ip: 198.51.100.43, via: link, from: "https://www.tinkerfox.example/"}
+      api.tinkerfox.example: {via: otx, from: tinkerfox.example}
+      mail.tinkerfox.example: {ip: 198.51.100.44, via: MX, from: tinkerfox.example, ports: [25]}
+
+    sites:
+      https://www/: {title: "Northwind Robotics: robots for calm warehouses", shot: home, tech: ["Nginx:1.24.0", "Next.js:14.1.0", "React:18.2.0"]}
+      https://shop/: {title: Northwind Parts Shop, shot: shop, tech: ["Nginx:1.24.0", "jQuery:1.12.4", "PHP:8.1.2", "WooCommerce:8.4.0"]}
+      https://blog/:
+        title: Field notes from Northwind
+        shot: blog
+        tech: ["WordPress:6.4.2", "PHP:8.1.2", "MySQL"]
+        changes: [{scans: 7-, title: Hacked by Nobody In Particular, shot: defaced}]
+      https://careers/: {title: Work at Northwind, shot: careers, tech: ["Nginx:1.24.0"]}
+      https://investors/: {title: Investor relations, shot: investors, tech: ["Nginx:1.24.0"]}
+      https://docs/: {title: Northwind Docs, shot: docs, tech: ["Docusaurus:3.0.1", "React:18.2.0"]}
+      https://status/: {title: All systems normal, shot: status, tech: ["Cachet:2.4.1"]}
+      https://cdn/: {title: "", status: 403, tech: ["Varnish"]}
+      https://media/: {title: "", status: 200, shot: bucket}
+      https://portal/:
+        title: Customer portal
+        shot: portal
+        tech: ["Nginx:1.24.0", "Vue.js:3.3.4", "Express"]
+        changes: [{scans: 7-, title: Customer portal, shot: portal-new}]
+      https://sso/: {title: Sign in to Northwind, shot: sso, tech: ["Keycloak:22.0.5"]}
+      https://support/: {title: Northwind Help Center, shot: support, tech: ["Ruby on Rails:7.0.8", "Nginx:1.22.1"]}
+      https://training/: {title: Northwind Academy, shot: training, tech: ["Moodle:4.1.2", "PHP:8.1.2"]}
+      https://partners/: {title: Partner sign-in, shot: partners, tech: ["Microsoft ASP.NET:4.0.30319", "IIS:10.0"]}
+      https://booking/:
+        title: Book a robot demo
+        shot: booking
+        tech: ["Nginx:1.24.0", "Vue.js:3.3.4"]
+        changes: [{scans: 7-, title: Booking admin sign in, shot: booking-login}]
+      https://api/: {title: Northwind API, status: 401, tech: ["Express", "Node.js"]}
+      https://telemetry/: {title: Telemetry gateway, status: 404, tech: ["Envoy"]}
+      http://telemetry:9090/: {title: Northwind Metrics, shot: metrics, tech: ["Prometheus:2.47.0"]}
+      https://firmware/: {title: Firmware downloads, shot: firmware, tech: ["Caddy"]}
+      https://fleet/: {title: Fleet overview, shot: fleet, tech: ["React:18.2.0", "Nginx:1.24.0"]}
+      https://ci/: {title: Sign in to build, shot: ci, tech: ["Jenkins:2.426.1", "Jetty:10.0.18"]}
+      https://git/: {title: Northwind Git, shot: git, tech: ["Gitea:1.21.1", "Go"]}
+      https://grafana/: {title: Northwind Dashboards, shot: grafana, tech: ["Grafana:10.2.3"]}
+      https://staging-shop/: {title: "Parts Shop [STAGING]", shot: staging, tech: ["Nginx:1.25.3", "jQuery:3.7.1", "PHP:8.3.0"]}
+      https://dev/: {title: Dev sandbox, shot: dev, tech: ["Nginx:1.18.0", "Python:3.8.10"]}
+      http://test-api/: {title: test api do not use, shot: test-api, status: 500, tech: ["Flask:1.1.2", "Python:3.8.10"]}
+      https://db-admin/: {title: Northwind database server, shot: db-admin, tech: ["phpMyAdmin:5.1.1", "PHP:7.4.33"]}
+      https://vpn/: {title: Remote access, shot: vpn, tech: ["OpenVPN Access Server:2.12.1"]}
+      https://mail/: {title: Webmail, shot: mail, tech: ["Microsoft Exchange:15.2.1258", "IIS:10.0"]}
+      http://files/: {title: File drop, shot: files, tech: ["Apache HTTP Server:2.4.49", "UNIX"]}
+      http://intranet/: {title: 403 Forbidden, status: 403, tech: ["Nginx:1.22.1"]}
+      http://legacy/: {title: Welcome to nginx!, shot: nginx, tech: ["Nginx:1.14.0"]}
+      http://forms/: {title: Contact form (old), shot: forms, tech: ["Apache HTTP Server:2.4.57", "jQuery:1.8.3"]}
+      http://demo2023/: {title: Trade fair demo 2023, shot: demo2023, tech: ["Apache HTTP Server:2.4.41", "jQuery:3.3.1"]}
+      https://www.tinkerfox.example/: {title: Tinkerfox joins Northwind, shot: tinkerfox, tech: ["Nginx:1.18.0"]}
+      http://shop.tinkerfox.example/: {title: shop.tinkerfox.example is parked, shot: parked}
+      http://wiki.tinkerfox.example/: {title: Welcome to nginx!, shot: nginx, tech: ["Nginx:1.14.0"]}
+      https://app.tinkerfox.example/: {title: 502 Bad Gateway, status: 502, tech: ["Nginx:1.18.0"]}
+
+    issues:
+      # open
+      - name: Exposed .git config
+        module: git
+        severity: MEDIUM
+        url: https://staging-shop/.git/config
+        description: Exposed .git config at https://staging-shop.northwind-robotics.example/.git/config
+        scans: 7-
+      - name: Exposed source map
+        module: js_unpacker
+        severity: LOW
+        confidence: CONFIRMED
+        url: https://staging-shop/build/shop.js.map
+        description: Source map with 96 source files exposed (310 total entries)
+        scans: 7-
+      - name: Nuclei Vuln - Apache 2.4.49 - Path Traversal and Remote Code Execution
+        module: nuclei
+        severity: HIGH
+        url: http://files/cgi-bin/
+        description: "template: [CVE-2021-41773], name: [Apache 2.4.49 - Path Traversal and Remote Code Execution]"
+        text: "nuclei scanned http://files.northwind-robotics.example/ and identified high FINDING: template: [CVE-2021-41773]"
+        cves: [CVE-2021-41773]
+      - name: Shodan - Possible Vulnerabilities
+        module: shodan_idb
+        severity: INFO
+        confidence: LOW
+        host: files
+        description: "Shodan reported possible vulnerabilities for files.northwind-robotics.example (192.0.2.50): CVE-2021-42013 [CRITICAL, 9.8], CVE-2021-41773 [HIGH, 7.5]"
+        text: 'shodan_idb queried Shodan''s InternetDB API for "files.northwind-robotics.example (192.0.2.50)" and found potential FINDING: CVE-2021-42013, CVE-2021-41773'
+        cves: [CVE-2021-42013, CVE-2021-41773]
+      - name: Open Storage Bucket
+        module: bucket_amazon
+        severity: LOW
+        url: https://media/
+        description: "Open storage bucket: anyone can list and download 1,204 files"
+        text: "bucket_amazon scanned STORAGE_BUCKET and identified FINDING: Open storage bucket"
+        scans: 3-
+      - name: BadDNS Launchpages Takeover Detection
+        module: baddns
+        severity: MEDIUM
+        host: promo
+        description: "Dangling CNAME, probable subdomain takeover. Confidence: [HIGH] Signature: [Launchpages Takeover Detection] Indicator: [There is no page here yet] Trigger: [northwind-promo.launchpages.example] baddns Module: [CNAME]"
+        text: "baddns's \"CNAME\" module found FINDING: Dangling CNAME, probable subdomain takeover"
+        scans: 5-
+      - name: TruffleHog - PartsPay
+        module: trufflehog
+        severity: HIGH
+        confidence: MEDIUM
+        url: https://careers/
+        description: "Possible Secret Found. Detector Type: [PartsPay] Decoder Type: [PLAIN] Details: [{'Data': {'Stdin': {}}}] Raw result: [ppk_demo_this-is-not-a-real-key_7Q]"
+        text: "trufflehog searched HTTP_RESPONSE using \"stdin\" method and found possible secret (FINDING)"
+      - name: Vulnerable JavaScript Library
+        module: retirejs
+        severity: INFO
+        url: https://shop/
+        description: "Vulnerable JavaScript library detected: jquery v1.12.4 Severity: MEDIUM Summary: jQuery before 3.4.0 mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution CVE(s): CVE-2019-11358 Affected versions: [< 3.4.0]"
+        text: "retirejs identified vulnerable JavaScript library jquery v1.12.4 (medium severity)"
+      - name: Nuclei Vuln - Publicly Accessible Phpmyadmin Setup
+        module: nuclei
+        severity: MEDIUM
+        url: https://db-admin/setup/index.php
+        description: "template: [phpmyadmin-setup], name: [Publicly Accessible Phpmyadmin Setup]"
+      - name: Nuclei Vuln - Prometheus Metrics - Detect
+        module: nuclei
+        severity: MEDIUM
+        url: http://telemetry:9090/metrics
+        description: "template: [prometheus-metrics], name: [Prometheus Metrics - Detect]"
+      - name: Nuclei Vuln - Deprecated TLS Detection
+        module: nuclei
+        severity: INFO
+        host: vpn
+        port: 443
+        description: "template: [deprecated-tls], name: [Deprecated TLS Detection] Extracted Data: [tls10,tls11]"
+      - name: NTLM Authentication
+        module: ntlm
+        severity: INFO
+        url: https://mail/ews/
+        description: "NTLM AUTH: {'NetBIOS_Domain_Name': 'NORTHWIND', 'DNS_Domain_name': 'corp.northwind-robotics.example'}"
+      - name: OpenID Connect Endpoint
+        module: oauth
+        severity: INFO
+        url: https://sso/.well-known/openid-configuration
+        description: "OpenID Connect Endpoint (domain: northwind-robotics.example) found at https://sso.northwind-robotics.example/.well-known/openid-configuration"
+      # came back with a release
+      - name: Exposed source map
+        module: js_unpacker
+        severity: LOW
+        confidence: CONFIRMED
+        url: https://portal/assets/app.js.map
+        description: Source map with 214 source files exposed (631 total entries)
+        scans: 1-2,6-
+      # the archive was down in the newest scan, so nobody could look at this one
+      - name: Vulnerable JavaScript Library
+        module: retirejs
+        severity: INFO
+        url: http://forms/
+        description: "Vulnerable JavaScript library detected: jquery v1.8.3 Severity: MEDIUM Summary: Selector interpreted as HTML CVE(s): CVE-2012-6708 Affected versions: [< 1.9.0]"
+        text: "retirejs identified vulnerable JavaScript library jquery v1.8.3 (medium severity)"
+      # fixed
+      - name: Exposed .git config
+        module: git
+        severity: MEDIUM
+        url: https://dev/.git/config
+        description: Exposed .git config at https://dev.northwind-robotics.example/.git/config
+        scans: 1-3
+      - name: BadSecrets - Known Secret
+        module: badsecrets
+        severity: CRITICAL
+        confidence: CONFIRMED
+        url: https://partners/
+        description: "Known Secret Found. Secret Type: [ASP.NET MachineKey] Secret: [demo-not-a-real-machine-key] Product Type: [ASP.NET Viewstate] Product: [demo-viewstate-value] Detecting Module: [ASPNET_Viewstate] Details: [Mode [AES]]"
+        text: "badsecrets's \"ASPNET_Viewstate\" module found known ASP.NET Viewstate secret (FINDING)"
+        scans: 2-4
+      - name: GraphQL Schema
+        module: graphql_introspection
+        severity: INFO
+        url: https://api/graphql
+        description: GraphQL Schema at https://api.northwind-robotics.example/graphql
+        text: graphql_introspection found GraphQL schema at https://api.northwind-robotics.example/graphql
+        scans: 1-6
+      - name: BadDNS Zone Transfer
+        module: baddns_zone
+        severity: MEDIUM
+        host: tinkerfox.example
+        description: "Successful zone transfer. Confidence: [CONFIRMED] Signature: [N/A] Indicator: [Successful XFR Request] Trigger: [ns1.tinkerfox.example] baddns Module: [zonetransfer]"
+        scans: 1-2
+    checks:
+      - name: DMARC does not protect the domain
+        module: email
+        severity: MEDIUM
+        host: northwind-robotics.example
+        description: "The DMARC policy only monitors. Forged mail is still delivered: v=DMARC1; p=none"
+        text: The email check read the mail records of northwind-robotics.example
+      - name: DMARC does not protect the domain
+        module: email
+        severity: MEDIUM
+        host: tinkerfox.example
+        description: Without a DMARC record, receivers may deliver mail that forges this domain.
+        text: The email check read the mail records of tinkerfox.example
+        scans: 1-5
+      - name: Lookalike domain northwind-robotlcs.example
+        module: lookalike
+        severity: MEDIUM
+        confidence: MEDIUM
+        host: northwind-robotics.example
+        description: "northwind-robotlcs.example is registered and can be mistaken for northwind-robotics.example. It has a mail server, so it can be used for phishing. Nameservers: ns1.cheapnames.example, ns2.cheapnames.example"
+        text: The lookalike check found northwind-robotlcs.example registered in public DNS
+        scans: 7-
+      - name: Lookalike domain northwindrobotics.example
+        module: lookalike
+        severity: LOW
+        confidence: MEDIUM
+        host: northwind-robotics.example
+        description: "northwindrobotics.example is registered and can be mistaken for northwind-robotics.example. It has no mail server. Nameservers: ns1.parkingplace.example, ns2.parkingplace.example"
+        text: The lookalike check found northwindrobotics.example registered in public DNS
+      - name: Expired or expiring certificate
+        module: certificate
+        severity: LOW
+        host: support
+        port: 443
+        description: "The certificate expires on {day+9}. Issuer: CN=Example Trust CA 3"
+        text: The certificate check connected to support.northwind-robotics.example:443
+        scans: 6-
+      - name: Certificate name mismatch
+        module: certificate
+        severity: LOW
+        host: wiki.tinkerfox.example
+        port: 443
+        description: "The certificate does not cover wiki.tinkerfox.example. It covers old-host.tinkerfox.example."
+        text: The certificate check connected to wiki.tinkerfox.example:443
+        scans: 2-
+    decisions:
+      - {after: 1, days: 2, host: tinkerfox.example, name: BadDNS Zone Transfer, action: assign, owner: Network team}
+      - {after: 2, days: 1, host: dev, name: Exposed .git config, action: assign, owner: Web team}
+      - {after: 2, days: 3, host: partners, name: BadSecrets - Known Secret, action: assign, owner: Partner team}
+      - {after: 2, days: 3, host: partners, name: BadSecrets - Known Secret, action: note, text: The key is a sample from a manual. The new key goes live with the next release.}
+      - {after: 3, days: 5, host: mail, name: NTLM Authentication, action: accept, days_valid: 200, reason: Mail moves to a hosted service in spring}
+      - {after: 4, days: 1, host: files, name: Nuclei Vuln - Apache 2.4.49 - Path Traversal and Remote Code Execution, action: assign, owner: Infrastructure}
+      - {after: 4, days: 1, host: files, name: Nuclei Vuln - Apache 2.4.49 - Path Traversal and Remote Code Execution, action: note, text: Two suppliers still upload drawings here. Asked them to move.}
+      - {after: 4, days: 2, host: careers, name: TruffleHog - PartsPay, action: assign, owner: Web team}
+      - {after: 4, days: 6, host: telemetry, name: Nuclei Vuln - Prometheus Metrics - Detect, action: assign, owner: Platform team}
+      - {after: 5, days: 3, host: telemetry, name: Nuclei Vuln - Prometheus Metrics - Detect, check: gone, detail: The page now asks for a password}
+      - {after: 6, days: 2, host: files, name: Nuclei Vuln - Apache 2.4.49 - Path Traversal and Remote Code Execution, check: still-there, detail: The same scan step found it again}
+      - {after: 6, days: 3, host: portal, name: Exposed source map, action: assign, owner: Web team}
+
+  # ---------------------------------------------------------------- a supplier, watched from a distance
+  - name: quillfeather-freight
+    targets: [quillfeather.example]
+    scope:
+      description: Quillfeather Freight, delivers our robots (fictional supplier)
+      kind: supplier
+      authorization:
+        granted_by: Demo Person, Head of Purchasing, Northwind Robotics
+        reference: Supplier agreement 2026-08, section 12
+        days: 300
+        max_intensity: passive
+    scans:
+      - {ago: 45, profile: passive}
+      - {ago: 20, profile: passive}
+      - {ago: 2, profile: passive}
+    hosts:
+      quillfeather.example: {ip: 203.0.113.10}
+      www: {ip: 203.0.113.10, via: crt, from: quillfeather.example, ports: [80, 443]}
+      track: {ip: 203.0.113.14, via: crt, from: quillfeather.example, ports: [443]}
+      edi: {ip: 203.0.113.20, via: certspotter, from: quillfeather.example, ports: [21, 443]}
+      mail: {ip: 203.0.113.25, via: MX, from: quillfeather.example, ports: [25]}
+      vpn: {ip: 203.0.113.5, via: otx, from: quillfeather.example, ports: [443]}
+      drivers: {ip: 203.0.113.15, via: wayback, from: quillfeather.example, ports: [443]}
+      test: {ip: 203.0.113.99, via: anubisdb, from: quillfeather.example, scans: 3-, ports: [443, 8080]}
+    issues:
+      - name: Shodan - Possible Vulnerabilities
+        module: shodan_idb
+        severity: INFO
+        confidence: LOW
+        host: edi
+        description: "Shodan reported possible vulnerabilities for edi.quillfeather.example (203.0.113.20): CVE-2023-48795 [MEDIUM, 5.9]"
+        text: 'shodan_idb queried Shodan''s InternetDB API for "edi.quillfeather.example (203.0.113.20)" and found potential FINDING: CVE-2023-48795'
+        cves: [CVE-2023-48795]
+        scans: 2-
+    checks:
+      - name: DMARC does not protect the domain
+        module: email
+        severity: MEDIUM
+        host: quillfeather.example
+        description: Without a DMARC record, receivers may deliver mail that forges this domain.
+        text: The email check read the mail records of quillfeather.example
+
+  # ---------------------------------------------------------------- a small product where all is well
+  - name: pocket-heron
+    targets: [pocketheron.example]
+    scope:
+      description: Pocket Heron, a small app by Northwind (fictional)
+      authorization:
+        granted_by: Demo Person, Head of Security, Northwind Robotics
+        reference: Demo ticket SEC-131
+        days: 90
+        max_intensity: standard
+      limits: {hours: "20:00-06:00", days: [mon, tue, wed, thu, fri], timezone: UTC}
+    scans:
+      - {ago: 35, profile: standard}
+      - {ago: 21, profile: standard}
+      - {ago: 1, profile: standard}
+    hosts:
+      pocketheron.example: {ip: 198.51.100.120}
+      www: {ip: 198.51.100.120, via: crt, from: pocketheron.example}
+      app: {ip: 198.51.100.121, via: link, from: "https://www/"}
+      help: {ip: 198.51.100.122, via: link, from: "https://www/"}
+      mail: {ip: 198.51.100.125, via: MX, from: pocketheron.example, ports: [25]}
+    sites:
+      https://www/: {title: "Pocket Heron: notes that travel", shot: heron, tech: ["Caddy", "Astro:4.0.7"]}
+      https://app/: {title: Sign in to Pocket Heron, shot: heron-app, tech: ["Caddy", "Svelte:4.2.8"]}
+      https://help/: {title: Pocket Heron help, shot: heron-help, tech: ["Caddy", "Astro:4.0.7"]}
+    issues:
+      - name: Exposed source map
+        module: js_unpacker
+        severity: LOW
+        confidence: CONFIRMED
+        url: https://app/app.js.map
+        description: Source map with 38 source files exposed (112 total entries)
+        scans: 1

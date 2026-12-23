@@ -1,0 +1,526 @@
+"""Everything the UI, the report and the exports show about one target, as plain dicts.
+
+This module only arranges what it is given: no files, no database, no memory of other targets. The same State
+feeds the browser, the printable report and the CSV files, so they can't disagree.
+"""
+import datetime as dt
+from collections.abc import Callable
+from dataclasses import dataclass
+from urllib.parse import quote, urlsplit
+
+from . import cloud, family, kinds, model, owners, playbook, register, retire, rules, score, tickets, visual
+from . import assets as owned
+from .health import broke
+from .modules import INVASIVE, LOUD
+from .intel import Intel
+from .ranges import Ranges
+from .scope import Scope
+
+UNRESOLVED = ("open", "unseen")  # "unseen" was not seen lately, but nothing shows that it was fixed
+MAX_NODES = 250
+MAX_ISSUES_PER_HOST = 6
+# Stands in for the scope of a target that nobody may scan (yet).
+NO_PERMISSION = Scope(name="", granted_by="", expires=dt.date.min, targets=[], max_intensity="passive")
+
+# How BBOT's modules found something, in words. Anything else shows the module's own name.
+SOURCES = {
+    "certificate logs": "crt crt_db certspotter myssl censys_dns",
+    "public name lists": "otx anubisdb bufferoverrun subdomainradar fullhunt trickest c99 leakix builtwith otilabs "
+    "virustotal securitytrails rapiddns subdomaincenter dnsdumpster bevigil hackertarget chaos hunterio",
+    "internet scan data": "shodan_dns shodan_idb ipneighbor",
+    "web archive": "wayback urlscan",
+    "public code": "github_codesearch github_org postman postman_download trufflehog",
+    "DNS": "A AAAA CNAME MX NS SOA TXT SRV PTR host speculate dnsresolve dnsbimi dnscaa dnstlsrpt baddns",
+    "name guessing": "dnsbrute dnsbrute_mutations dnscommonsrv",
+    "zone transfer": "baddns_zone",
+    "Microsoft tenant": "azure_tenant",
+    "port scan": "portscan",
+    "similar name": "lookalike",
+    "confirmed by you": "confirmed",
+}
+SOURCES = {module: words for words, modules in SOURCES.items() for module in modules.split()}
+ON_PAGE = {"excavate": "link", "sslcert": "certificate", "http": "redirect", "robots": "robots.txt"}
+
+
+@dataclass
+class Workspace:
+    """All that is known about one target of one tenant."""
+
+    tenant: str
+    target: str
+    demo: bool
+    kind: str
+    description: str
+    scope: Scope | None  # None: nobody gave permission yet
+    now: dt.datetime
+    runs: list  # register.Run, in any order
+    register: dict
+    records: dict  # kind -> body
+    ruleset: rules.RuleSet
+    intel: Intel
+    ranges: Ranges
+    others: list  # the scopes of the SAME tenant's other targets
+    stopped: bool
+    tickets: str | None  # the name of the ticket system
+    analyst: str | None
+    unproven: list  # targets entries that nobody proved to control
+    picture: Callable  # (run, file) -> bytes or None
+    signs: object = None  # a dict of this tenant alone, so that visual.compare reads each picture once
+
+
+def iso(moment):
+    return moment.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if moment else None
+
+
+def shot(tenant, target, scan, file):
+    """The address the web service serves a screenshot at."""
+    if not file:
+        return ""
+    return f"/api/tenants/{quote(tenant)}/targets/{quote(target)}/shots/{quote(scan)}/{quote(file)}"
+
+
+def build(ws):
+    """The State of one target."""
+    return finish(ws, body(ws))
+
+
+def finish(ws, shown):
+    """The State from its `body`. Only this part depends on the time of day, stops, proofs and integrations."""
+    return {"target": info(ws, summary(shown)), "generated": iso(ws.now), **shown, "demo": ws.demo}
+
+
+def summary(shown):
+    """The numbers about a target in the list of all targets."""
+    unresolved = [i for i in shown["issues"] if i["status"] in UNRESOLVED]
+    return {
+        "open": len(unresolved),
+        "new": sum(i["new"] for i in unresolved),
+        "top_score": max((i["score"]["value"] for i in unresolved), default=0),
+        "seeds": len(owned.seeds(shown["assets"])),
+        "last_scan": shown["scans"][0]["at"] if shown["scans"] else None,
+    }
+
+
+def info(ws, numbers=None):
+    """TargetInfo. Without `numbers` the counts are zero."""
+    allowed = ws.scope
+    window = allowed.limits if allowed else None
+    expired = allowed.expired(ws.now.date()) if allowed else True
+    return {
+        "name": ws.target,
+        "kind": "demo" if ws.demo and ws.kind == "owned" else ws.kind,
+        "description": ws.description,
+        "targets": allowed.targets if allowed else [],
+        "granted_by": allowed.granted_by if allowed else "",
+        "expires": allowed.expires.isoformat() if allowed else None,
+        "expired": expired,
+        "max_intensity": allowed.max_intensity if allowed else "passive",
+        "limits": window
+        and {
+            "summary": window.summary,
+            "open": window.is_open(ws.now),
+            "next_change": iso(window.next_change(ws.now)),
+            "max_rate": window.max_rate,
+        },
+        "stopped": ws.stopped,
+        "unproven": list(ws.unproven),
+        # The hours of `limits` are not counted: they pass by themselves. The companies of a demo do not exist.
+        "can_scan": not (expired or ws.stopped or ws.unproven or ws.demo),
+        "open": 0,
+        "new": 0,
+        "top_score": 0,
+        "seeds": 0,
+        "tickets": "Demo" if ws.demo else ws.tickets,
+        "analyst": ws.analyst or ("Demo" if ws.demo else None),
+        "last_scan": None,
+        **(numbers or {}),
+    }
+
+
+def _finished(runs):
+    """The Snapshots of finished scans, oldest first. Proof-of-fix scans look at one place only, so they don't count."""
+    found = [run.snapshot for run in runs if run.snapshot.finished]
+    return sorted((s for s in found if not s.profile.startswith(model.VERIFY)), key=lambda s: (s.stamp, s.name))
+
+
+def _history(runs):
+    """(summaries of all finished scans, Snapshots still needed), both newest first.
+
+    Only the newest scan of each profile, and the one before the very newest, are needed whole.
+    """
+    summaries, whole, kept = [], [], {}
+    for snap in reversed(_finished(runs)):
+        summaries.append({"profile": snap.profile, "at": snap.at, "hosts": _hosts(snap)})
+        wanted = 2 if snap.profile == summaries[0]["profile"] else 1
+        if kept.get(snap.profile, 0) < wanted:
+            whole.append(snap)
+            kept[snap.profile] = kept.get(snap.profile, 0) + 1
+    return summaries, whole
+
+
+def _hosts(snap):
+    others = [*snap.ports.values(), *snap.sites.values(), *snap.findings]
+    return frozenset(snap.hosts) | {row["host"] for row in others if row["host"]}
+
+
+def body(ws):
+    """The part of the State that follows from the scans, the decisions, the records and the date alone."""
+    allowed, issues = ws.scope or NO_PERMISSION, ws.register
+    known, records, today = ws.intel, ws.records, ws.now.date()
+    summaries, snaps = _history(ws.runs)
+    rated = sorted(
+        (_rated(issue, known, ws.ruleset, allowed.targets) for issue in issues["issues"].values()),
+        key=lambda i: (-i["score"]["value"], i["name"], i["place"]),
+    )
+    newest = {}
+    for snap in snaps:
+        newest.setdefault(snap.profile, snap)
+    assets = _assets(ws, allowed, summaries, list(newest.values()), rated)
+    matched = cloud.compare(
+        records.get("cloud") or {}, assets, allowed.targets, summaries[0]["at"] if summaries else None, ws.ranges
+    )
+    for asset in assets:
+        asset["cloud"] = matched["hosts"].get(asset["host"]) if matched else None
+    certificates = [c for snap in newest.values() for c in snap.certificates]
+    midnight = dt.datetime.combine(today, dt.time(), dt.timezone.utc)  # the same all day, like the rest of this part
+    related = family.build(records.get("family") or {}, allowed, certificates, ws.others, now=midnight)
+    discovered = tree(ws.target, allowed, assets, rated)
+    unresolved = [i for i in rated if i["status"] in UNRESOLVED]
+    assets = owned.judge(allowed, assets, unresolved, related["domains"], records.get("assets") or {}, midnight)
+    answers = {a["host"]: a["mine"]["state"] for a in assets if a["mine"]["tracked"]}
+    related["domains"] = [d for d in related["domains"] if answers.get(d["domain"]) != "rejected"]
+    for domain in related["domains"]:
+        if answers.get(domain["domain"]) == "confirmed":
+            domain.update(certainty="yours", why=["You confirmed it", *domain["why"]])
+    who = owners.assign(records.get("owners") or {}, rated, assets)
+    paths = kinds.paths(unresolved, assets, allowed.targets)
+    opened = records.get("tickets") or {}
+    for issue in rated:
+        issue["paths"] = [path["id"] for path in paths if issue["id"] in (path["start"], *path["others"])]
+        issue["ticket"] = tickets.about(opened.get(issue["id"]), issue)
+    scans = sorted(issues["scans"], key=lambda s: s["at"], reverse=True)
+    health = scans[0]["health"] if scans else {"ok": True, "failed": {}, "skipped": {}, "blind": []}
+    if damaged := len(issues.get("unreadable", ())):
+        health = {**health, "blind": [*health["blind"], f"{damaged} scan(s) could not be read"]}
+    whole = _finished(ws.runs)
+    return {
+        "intel_updated": known.updated,
+        "issues": rated,
+        "assets": assets,
+        "map": discovered,
+        "cloud": matched and {key: value for key, value in matched.items() if key != "hosts"},
+        "family": related,
+        "paths": paths,
+        "owners": who,
+        "controls": kinds.controls(rated),
+        "health": health,
+        "trend": register.trend(issues),
+        "time_to_fix": register.time_to_fix(issues),
+        "changes": _changes(snaps, scans, rated),
+        "scans": scans,
+        "retire": [
+            {**row, "src": shot(ws.tenant, ws.target, row["scan"], row["screenshot"])}
+            for row in retire.candidates(whole, issues, allowed)
+        ],
+        "visual": [_with_shots(ws, row) for row in visual.compare(whole, ws.picture, ws.signs)],
+    }
+
+
+def needs_confirm(issue):
+    """A recheck runs the module that found the issue, and those that led to it. An owner confirms attack-like or loud ones."""
+    return not (INVASIVE | LOUD).isdisjoint({issue["module"], *(step["module"] for step in issue["path"])})
+
+
+def _rated(issue, known, ruleset, domains):
+    likely = [value for cve in issue["cves"] if (value := known.likelihood(cve)) is not None]
+    return {
+        **issue,
+        "path": labelled(issue["path"], domains),
+        "score": score.rate(issue, known),
+        "exploited": any(known.exploited(cve) for cve in issue["cves"]),
+        "likelihood": max(likely, default=None),
+        "playbook": playbook.guide(issue, ruleset),
+        "needs_confirm": needs_confirm(issue),
+    }
+
+
+def _with_shots(ws, row):
+    def with_src(side):
+        return {**side, "src": shot(ws.tenant, ws.target, side["scan"], side["file"])}
+
+    return {**row, "before": with_src(row["before"]), "after": with_src(row["after"])}
+
+
+def _changes(snaps, scans, issues):
+    """New and gone since the scan before, for the same profile."""
+    empty = {"hosts": [], "ports": [], "findings": []}
+    pair = [s for s in snaps if s.profile == snaps[0].profile][:2]
+    if len(pair) < 2:
+        return {"since": None, "new": empty, "gone": dict(empty)}
+    health = {row["name"]: row["health"] for row in scans}
+    titles = {issue["id"]: issue["playbook"]["title"] for issue in issues}
+
+    def only_in(one, other):
+        """What one scan saw and the other did not, although it looked."""
+        state = health.get(other.name, {"failed": {}, "skipped": {}})
+        looked = (set(other.modules) | register.ALWAYS_ON) - set(state["skipped"])
+        known = {f["id"] for f in other.findings}
+        missing = [
+            f
+            for f in one.findings
+            if f["id"] not in known
+            and f["module"] in looked
+            and not broke(state, f["module"])
+            and not (f["module"] == "certificate" and f["place"] in other.silent)
+        ]
+        missing.sort(key=lambda f: (-model.SEVERITIES.index(f["severity"]), f["host"], f["id"]))
+        return {
+            "hosts": sorted(set(one.hosts) - set(other.hosts)),
+            "ports": sorted(set(one.ports) - set(other.ports)),
+            "findings": [
+                {"id": f["id"], "title": titles.get(f["id"], f["name"]), "host": f["host"], "severity": f["severity"]}
+                for f in missing
+            ],
+        }
+
+    new, old = pair
+    return {"since": old.at, "new": only_in(new, old), "gone": only_in(old, new)}
+
+
+def _assets(ws, allowed, summaries, snaps, issues):
+    """One row per host. Profiles see different things, so the newest scan of each one counts."""
+    rows = {}
+
+    def row(host, path):
+        if host not in rows:
+            rows[host] = {"host": host, "ips": set(), "ports": set(), "sites": {}, "tech": {}, "path": path}
+        return rows[host]
+
+    for snap in snaps:  # newest first, so newer details win
+        for host, seen in snap.hosts.items():
+            row(host, seen["path"])["ips"].update(seen["ips"])
+        for seen in snap.ports.values():
+            row(seen["host"], seen["path"])["ports"].add(seen["port"])
+        for origin, site in snap.sites.items():
+            found = row(site["host"], site["path"])
+            found["ports"].add(site["port"])
+            shown = {key: site[key] for key in ("url", "title", "status")}
+            old = found["sites"].setdefault(origin, {**shown, "screenshot": ""})
+            old["screenshot"] = old["screenshot"] or shot(ws.tenant, ws.target, snap.name, site["screenshot"])
+        for tech in snap.tech:
+            if tech["host"]:
+                row(tech["host"], [])["tech"].setdefault((tech["name"], tech["version"]))
+
+    first, last = {}, {}
+    for summary in summaries:  # newest first
+        for host in summary["hosts"]:
+            first[host] = summary["at"]
+            last.setdefault(host, summary["at"])
+    several = len(summaries) > 1
+    unresolved = {}
+    for issue in issues:
+        if issue["status"] in UNRESOLVED:
+            unresolved.setdefault(issue["host"], []).append(issue["score"]["value"])
+    done = []
+    for host, found in rows.items():
+        if not host:
+            continue
+        done.append(
+            {
+                "host": host,
+                "ips": sorted(found["ips"]),
+                "ports": sorted(p for p in found["ports"] if p),
+                "sites": list(found["sites"].values()),
+                "tech": [{"name": name, "version": version} for name, version in sorted(found["tech"])],
+                "first_seen": first.get(host),
+                "last_seen": last.get(host),
+                "new": several and first.get(host) == summaries[0]["at"],
+                "open_issues": len(unresolved.get(host, [])),
+                "top_score": max(unresolved.get(host, []), default=0),
+                "path": labelled(found["path"], allowed.targets),
+            }
+        )
+    return sorted(done, key=lambda a: (-a["top_score"], -a["open_issues"], a["host"]))
+
+
+# How things were found
+
+# Whole phrases for the sources above, for the steps of one path.
+LISTED = {
+    "certificate logs": "Listed in certificate logs",
+    "public name lists": "Listed in public name lists",
+    "internet scan data": "Seen in internet scan data",
+    "web archive": "Seen in the web archive",
+    "public code": "Named in public code",
+    "DNS": "Named in the DNS record",
+    "name guessing": "Found by guessing names",
+    "zone transfer": "Listed in a zone transfer",
+    "Microsoft tenant": "Listed in the Microsoft tenant",
+    "similar name": "Registered with a similar name",
+    "confirmed by you": "Added by you",
+}
+MENTIONED = {
+    "link": "Linked on",
+    "certificate": "Named in the certificate of",
+    "redirect": "Redirected from",
+    "robots.txt": "Listed in robots.txt of",
+}
+REACHED = {
+    "URL": "Website opened",
+    "URL_UNVERIFIED": "Link found on the page",
+    "URL_HINT": "Address guessed",
+    "HTTP_RESPONSE": "Page read",
+    "IP_ADDRESS": "Address looked up",
+    "TECHNOLOGY": "Software recognized",
+    "PROTOCOL": "Service recognized",
+    "FINDING": "Problem found",
+    "WEBSCREENSHOT": "Screenshot taken",
+    "STORAGE_BUCKET": "Cloud storage found",
+    "CODE_REPOSITORY": "Code repository found",
+    "FILESYSTEM": "File downloaded",
+    "WEB_PARAMETER": "Input field found",
+}
+
+
+def _short(host, domains):
+    """"www" instead of "www.example.com", when example.com is a target."""
+    for domain in sorted(domains, key=len, reverse=True):
+        if host.endswith(f".{domain}"):
+            return host[: -len(domain) - 1]
+    return host
+
+
+def labelled(path, domains):
+    """The path with a `label` on every step: a few plain words for how it was reached."""
+    steps, before = [], ""  # the host the scan was at
+    for step in path:
+        host = _step_host(step)
+        steps.append({**step, "label": _label(step, _short(before, domains) if before != host else "")})
+        before = host or before
+    return steps
+
+
+def _label(step, before):
+    kind, module = step["type"], step["module"]
+    if module == "SEED":
+        return "Listed in the permission"
+    if kind == "OPEN_TCP_PORT":
+        port = step["value"].rpartition(":")[2]
+        return f"Answers on port {port}" if port else "Answers on a port"
+    if kind == "DNS_NAME":
+        if module in ON_PAGE:
+            return f"{MENTIONED[ON_PAGE[module]]} {before or 'its own page'}"
+        return LISTED.get(SOURCES.get(module), f"Found by {module}" if module else "Name found")
+    return REACHED.get(kind, kind.replace("_", " ").capitalize() + " found")
+
+
+# The map
+
+
+def _step_host(step):
+    value = step["value"]
+    if "://" in value:
+        return urlsplit(value).hostname or ""
+    if step["type"] == "OPEN_TCP_PORT":
+        return value.rpartition(":")[0]
+    return value
+
+
+def found_through(host, path, known):
+    """(host it was found through or None, short words for how)."""
+    before = [h for h in map(_step_host, path[:-1]) if h in known and h != host]
+    parent = before[-1] if before else None
+    # The host itself can appear several times in its own path; how it first appeared counts.
+    first = next((s for s in path if _step_host(s) == host), path[-1] if path else None)
+    if not first or first["module"] == "SEED":
+        return parent, "starting point"
+    module = first["module"]
+    if module in ON_PAGE:
+        return parent, ON_PAGE[module] + (f" on {parent}" if parent else "")
+    return parent, SOURCES.get(module, module.replace("_", " ") or "DNS")
+
+
+def _parents(rows):
+    """{host: (parent or None, via)}, guaranteed to be free of loops."""
+    known = {row["host"] for row in rows}
+    links = {row["host"]: found_through(row["host"], row["path"], known) for row in rows}
+    for host in links:
+        seen, at = {host}, links[host][0]
+        while at:
+            if at in seen:  # two scans can disagree about who led to whom
+                links[host] = (None, links[host][1])
+                break
+            seen.add(at)
+            at = links[at][0]
+    return links
+
+
+def tree(name, allowed, assets, issues):
+    """The discovery tree, with at most about MAX_NODES nodes.
+
+    Hosts with problems come first, then the hosts that led to most others. `more` counts
+    the hosts that are left out.
+    """
+    problems = {}
+    for issue in issues:
+        if issue["status"] in UNRESOLVED:
+            problems.setdefault(issue["host"] or next(iter(allowed.targets), name), []).append(issue)
+    rows = {a["host"]: a for a in assets}
+    for host, found in problems.items():  # the scan that saw this host may be gone, or it is a lookalike domain
+        blank = {"host": host, "path": found[0]["path"], "sites": [], "new": found[0]["new"]}
+        rows.setdefault(host, {**blank, "top_score": found[0]["score"]["value"]})
+    links = _parents(rows.values())
+    children = {}
+    for parent, _ in links.values():
+        children[parent] = children.get(parent, 0) + 1
+
+    root = {"id": "root", "kind": "root", "label": name, "parent": None, "via": "permission"}
+    nodes = {"root": {**root, "score": 0, "new": False, "issue_id": None, "host": None}}
+
+    def add(kind, key, label, parent, via, score, new, host, issue_id=None):
+        nodes[f"{kind}:{key}"] = {
+            "id": f"{kind}:{key}",
+            "kind": kind,
+            "label": label,
+            "parent": parent,
+            "via": via,
+            "score": score,
+            "new": new,
+            "issue_id": issue_id,
+            "host": host,
+        }
+
+    def add_host(host):
+        """Add a host after everything between it and the root, so parents come first in the list."""
+        missing = []
+        while host and f"host:{host}" not in nodes:
+            missing.append(host)
+            host = links[host][0]
+        for host in reversed(missing):
+            (parent, via), row = links[host], rows[host]
+            add("host", host, host, f"host:{parent}" if parent else "root", via, row["top_score"], row["new"], host)
+
+    def add_site(site, row):
+        origin = model.origin(site["url"])
+        if f"site:{origin}" not in nodes:
+            label, parent = site["title"] or origin, f"host:{row['host']}"
+            add("site", origin, label, parent, "web server", 0, row["new"], row["host"])
+        return f"site:{origin}"
+
+    order = sorted(rows.values(), key=lambda a: (-a["top_score"], -children.get(a["host"], 0), a["host"]))
+    for row in order:
+        if len(nodes) >= MAX_NODES:
+            break
+        add_host(row["host"])
+        sites = {model.origin(site["url"]): site for site in row["sites"]}
+        for issue in problems.get(row["host"], [])[:MAX_ISSUES_PER_HOST]:
+            site = sites.get(model.origin(issue["url"])) if issue["url"] else None
+            parent = add_site(site, row) if site else f"host:{row['host']}"
+            add("issue", issue["id"], issue["name"], parent, issue["module"], issue["score"]["value"],
+                issue["new"], row["host"], issue["id"])  # fmt: skip
+    for row in order:  # sites without problems only fill the room that is left
+        for site in row["sites"]:
+            if f"host:{row['host']}" in nodes and len(nodes) < MAX_NODES:
+                add_site(site, row)
+    shown = sum(node["kind"] == "host" for node in nodes.values())
+    return {"nodes": list(nodes.values()), "more": len(rows) - shown}

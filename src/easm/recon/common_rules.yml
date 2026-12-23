@@ -1,0 +1,82 @@
+# What should never be reachable from the internet. Every scan of every customer is checked against these rules and
+# against the ones a customer added, without contacting anything extra. An added rule with the same id replaces one here.
+#
+# <id>:       lower-case letters, digits and hyphens. Renaming it starts a new history.
+#   title:    what to do, in a few words
+#   risk:     why it matters, in one sentence
+#   severity: INFO, LOW, MEDIUM, HIGH or CRITICAL
+#   when:     what breaks the rule. All keys must match. A list of these means: any of them.
+#     port    a number or a list of open ports
+#     host    regular expression searched in the host name
+#     title   regular expression searched in a website's title
+#     tech    regular expression searched in a website's software, such as "Jenkins 2.426"
+#   steps:    how to close it
+#   effort:   minutes, hours (default) or days
+#   owner:    optional, the team it usually belongs to
+
+public-database:
+  title: Take the database off the internet
+  risk: Anyone can try passwords or known flaws against the database directly.
+  severity: HIGH
+  when: {port: [1433, 1521, 3306, 5432, 5984, 6379, 7474, 8086, 9042, 9200, 11211, 27017]}
+  steps:
+    - Allow this port only from the servers that need it.
+    - Check that every account has a strong password.
+    - Search the logs for unknown addresses.
+  owner: Infrastructure
+
+remote-desktop:
+  title: Put remote desktop behind the VPN
+  risk: Exposed remote desktops are a common way in for ransomware.
+  severity: HIGH
+  when: {port: [3389, 5900, 5901]}
+  steps:
+    - Block this port in the firewall.
+    - Give people access through the VPN, with a second factor.
+    - Search the login history for unknown addresses.
+  owner: Infrastructure
+
+file-sharing:
+  title: Close the public file share
+  risk: File sharing meant for an office network can leak files and spread malware.
+  severity: HIGH
+  when: {port: [139, 445, 548, 873, 2049]}
+  steps:
+    - Block this port in the firewall.
+    - Check which folders were shared, and with whom.
+  owner: Infrastructure
+
+container-control:
+  title: Close the container control port
+  risk: Without strict login rules, this port hands over the containers and often the whole server.
+  severity: HIGH
+  when: {port: [2375, 2376, 2379, 10250]}
+  steps:
+    - Allow this port only from the management network.
+    - Require client certificates.
+    - Look for containers that nobody recognizes.
+  owner: Infrastructure
+
+unencrypted-login:
+  title: Replace the unencrypted login
+  risk: FTP and Telnet usually send passwords in clear text.
+  severity: MEDIUM
+  when: {port: [21, 23]}
+  steps:
+    - Move users to SFTP or SSH.
+    - Block the old port.
+    - Change the passwords that were used on it.
+  owner: Infrastructure
+
+admin-tool:
+  title: Put the admin tool behind the VPN
+  risk: One weak password or missed update in this tool gives an attacker control.
+  severity: MEDIUM
+  when:
+    - {tech: '\b(phpmyadmin|adminer|jenkins|grafana|kibana|prometheus|portainer|webmin|cockpit|rabbitmq|airflow)\b'}
+    - {title: '\b(phpmyadmin|adminer|jenkins|grafana|kibana|portainer|webmin|rabbitmq management)\b'}
+  steps:
+    - Allow access only through the VPN or a login page with a second factor.
+    - Install the latest version.
+    - Remove default and unused accounts.
+  owner: Infrastructure

@@ -1,0 +1,89 @@
+"""What compose.yaml promises about the containers. tests/lab.sh asks the running ones."""
+import unittest
+from importlib import resources
+from pathlib import Path
+
+import yaml
+
+FILE = Path(__file__).resolve().parents[1] / "compose.yaml"
+
+
+@unittest.skipUnless(FILE.is_file(), "no compose.yaml here")
+class Compose(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.all = yaml.safe_load(FILE.read_text())
+        cls.services = cls.all["services"]
+
+    def test_the_scanner_shares_nothing_but_the_spool(self):
+        scanner = self.services["scanner"]
+        self.assertEqual(scanner["volumes"], ["spool:/spool"])
+        self.assertEqual(scanner["environment"], {"EASM_SPOOL": "/spool"})
+        self.assertEqual(scanner["networks"], ["scan"])
+        self.assertFalse({"env_file", "privileged", "devices", "pid", "ipc", "network_mode", "ports", "links",
+                          "extra_hosts", "secrets", "depends_on", "group_add"} & set(scanner))
+        others = [name for name, about in self.services.items() if "scan" in about.get("networks", [])]
+        self.assertEqual(others, ["scanner"])
+
+    def test_the_scanner_has_few_rights(self):
+        scanner = self.services["scanner"]
+        self.assertEqual((scanner["cap_drop"], scanner["cap_add"]), (["ALL"], ["NET_ADMIN", "SETPCAP", "SETGID", "NET_RAW"]))
+        self.assertEqual(scanner["security_opt"], ["no-new-privileges:true"])
+        self.assertIs(scanner["read_only"], True)
+        self.assertFalse({"entrypoint", "command"} & set(scanner))  # the fence comes first
+        self.assertEqual(scanner["restart"], "always")  # it exits after each job
+        self.assertIn("max-size", scanner["logging"]["options"])  # a hostile tool can write to the log without end
+
+    def test_only_worker_and_scanner_share_the_group_of_the_spool(self):
+        self.assertEqual(self.services["worker"]["user"], "10001:10001")
+        self.assertEqual(self.services["scanner"]["user"], "0:10001")
+        self.assertEqual([n for n, about in self.services.items() if "spool:/spool" in about.get("volumes", [])],
+                         ["worker", "scanner"])
+
+    def test_nobody_gets_the_docker_socket(self):
+        self.assertNotIn("docker.sock", FILE.read_text())
+
+    def test_each_service_has_only_its_own_secrets(self):
+        def holders(name):
+            return {s for s, about in self.services.items() if name in str(about.get("environment"))}
+
+        self.assertEqual(holders("EASM_SECRET_KEY"), {"web", "worker"})
+        self.assertEqual(holders("user=easm_worker"), {"worker"})
+        self.assertEqual(holders("user=easm_auth"), {"web"})
+        self.assertNotIn("worker", holders("user=easm "))
+        self.assertNotIn("web", holders("user=easm "))
+
+    def test_the_web_service_cannot_change_evidence(self):
+        self.assertEqual(self.services["web"]["volumes"], ["evidence:/data/evidence:ro"])
+
+    def test_the_versions_of_bbot_agree(self):
+        used = self.services["worker"]["environment"]["EASM_SCANNER_IMAGE"]
+        dockerfile = FILE.with_name("collector") / "scanner.Dockerfile"
+        if dockerfile.is_file():
+            self.assertIn(f"FROM {used}\n", dockerfile.read_text())
+
+
+@unittest.skipUnless(FILE.with_name("collector").is_dir(), "no sources here")
+class ScannerImage(unittest.TestCase):
+    def test_it_has_every_file_that_the_rules_need(self):
+        """It copies single files, so a new kind of data file would be missing there, and only there."""
+        text = (FILE.with_name("collector") / "scanner.Dockerfile").read_text()
+        for path in (FILE.parent / "src/easm/recon").iterdir():
+            if path.is_file():
+                with self.subTest(path.name):
+                    self.assertIn(f"src/easm/recon/*{path.suffix} ", text)
+
+
+class PackageData(unittest.TestCase):
+    def test_the_installed_package_has_its_files(self):
+        package = resources.files("easm")
+        for path in ("recon/kinds.yml", "recon/playbooks.yml", "recon/common_rules.yml", "recon/demo_story.yml",
+                     "recon/public_suffixes.txt.gz",
+                     "scan/presets/passive.yml", "scan/presets/standard.yml", "scan/presets/full.yml",
+                     "ui/index.html", "ui/style.css", "ui/app.js"):
+            with self.subTest(path):
+                self.assertTrue(package.joinpath(path).is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

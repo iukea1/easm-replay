@@ -337,7 +337,7 @@ class Accounts:
         if not conn.execute("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant=%s "
                             "AND m.role='owner' AND m.user_id<>%s AND u.disabled_at IS NULL LIMIT 1",
                             (tenant, leaving)).fetchone():
-            raise AccountError('last_owner', 409, 'A tenant needs at least one owner. Make someone else owner first.')
+            raise AccountError('last_owner', 409, 'A customer needs at least one owner. Make someone else owner first.')
 
     @staticmethod
     def _revoke_from(conn, actor, email, role):

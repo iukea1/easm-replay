@@ -3,6 +3,8 @@ import contextlib
 import io
 import os
 import sys
+import tempfile
+import types
 import unittest
 import uuid
 from unittest import mock
@@ -35,6 +37,14 @@ class WithoutDatabase(unittest.TestCase):
         code, out, err = run("tenant", "list", EASM_ADMIN_DATABASE_URL="host=x password='half'hunter2 and more")
         self.refused((code, out, err), says="not a valid connection string")
         self.assertNotIn("hunter2", err)
+
+    def test_secret_key_needs_no_database(self):
+        from cryptography.fernet import Fernet
+
+        keys = {run("secret-key")[1].strip() for _ in range(2)}
+        self.assertEqual(len(keys), 2)
+        for key in keys:
+            Fernet(key)
 
     def test_missing_web_extra_is_one_line(self):
         with mock.patch.dict(sys.modules, {"easm.accounts": None}):
@@ -168,6 +178,70 @@ class Admin(unittest.TestCase):
 
         code, _, err = run("tenant", "list", EASM_ADMIN_DATABASE_URL=make_conninfo(self.dsn, dbname="postgres"))
         self.assertEqual((code, err), (1, "easm-admin: the database is not up to date. Run: easm-admin migrate\n"))
+
+    # What only an operator may allow
+
+    def test_limit(self):
+        self.refused("tenant", "limit", self.tenant, "full", says="no tenant")
+        self.ok("tenant", "create", self.tenant)
+        self.assertEqual(self.one("SELECT max_intensity FROM tenants WHERE id=%s", self.tenant), "standard")
+        self.ok("tenant", "limit", self.tenant, "full")
+        self.assertRegex(self.ok("tenant", "list"), rf"(?m)^{self.tenant} .* full +\d")
+        self.assertEqual(self.one("SELECT detail->>'max_intensity' FROM audit_log WHERE tenant=%s AND "
+                                  "action='scan_limit_set'", self.tenant), "full")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            admin.main(["tenant", "limit", self.tenant, "extreme"])
+
+    def test_approve_and_withdraw(self):
+        self.refused("target", "approve", self.tenant, "8.8.8.0/24", says="no tenant")
+        self.ok("tenant", "create", self.tenant)
+        for bad in ("co.uk", "10.0.0.0/8", "www.acme-corp.com", "nonsense"):
+            with self.subTest(bad):
+                self.refused("target", "approve", self.tenant, bad, says=".")
+        self.assertIn("scan 8.8.8.0/24", self.ok("target", "approve", self.tenant, "8.8.8.0/24"))
+        self.assertIn("supplier vendor-inc.com", self.ok("target", "approve", self.tenant, "Vendor-Inc.com", "--supplier"))
+        self.assertEqual(self.conn.execute(
+            "SELECT value, method, token FROM scan_proofs WHERE tenant=%s AND verified_at IS NOT NULL ORDER BY value",
+            (self.tenant,)).fetchall(), [("8.8.8.0/24", "operator", "operator"), ("vendor-inc.com", "operator", "supplier")])
+        self.ok("target", "withdraw", self.tenant, "8.8.8.0/24")
+        self.refused("target", "withdraw", self.tenant, "8.8.8.0/24", says="not approved")
+
+    def test_platform_stop(self):
+        self.addCleanup(self.conn.execute, "DELETE FROM platform_stop")
+        self.ok("stop")
+        self.ok("stop")
+        self.assertEqual(self.one("SELECT count(*) FROM platform_stop"), 1)
+        self.assertIn("start again", self.ok("resume"))
+        self.assertIn("nothing", self.ok("resume"))
+        self.assertEqual(self.one("SELECT count(*) FROM platform_stop"), 0)
+
+    def test_lists_refresh(self):
+        from easm.recon import KitError
+
+        def fail(old):
+            raise KitError("could not update the ranges")
+
+        intel = types.SimpleNamespace(download=lambda old: {"kev": {}, "problems": ["EPSS list"], "old": old})
+        lists = types.SimpleNamespace(intel=intel, ranges=types.SimpleNamespace(download=fail))
+        with mock.patch.multiple("easm.recon", create=True, intel=lists.intel, ranges=lists.ranges,
+                                 family=types.SimpleNamespace(download=lambda old: {"links": [], "companies": []})):
+            for _ in range(2):  # the second time with the old copy
+                code, out, err = self.run_("lists", "refresh")
+                self.assertEqual((code, out), (1, "updated intel, but not EPSS list\nupdated companies\n"))
+                self.assertIn("could not update the ranges", err)
+        self.assertIsNotNone(self.one("SELECT body->'old'->'problems' FROM public_lists WHERE name='intel'"))
+        self.conn.execute("DELETE FROM public_lists")
+
+    def test_demo_needs_a_place_for_evidence(self):
+        self.refused("demo", self.tenant, says="EASM_EVIDENCE")
+        self.assertIsNone(self.one("SELECT 1 FROM tenants WHERE id=%s", self.tenant))
+
+    def test_demo(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIn("made up", self.ok("demo", self.tenant, EASM_EVIDENCE=folder))
+        found = self.conn.execute("SELECT id, demo FROM targets WHERE tenant=%s", (self.tenant,)).fetchall()
+        self.assertTrue(found and all(demo for _, demo in found))
+        self.assertIsNotNone(self.one("SELECT active_projection FROM tenants WHERE id=%s", self.tenant))
 
 
 if __name__ == "__main__":

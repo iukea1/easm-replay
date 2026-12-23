@@ -16,10 +16,11 @@ if support.ADMIN:
     import fastapi.routing
     import psycopg
     from argon2 import PasswordHasher
+    from cryptography.fernet import Fernet
     from psycopg_pool import PoolTimeout
     from starlette.testclient import TestClient
 
-    from easm import accounts, db, inventory, replay, web
+    from easm import accounts, db, demo, inventory, replay, state, targets, web
     from easm.evidence import LocalEvidence, digest, encode
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -28,8 +29,41 @@ PASSWORD = "correct horse battery"
 JSON = {"Content-Type": "application/json"}
 TENANT = "/api/tenants/{tenant}"
 PUBLIC = {"/api/auth/login", "/api/auth/logout", "/api/auth/invitations/accept"}
+TARGET, ISSUE = "/targets/{target}", "/targets/{target}/issues/{issue}"
+PERMISSION = {"authorization": {"granted_by": "Jo", "expires": "2099-01-01"}, "targets": ["northwind-robotics.example"]}
 # Every tenant route: the least role, a valid body, and the answer. In this order each one succeeds on fresh data.
 ROUTES = {
+    ("GET", "/targets"): ("viewer", None, 200),
+    ("GET", TARGET): ("viewer", None, 200),
+    ("GET", TARGET + "/state"): ("viewer", None, 200),
+    ("GET", TARGET + "/affected"): ("viewer", None, 200),
+    ("GET", TARGET + "/export/{file}"): ("viewer", None, 200),
+    ("GET", TARGET + "/shots/{run}/{file:path}"): ("viewer", None, 200),
+    ("GET", "/jobs"): ("viewer", None, 200),
+    ("POST", ISSUE): ("analyst", {"action": "assign", "owner": "Sam"}, 200),
+    ("POST", ISSUE + "/verify"): ("analyst", {}, 202),
+    ("POST", ISSUE + "/ticket"): ("analyst", {}, 200),
+    ("POST", TARGET + "/assets"): ("analyst", {"hosts": ["www.northwind-robotics.example"], "tags": ["x"]}, 200),
+    ("POST", TARGET + "/domains"): ("analyst", {"domain": "bramblelabs.example", "ours": False}, 200),
+    ("POST", TARGET + "/companies"): ("analyst", {"action": "enter", "name": "New", "domains": "new.example"}, 200),
+    ("POST", TARGET + "/owners"): ("analyst", {"what": "tag:x", "owner": "Sam"}, 200),
+    ("POST", TARGET + "/cloud"): ("analyst", {"export": json.dumps({"Addresses": [{"PublicIp": "192.0.2.99"}]})}, 200),
+    ("POST", TARGET + "/ask"): ("analyst", {"question": "What should I fix first, and why?"}, 200),
+    ("POST", "/stop"): ("analyst", {}, 200),
+    ("POST", "/resume"): ("admin", {}, 200),
+    ("POST", TARGET + "/scan"): ("admin", {"profile": "passive"}, 202),
+    ("POST", TARGET + "/schedule"): ("admin", {"profile": "passive", "every_hours": 24}, 200),
+    ("GET", TARGET + "/rules"): ("admin", None, 200),
+    ("POST", TARGET + "/rules"): ("admin", {"text": ""}, 200),
+    ("PUT", TARGET + "/permission"): ("admin", {"permission": PERMISSION}, 200),
+    ("DELETE", TARGET): ("admin", None, 200),
+    ("POST", "/targets"): ("admin", {"id": "fresh", "permission": PERMISSION}, 201),
+    ("GET", "/proofs"): ("admin", None, 200),
+    ("POST", "/proofs"): ("admin", {"value": "new.example"}, 200),
+    ("POST", "/proofs/check"): ("admin", {"value": "new.example"}, 200),
+    ("GET", "/integrations"): ("admin", None, 200),
+    ("PUT", "/integrations/{kind}"): ("admin", {"fields": {"repository": "a/b", "token": "t"}}, 200),
+    ("DELETE", "/integrations/{kind}"): ("admin", None, 200),
     ("GET", ""): ("viewer", None, 200),
     ("GET", "/members"): ("viewer", None, 200),
     ("GET", "/projections"): ("viewer", None, 200),
@@ -46,6 +80,19 @@ ROUTES = {
     ("DELETE", "/members/{user}"): ("admin", None, 200),
     ("POST", "/projections/{projection}/promote"): ("admin", {"allow_quarantine": True}, 200),
 }
+
+
+CHANGES_NOTHING = {TARGET + "/ask"}
+QUERY = {TARGET + "/affected": "?q=nginx"}
+
+
+def address(path, ids):
+    """The address of a line in ROUTES. Tickets and answers without another server need a demo target."""
+    if path.endswith(("/ask", "/ticket")):
+        ids = {**ids, "target": ids["demo"], "issue": ids["demo_issue"]}
+    path = path.replace(":path}", "}")
+    file = ids.get("shot") if "shots" in path else "issues.csv"
+    return (TENANT + path).format(**ids, file=file) + QUERY.get(path, "")
 
 
 def load(name):
@@ -73,7 +120,13 @@ class WebCase(unittest.TestCase):
         cls.addClassCleanup(cheap.stop)
         cls.folder = cls.enterClassContext(tempfile.TemporaryDirectory())
         cls.dsn = support.database()
-        cls.app = web.create_app(app_dsn=cls.dsn["app"], auth_dsn=cls.dsn["auth"], public_url=URL)
+        cls.enterClassContext(mock.patch.dict(os.environ, {"EASM_SECRET_KEY": Fernet.generate_key().decode()}))
+        for name in ("EASM_ANALYST_URL", "EASM_ANALYST_MODEL"):
+            os.environ.pop(name, None)
+        # Nothing here may ask a real DNS server.
+        cls.enterClassContext(mock.patch.object(targets, "look_up", lambda value: lambda name: []))
+        cls.app = web.create_app(app_dsn=cls.dsn["app"], auth_dsn=cls.dsn["auth"], public_url=URL,
+                                 store=LocalEvidence(cls.folder))
         cls.enterClassContext(TestClient(cls.app, base_url=URL))  # keeps the pools open
         cls.admin = cls.enterClassContext(psycopg.connect(cls.dsn["admin"], autocommit=True))
 
@@ -105,28 +158,45 @@ class WebCase(unittest.TestCase):
                 replay.promote(conn, tenant, projection, allow_quarantine=True)
         return projection
 
+    def companies(self, tenant):
+        """The demo's targets, of which the first is made a real one with proof: what to put into the paths."""
+        with contextlib.closing(psycopg.connect(self.dsn["admin"], autocommit=True)) as conn:
+            conn.execute("SET search_path=easm,public")
+            demo.create(conn, LocalEvidence(self.folder), tenant)
+            conn.execute("UPDATE targets SET demo=false WHERE tenant=%s AND id=%s", (tenant, "northwind-robotics"))
+        with db.scope(self.app.state.app_pool, tenant=tenant) as conn:
+            found = {name: state.state(conn, LocalEvidence(self.folder), tenant, name)
+                     for name in ("northwind-robotics", "quillfeather-freight")}
+        real, made_up = found.values()
+        quiet = next(i for i in real["issues"] if i["status"] == "open" and i["profile"] == "standard")
+        src = next(part for part in json.dumps(real["assets"]).split('"') if "/shots/" in part)
+        run, _, shot = src.partition("/shots/")[2].partition("/")
+        return {"target": "northwind-robotics", "issue": quiet["id"], "run": run, "shot": shot, "kind": "github",
+                "demo": "quillfeather-freight", "demo_issue": made_up["issues"][0]["id"]}
+
     def customer(self):
         """A tenant with data of every kind: (tenant, what to put into the paths of ROUTES)."""
         tenant = support.new_tenant()
         self.build(tenant, "events.jsonl", "late-evidence.jsonl", promote=True)
+        ids = self.companies(tenant)
         projection = self.build(tenant)
         asset, = self.admin.execute("SELECT id FROM easm.assets WHERE projection=%s LIMIT 1", (projection,)).fetchone()
         invitation = accounts.operator_invite(self.admin, tenant, "invited@example.test", "viewer")["id"]
         self.admin.execute(
             "INSERT INTO easm.ownership_decisions(tenant, asset_id, label, actor, reason) "
             "VALUES(%s,%s,'owned','x','y')", (tenant, asset))
-        return tenant, {"tenant": tenant, "projection": projection, "asset": asset, "invitation": invitation,
+        return tenant, {**ids, "tenant": tenant, "projection": projection, "asset": asset, "invitation": invitation,
                         "user": self.person(tenant, "viewer").id}
 
     def state(self, tenant):
-        """Every row that belongs to the tenant."""
+        """A checksum of every table's rows of the tenant, but for the cache that reading fills."""
         tables = self.admin.execute(
-            "SELECT table_name FROM information_schema.columns WHERE table_schema='easm' AND column_name='tenant'")
-        query = "SELECT x::text FROM easm.{} x WHERE tenant=%s ORDER BY 1"
-        rows = {t: self.admin.execute(query.format(t), (tenant,)).fetchall() for t, in tables.fetchall()}
-        rows["tenants"] = self.admin.execute("SELECT x::text FROM easm.tenants x WHERE id=%s", (tenant,)).fetchall()
-        self.assertGreater(len(rows), 10)
-        return rows
+            "SELECT table_name::text FROM information_schema.columns WHERE table_schema='easm' "
+            "AND column_name='tenant' AND table_name<>'target_states' ORDER BY 1").fetchall()
+        self.assertGreater(len(tables), 20)
+        part = "SELECT '{0}', md5(string_agg(x::text, ' ' ORDER BY x::text)) FROM easm.{0} x WHERE {1}=%(tenant)s"
+        parts = [part.format(t, "tenant") for t, in tables] + [part.format("tenants", "id")]
+        return dict(self.admin.execute(" UNION ALL ".join(parts), {"tenant": tenant}).fetchall())
 
     def assertRefused(self, answer, status, code):
         self.assertEqual(answer.status_code, status, answer.text)
@@ -253,11 +323,22 @@ class Journey(WebCase):
 
 
 class Isolation(WebCase):
+    @classmethod
+    def victim(cls):
+        """One customer for all the tests in which nobody may change it."""
+        if "_victim" not in cls.__dict__:
+            cls._victim = cls().customer()
+        return cls._victim
+
     def test_every_route_is_guarded(self):
         seen = set()
+        page = web.packaged(web.UI)
         for route in routes(self.app):
             before = list(calls(route.dependant))
             if route.path == "/healthz":
+                continue
+            if route.path in page:  # files that come with the program, the same for everyone
+                self.assertLessEqual(route.methods, {"GET", "HEAD"})
                 continue
             self.assertTrue(route.path.startswith("/api/"), route.path)
             if route.path not in PUBLIC:
@@ -274,66 +355,90 @@ class Isolation(WebCase):
         self.assertEqual([d.dependency for d in web.tenant_routes.dependencies], [web.membership])
 
     def test_signed_out_gets_nothing(self):
-        tenant, ids = self.customer()
+        tenant, ids = self.victim()
         before = self.state(tenant)
         for route in routes(self.app):
-            if route.path in PUBLIC or route.path == "/healthz":
+            if route.path in PUBLIC or not route.path.startswith("/api/"):
                 continue
             for method in route.methods:
                 for cookie in ({}, {"Cookie": "easm=" + "x" * 43}, {"Cookie": b'easm="\xff\\000"'}):
                     with self.subTest(method=method, path=route.path):
-                        answer = self.browser(**cookie).request(method, route.path.format(**ids))
+                        path = route.path.removeprefix(TENANT) if route.path.startswith(TENANT) else None
+                        url = route.path if path is None else address(path, ids)
+                        answer = self.browser(**cookie).request(method, url)
                         self.assertRefused(answer, 401, "signed_out")
         self.assertEqual(self.state(tenant), before)
 
     def test_another_tenant_does_not_exist(self):
         """The owner of one tenant, on every address of another, with IDs that are really there."""
-        tenant, ids = self.customer()
-        _, own = self.customer()
-        stranger = self.person(own["tenant"], "owner")
+        tenant, ids = self.victim()
+        stranger = self.person(support.new_tenant(), "owner")
         before = self.state(tenant)
         for (method, path), (_, body, _) in ROUTES.items():
             answers = set()
             for t in (tenant, "no-such-tenant", "BAD_ID", "x" * 100, "%00", "a'--"):
                 with self.subTest(method=method, path=path, tenant=t):
-                    answer = stranger.request(method, (TENANT + path).format(**{**ids, "tenant": t}), json=body)
+                    answer = stranger.request(method, address(path, {**ids, "tenant": t}), json=body)
                     self.assertRefused(answer, 404, "not_found")
                     answers.add((answer.text, tuple(sorted(answer.headers.items()))))
             self.assertEqual(len(answers), 1)
         self.assertEqual(self.state(tenant), before)
 
     def test_ids_of_another_tenant_do_not_work_in_your_own(self):
-        tenant, ids = self.customer()
-        own, _ = self.customer()
+        tenant, ids = self.victim()
+        own = support.new_tenant()
+        self.build(own, "events.jsonl", promote=True)
         stranger = self.person(own, "owner")
         before = self.state(tenant)
         for (method, path), (_, body, _) in ROUTES.items():
-            if "{" not in path or "{asset}" in path:  # an asset's ID follows from its name, so both have it
+            # An asset's ID follows from its name, so both have it. Kinds of integrations are the same for all.
+            if "{" not in path or "{asset}" in path or "{kind}" in path:
                 continue
             with self.subTest(method=method, path=path):
-                answer = stranger.request(method, (TENANT + path).format(**{**ids, "tenant": own}), json=body)
+                answer = stranger.request(method, address(path, {**ids, "tenant": own}), json=body)
                 self.assertRefused(answer, 404, "not_found")
         for path in ("/assets", f"/assets/{ids['asset']}"):
             answer = stranger.get(f"/api/tenants/{own}{path}?projection={ids['projection']}")
             self.assertRefused(answer, 404, "not_found")
+        self.assertRefused(stranger.get(f"/api/tenants/{own}/jobs?target={ids['target']}"), 404, "not_found")
+        for path in ("/stop", "/resume"):
+            answer = stranger.post(f"/api/tenants/{own}{path}", json={"target": ids["target"]})
+            self.assertRefused(answer, 404, "not_found")
         self.assertEqual(self.state(tenant), before)
 
-    def test_what_each_role_may_do(self):
-        for role in accounts.ROLES:
-            tenant, ids = self.customer()
-            person = self.person(tenant, role)
-            for (method, path), (least, body, status) in ROUTES.items():
-                with self.subTest(role=role, method=method, path=path):
-                    before = self.state(tenant)
-                    answer = person.request(method, (TENANT + path).format(**ids), json=body)
-                    if accounts.allows(role, least):
-                        self.assertEqual(answer.status_code, status, answer.text)
-                    else:
-                        self.assertRefused(answer, 403, "forbidden")
-                    if method == "GET" or not accounts.allows(role, least):
-                        self.assertEqual(self.state(tenant), before)
-                    else:
-                        self.assertNotEqual(self.state(tenant), before)
+    def try_everything(self, role):
+        tenant, ids = self.customer()
+        person = self.person(tenant, role)
+        before = self.state(tenant)
+        for (method, path), (least, body, status) in ROUTES.items():
+            with self.subTest(role=role, method=method, path=path):
+                answer = person.request(method, address(path, ids), json=body)
+                allowed, after = accounts.allows(role, least), self.state(tenant)
+                if allowed:
+                    self.assertEqual(answer.status_code, status, answer.text)
+                else:
+                    self.assertRefused(answer, 403, "forbidden")
+                if method == "GET" or path in CHANGES_NOTHING or not allowed:
+                    self.assertEqual(after, before)
+                else:
+                    self.assertNotEqual(after, before)
+                before = after
+
+    def test_what_a_viewer_may_do(self):
+        self.try_everything("viewer")
+
+    def test_what_an_analyst_may_do(self):
+        self.try_everything("analyst")
+
+    def test_what_an_admin_may_do(self):
+        self.try_everything("admin")
+
+    def test_what_an_owner_may_do(self):
+        # Another customer has targets, issues and runs of the same names.
+        neighbour, _ = self.victim()
+        before = self.state(neighbour)
+        self.try_everything("owner")
+        self.assertEqual(self.state(neighbour), before)
 
 
 class Requests(WebCase):
@@ -552,10 +657,17 @@ class Load(unittest.IsolatedAsyncioTestCase):
             await web._answer(200, "ok", "")(scope, receive, send)
 
         self.guard = web.Guard(app, web.Site.parse(URL))
+        self.guard.caller = self.caller
 
-    async def ask(self, path, cookie=None, body=b"{}"):
+    async def caller(self, scope, token, tenant):
+        """Instead of the database: "easm=ann.2" is another session of ann, who is a member of tenant a only."""
+        user = token.partition(".")[0]
+        return user, tenant == "a" and user != "stranger"
+
+    async def ask(self, path, cookie=None, body=b"{}", length=False):
         headers = [(b"host", web.Site.parse(URL).host.encode()), (b"content-type", b"application/json")]
         headers += [(b"cookie", cookie)] if cookie else []
+        headers += [(b"content-length", b"%d" % len(body))] if length else []
         status = []
 
         async def receive():
@@ -587,6 +699,96 @@ class Load(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await other, 200)
         self.assertEqual(self.guard.turns.open, {})
 
+    async def test_another_cookie_beside_the_session_brings_no_turns(self):
+        with mock.patch.object(web, "TURN_SECONDS", 0.1):
+            crowd = [asyncio.create_task(self.ask("/api/x", b"x=%d; easm=one" % n)) for n in range(20)]
+            await asyncio.sleep(0.2)
+            self.assertEqual(len(self.working), web.TURNS)
+            self.go.set()
+            await asyncio.gather(*crowd)
+
+    async def test_signing_in_again_brings_no_turns(self):
+        with mock.patch.object(web, "TURN_SECONDS", 0.1):
+            crowd = [asyncio.create_task(self.ask("/api/x", b"easm=ann.%d" % n)) for n in range(20)]
+            await asyncio.sleep(0.2)
+            self.assertEqual(len(self.working), web.TURNS)
+            self.go.set()
+            await asyncio.gather(*crowd)
+
+    async def test_people_of_one_tenant_share_turns_and_leave_some_to_others(self):
+        ours, theirs = "/api/tenants/a/targets", "/api/tenants/b/targets"
+        with mock.patch.object(web, "TURN_SECONDS", 0.3):
+            crowd = [asyncio.create_task(self.ask(ours, b"easm=p%d" % n)) for n in range(20)]
+            await asyncio.sleep(0.05)
+            self.assertEqual(self.working.count(ours), web.TENANT_TURNS)
+            self.assertGreater(web.TENANT_TURNS, web.TURNS)  # one person never uses up all of them
+            crowd.append(asyncio.create_task(self.ask(theirs, b"easm=other")))
+            await asyncio.sleep(0.05)
+            self.assertEqual(self.working.count(theirs), 1)
+            await asyncio.sleep(0.4)
+            self.go.set()
+            statuses = await asyncio.gather(*crowd)
+        self.assertEqual((statuses.count(200), statuses.count(503)), (web.TENANT_TURNS + 1, 20 - web.TENANT_TURNS))
+        self.assertEqual(self.guard.turns.open, {})
+
+    async def test_a_stranger_takes_no_turns_from_a_tenant(self):
+        ours = "/api/tenants/a/targets"
+        crowd = [asyncio.create_task(self.ask(ours, b"easm=stranger")) for _ in range(web.TURNS)]
+        await asyncio.sleep(0.05)
+        crowd += [asyncio.create_task(self.ask(ours, b"easm=p%d" % n)) for n in range(web.TENANT_TURNS)]
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(self.working), web.TURNS + web.TENANT_TURNS)
+        self.go.set()
+        self.assertEqual(set(await asyncio.gather(*crowd)), {200})
+
+    async def test_the_page_and_its_pictures_do_not_wait_for_slow_answers(self):
+        self.guard.page = frozenset(["/app.js"])
+        shot, cookie = "/api/tenants/a/targets/b/shots/c/d.png", b"easm=one"
+        with mock.patch.object(web, "TURN_SECONDS", 0.2):
+            crowd = [asyncio.create_task(self.ask("/api/x", cookie)) for _ in range(10)]
+            await asyncio.sleep(0.05)
+            crowd += [asyncio.create_task(self.ask(shot, cookie)) for _ in range(10)]
+            crowd += [asyncio.create_task(self.ask("/app.js", cookie)) for _ in range(10)]
+            await asyncio.sleep(0.05)
+            self.assertEqual([self.working.count(p) for p in ("/api/x", shot, "/app.js")], [web.TURNS, web.TURNS, 10])
+            await asyncio.sleep(0.2)
+            self.go.set()
+            await asyncio.gather(*crowd)
+        self.assertEqual(self.guard.turns.open, {})
+
+    async def test_one_large_upload_at_a_time_for_each_person(self):
+        path, large = "/api/tenants/a/targets/b/cloud", b"x" * (web.BODY_LIMIT + 1)
+
+        async def uploader(scope, headers):
+            return headers["cookie"] if scope["path"] == path else None
+
+        with mock.patch.object(self.guard, "uploader", uploader):
+            first = asyncio.create_task(self.ask(path, b"easm=one", large, length=True))
+            await asyncio.sleep(0.05)
+            self.assertEqual(await self.ask(path, b"easm=one", large, length=True), 503)
+            other = asyncio.create_task(self.ask(path, b"easm=two", large, length=True))
+            await asyncio.sleep(0.05)
+            self.go.set()
+            self.assertEqual((await first, await other), (200, 200))
+            self.assertEqual(await self.ask(path, b"easm=one", large, length=True), 200)
+            self.assertEqual(await self.ask("/api/x", b"easm=one", large, length=True), 413)
+        self.assertEqual(self.guard.uploading, set())
+
+    async def test_who_calls_is_asked_once_and_made_up_sessions_are_not_kept(self):
+        users = mock.Mock(member=mock.Mock(return_value=True))
+        users.session = lambda token: mock.Mock(id="ann") if token == "real" else None
+        guard = web.Guard(None, web.Site.parse(URL))
+        with mock.patch.object(web, "accounts", lambda request: users):
+            for _ in range(3):
+                self.assertEqual(await guard.caller({"type": "http"}, "real", "a"), ("ann", True))
+            users.member.assert_called_once()
+            self.assertEqual(await guard.caller({"type": "http"}, "made up", "a"), (None, False))
+            self.assertEqual(len(guard.seen), 1)
+            with mock.patch.object(web, "SEEN", 2):
+                for n in range(5):
+                    await guard.caller({"type": "http"}, "real", f"t{n}")
+            self.assertEqual(len(guard.seen), 2)
+
     async def test_slow_senders_hold_no_place(self):
         with mock.patch.object(web, "BODY_SECONDS", 0.2):
             slow = [asyncio.create_task(self.ask("/api/auth/login", body=None)) for _ in range(20)]
@@ -605,6 +807,7 @@ class Starting(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as err:
             code = web.main()
         self.assertNotIn("local-dev-only", err.getvalue())
+        self.assertNotIn("my-secret-word", err.getvalue())
         return code, err.getvalue(), run.call_args
 
     def test_wrong_settings_are_one_clear_line(self):
@@ -619,6 +822,7 @@ class Starting(unittest.TestCase):
                 ({"EASM_AUTH_DATABASE_URL": dsn["app"]}, "cannot read easm.users"),
                 ({"DATABASE_URL": "host=127.0.0.1 port=1 user=easm_app"}, "cannot connect with DATABASE_URL"),
                 ({"DATABASE_URL": "app-local-dev-only"}, "not a valid connection string"),
+                ({"EASM_SECRET_KEY": "my-secret-word"}, "EASM_SECRET_KEY is not a key"),
                 ({"EASM_WEB_PORT": "eighty"}, "EASM_WEB_PORT"), ({"EASM_PUBLIC_URL": "easm.test"}, "EASM_PUBLIC_URL"),
                 ({"EASM_PUBLIC_URL": "https://easm.test/app"}, "EASM_PUBLIC_URL"),
                 ({"EASM_PUBLIC_URL": "https://easm.test:x"}, "EASM_PUBLIC_URL")]:

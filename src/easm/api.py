@@ -1,0 +1,612 @@
+"""One customer's targets, issues, scans and integrations: the routes that the page uses besides those in web.py.
+
+They all hang on `tenant_routes`, so a stranger gets 404 before anything here runs. What a person changes is one
+transaction. Building the State of a target can take seconds, and DNS, a ticket system or a model even longer, so
+none of that happens while a database connection is held.
+"""
+import asyncio
+import gzip
+import json
+import logging
+import threading
+import time
+from typing import Annotated, Any
+
+from fastapi import Path, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
+
+from . import db, integrations, jobs, runs, state, targets
+from .accounts import allows
+from .evidence import for_tenant
+from .recon import KitError, affected, analyst, assets, cloud, exports, family, owners, report, rules
+from .web import (NOT_FOUND, STREAM, UPLOAD_LIMIT, Admin, Analyst, Body, Viewer, _inventory, accepts_gzip, refuse,
+                  tenant_routes, text)
+
+log = logging.getLogger('easm.web')
+# A model needs a whole computer, so few questions at once, one per customer, and none for ever.
+ASK_PLACES, ASK_SECONDS = 4, 300
+# The report is one file with its style inside. It has no scripts, and none may run.
+REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'"
+CSV = 'text/csv; charset=utf-8'
+EXPORTS = {'issues.csv': (exports.issues_csv, CSV), 'assets.csv': (exports.assets_csv, CSV),
+           'evidence.csv': (exports.evidence_csv, CSV), 'issues.json': (exports.issues_json, 'application/json'),
+           'results.sarif': (exports.sarif, 'application/json'),
+           'report.html': (report.html, 'text/html; charset=utf-8')}
+# HTML or SVG from a scan would be someone else's code on our page, whatever its name says.
+PICTURES = {b'\xff\xd8\xff': 'image/jpeg', b'\x89PNG\r\n\x1a\n': 'image/png'}
+DECISIONS = {'accept': ('until', 'reason'), 'reopen': (), 'assign': ('owner',), 'note': ('text',),
+             'close': ('reason',)}
+
+
+# What they send
+
+class NewTarget(Body):
+    id: text(63)
+    description: text(2000) = ''
+    kind: text(20) = 'owned'
+    permission: dict[str, Any] | None = None
+
+
+class Permission(Body):
+    permission: dict[str, Any]
+
+
+Remark = text(2000) | None
+
+
+class Action(Body):
+    action: text(20)
+    until: Remark = None
+    reason: Remark = None
+    owner: Remark = None
+    text: Remark = None
+
+
+class Confirmation(Body):
+    confirm: text(100) | None = None
+
+
+class Marks(Body):
+    hosts: list[text(300)]
+    mine: text(10) | None = None
+    tags: list[text(300)] | None = None
+    forget: bool = False
+
+
+class Domain(Body):
+    domain: text(253)
+    ours: bool
+
+
+class Company(Body):
+    action: text(20)
+    name: text(1000) = ''
+    domains: text(20000) = ''
+    since: text(100) = ''
+    until: text(100) = ''
+    owner: text(1000) = ''
+    was: text(1000) = ''
+    list: text(64 * 1024) = ''
+    company: text(200) = ''
+
+
+class Owner(Body):
+    what: text(300)
+    owner: text(300)
+
+
+class CloudExport(Body):
+    export: text(UPLOAD_LIMIT)
+
+
+class Question(Body):
+    question: text(analyst.LONGEST)
+    issue: text(200) | None = None
+    earlier: list[list[text(20000)]] = []
+
+
+class Scan(Body):
+    profile: text(100)
+    confirm: text(100) | None = None
+
+
+class Schedule(Body):
+    profile: text(100) = ''
+    every_hours: int | None
+
+
+class RuleText(Body):
+    text: text(64 * 1024)
+
+
+class ProofOf(Body):
+    value: text(300)
+
+
+class Settings(Body):
+    fields: dict[str, Any]
+
+
+class Where(Body):
+    target: text(63) | None = None
+
+
+Target = Annotated[str, Path(max_length=63)]
+Issue = Annotated[str, Path(max_length=200)]
+Kind = Annotated[str, Path(max_length=20)]
+
+
+# Doing it
+
+def _scoped(request, member):
+    """What opens a transaction in the member's tenant, for work that must not hold one all the time."""
+    return lambda: db.scope(request.app.state.app_pool, tenant=member.tenant)
+
+
+def _found(work, *args):
+    """The result of work that opens its own transactions. A LookupError is a 404, as in `_inventory`."""
+    try:
+        return work(*args)
+    except (KeyError, IndexError):
+        raise
+    except LookupError:
+        raise refuse(404, 'not_found', NOT_FOUND) from None
+
+
+def _state(request, member, target):
+    return _found(state.fresh, _scoped(request, member), request.app.state.store, member.tenant, target)
+
+
+def _send(request, body, kind='application/json', headers=None):
+    """A large answer, compressed. Never for one that repeats what the request said: next to something secret, the
+    size would give it away."""
+    data = body.encode() if isinstance(body, str) else json.dumps(body, default=str).encode()
+    headers = {'Vary': 'Accept-Encoding', **(headers or {})}
+    if len(data) > 1024 and accepts_gzip(request):
+        data, headers['Content-Encoding'] = gzip.compress(data, 5), 'gzip'
+    return Response(data, headers={'Content-Type': kind, **headers})
+
+
+def _who(member):
+    return member.user.email, member.user.id
+
+
+def _record(request, member, target, kind, action, detail, change):
+    """Change one of the target's records in a transaction of its own."""
+    with _inventory(request, member) as conn:
+        return state.change_record(conn, member.tenant, target, kind, change, *_who(member), action, detail)
+
+
+# Reading
+
+def _about(conn, member, target):
+    t = member.tenant
+    targets.get(conn, t, target)
+    now = targets.current(conn, t, target)
+    history, proofs = targets.history(conn, t, target), targets.proofs(conn, t)
+    if not allows(member.role, 'admin'):  # as in GET /proofs: only they need what to publish
+        proofs = [{**proof, 'token': None, 'record': None} for proof in proofs]
+    return {'permission': history[0]['permission'] if history else None, 'history': history,
+            'proofs': proofs, 'unproven': targets.unproven(conn, t, now[1]) if now else [],
+            'schedule': next((s for s in jobs.schedules(conn, t) if s['target'] == target), None)}
+
+
+@tenant_routes.get('/targets')
+def list_targets(member: Viewer, request: Request):
+    found = state.fresh_overview(_scoped(request, member), request.app.state.store, member.tenant)
+    with _inventory(request, member) as conn:
+        job = jobs.latest(conn, member.tenant)
+    return _send(request, {'targets': found, 'profiles': jobs.profiles(), 'job': job, 'demo': False,
+                           'role': member.role})
+
+
+@tenant_routes.get('/targets/{target}')
+def show_target(member: Viewer, target: Target, request: Request):
+    with _inventory(request, member) as conn:
+        return _about(conn, member, target)
+
+
+@tenant_routes.get('/targets/{target}/state')
+def show_state(member: Viewer, target: Target, request: Request):
+    return _send(request, _state(request, member, target))
+
+
+@tenant_routes.get('/targets/{target}/affected')
+def show_affected(member: Viewer, target: Target, request: Request, q: Annotated[str, Query(max_length=200)] = ''):
+    if not q.strip():
+        raise KitError('Type a CVE number or a product name.')
+    ws = _found(state.fresh_workspace, _scoped(request, member), request.app.state.store, member.tenant, target)
+    return affected.search(ws, q.strip())
+
+
+@tenant_routes.get('/targets/{target}/export/{file}')
+def export(member: Viewer, target: Target, file: Annotated[str, Path(max_length=50)], request: Request):
+    if file not in EXPORTS:
+        raise refuse(404, 'not_found', 'There is no such export.')
+    write, kind = EXPORTS[file]
+    body = write(_state(request, member, target))  # so the target exists, and its name is safe in a header
+    shown = 'inline' if file == 'report.html' else 'attachment'
+    headers = {'Content-Disposition': f'{shown}; filename="{target}-{file}"'}
+    if file == 'report.html':
+        headers['Content-Security-Policy'] = REPORT_CSP
+    return _send(request, body, kind, headers)
+
+
+@tenant_routes.get('/targets/{target}/shots/{run}/{file:path}')
+def picture(member: Viewer, target: Target, run: Annotated[str, Path(max_length=200)],
+            file: Annotated[str, Path(max_length=1000)], request: Request):
+    t = member.tenant
+    with _inventory(request, member) as conn:
+        targets.get(conn, t, target)
+        # By its name in the catalogue. What was asked for never becomes a path on a disk.
+        found = conn.execute(
+            'SELECT e.object_key, e.version_id, e.sha256 FROM evidence_objects e '
+            "JOIN scan_runs r ON r.tenant=e.tenant AND r.id=e.run WHERE e.tenant=%s AND e.run=%s AND e.path=%s "
+            "AND e.kind='file' AND r.target=%s", (t, run, file, target)).fetchone()
+    if not found or not file.startswith(f'{runs.SHOTS}/'):
+        raise refuse(404, 'not_found', 'There is no such picture.')
+    # Kept by the browser, but shown only after we were asked again: people lose access.
+    headers = {'ETag': f'"{found[2][:32]}"', 'Cache-Control': 'private, no-cache'}
+    if request.headers.get('if-none-match', '').removeprefix('W/') == headers['ETag']:
+        return Response(status_code=304, headers=headers)
+    try:  # the connection is back in the pool, because the store can be slow
+        data = runs._fetch(for_tenant(request.app.state.store, t), *found)
+    except runs.Unreadable as problem:
+        log.error('tenant %s: a picture of %s cannot be read: %s', t, run, problem)
+        raise refuse(503, 'unavailable', 'The picture cannot be read right now.') from None
+    kind = next((kind for start, kind in PICTURES.items() if data.startswith(start)), None)
+    if not kind:
+        raise refuse(404, 'not_found', 'There is no such picture.')
+    return Response(data, media_type=kind, headers=headers)
+
+
+@tenant_routes.get('/jobs')
+def show_job(member: Viewer, request: Request, target: Annotated[str | None, Query(max_length=63)] = None):
+    with _inventory(request, member) as conn:
+        if target is not None:
+            targets.get(conn, member.tenant, target)
+        return {'job': jobs.latest(conn, member.tenant, target)}
+
+
+# What an analyst decides
+
+def _issue(found, issue):
+    row = next((i for i in found['issues'] if i['id'] == issue), None)
+    if not row:
+        raise refuse(404, 'not_found', 'There is no such issue.')
+    return row
+
+
+@tenant_routes.post('/targets/{target}/issues/{issue}')
+def decide_issue(member: Analyst, target: Target, issue: Issue, body: Action, request: Request):
+    if body.action not in DECISIONS:
+        raise KitError('unknown action')
+    fields = {name: getattr(body, name) or '' for name in DECISIONS[body.action]}
+    with _inventory(request, member) as conn:
+        state.act(conn, member.tenant, target, issue, body.action, fields, *_who(member))
+    # The same shape as in State, so that the page can swap it in.
+    return _issue(_state(request, member, target), issue)
+
+
+@tenant_routes.post('/targets/{target}/issues/{issue}/verify', status_code=202)
+def verify_issue(member: Analyst, target: Target, issue: Issue, request: Request, body: Confirmation = Confirmation()):
+    row = _issue(_state(request, member, target), issue)  # this also stores the State that `jobs` looks it up in
+    with _inventory(request, member) as conn:
+        return jobs.start(conn, member.tenant, target, 'verify', row['profile'], issue, body.confirm, *_who(member),
+                          member.role)
+
+
+@tenant_routes.post('/targets/{target}/issues/{issue}/ticket')
+def ticket_issue(member: Analyst, target: Target, issue: Issue, request: Request):
+    """Open a ticket, or tell the one there is what happened since."""
+    found = _state(request, member, target)
+    integrations.ticket(_scoped(request, member), member.tenant, target, _issue(found, issue), *_who(member),
+                        demo=found['demo'])
+    return _issue(_state(request, member, target), issue)['ticket']
+
+
+def _allowed(conn, t, target):
+    """The permission. Without one, nobody has said what is ours."""
+    targets.get(conn, t, target)
+    now = targets.current(conn, t, target)
+    if not now:
+        raise KitError(f"'{target}' has no permission yet. An admin has to enter it first")
+    return now[1]
+
+
+@tenant_routes.post('/targets/{target}/assets')
+def mark_assets(member: Analyst, target: Target, body: Marks, request: Request):
+    """Tags, and whether assets are ours. This never changes the permission and starts no scan."""
+    t, today = member.tenant, state._utc(None)
+    detail = {'hosts': body.hosts, 'mine': body.mine, 'tags': body.tags, 'forget': body.forget}
+    with _inventory(request, member) as conn:
+        allowed = _allowed(conn, t, target)
+        state.change_record(
+            conn, t, target, 'assets', lambda record: assets.forget(record, body.hosts) if body.forget else
+            assets.mark(record, allowed, body.hosts, mine=body.mine, tags=body.tags, today=today),
+            *_who(member), 'assets_marked', detail)
+    named = set(map(assets._host, body.hosts))
+    return {a['host']: a['mine'] for a in _state(request, member, target)['assets'] if a['host'] in named}
+
+
+@tenant_routes.post('/targets/{target}/domains')
+def decide_domain(member: Analyst, target: Target, body: Domain, request: Request):
+    """A suggested domain is not ours, or is after all. This never changes the permission."""
+    t, today, domain = member.tenant, state._utc(None), body.domain.strip().rstrip('.').lower()
+    detail = {'domain': domain, 'ours': body.ours}
+
+    def mark(record):  # both lists must tell the same story
+        if domain not in record:
+            return record
+        return assets.mark(record, allowed, [domain], mine='' if body.ours else 'no', today=today)
+
+    with _inventory(request, member) as conn:
+        allowed = _allowed(conn, t, target)
+        state.change_record(conn, t, target, 'family', lambda r: family.decide(r, domain, body.ours),
+                            *_who(member), 'domain_decided', detail)
+        state.change_record(conn, t, target, 'assets', mark, *_who(member), 'assets_marked', detail)
+    return _state(request, member, target)['family']
+
+
+@tenant_routes.post('/targets/{target}/companies')
+def change_companies(member: Analyst, target: Target, body: Company, request: Request):
+    """What a person knows about their companies. This never changes the permission."""
+    if body.action == 'look_up':
+        return _look_up_companies(member, target, body.company.strip(), request)
+    row = {name: getattr(body, name) for name in ('name', 'domains', 'since', 'until', 'owner')}
+    changes = {'enter': lambda record: family.enter(record, [row], body.was),
+               'remove': lambda record: family.remove(record, body.name),
+               'import': lambda record: family.enter(record, family.read_list(body.list))}
+    if body.action not in changes:
+        raise KitError('unknown action')
+    detail = {'change': body.action, **({'name': body.name} if body.name else {})}
+    _record(request, member, target, 'family', 'companies_changed', detail, changes[body.action])
+    return _state(request, member, target)['family']
+
+
+def _look_up_companies(member, target, company, request):
+    """What a company owns, by the public list that the worker keeps. Without `company`, the same one as last time."""
+    with _inventory(request, member) as conn:
+        if targets.get(conn, member.tenant, target)['demo']:
+            raise KitError('the companies of a demo target are made up, so no public list has them')
+        graph = state.companies(conn)
+    graph.by_domain  # made once from the whole list, which takes a moment
+    _record(request, member, target, 'family', 'companies_looked_up', {'company': company} if company else {},
+            lambda record: family.look_up(record, company, graph))
+    return _state(request, member, target)['family']
+
+
+@tenant_routes.post('/targets/{target}/owners')
+def change_owner(member: Analyst, target: Target, body: Owner, request: Request):
+    """Who closes what is found on a host, below a domain or on assets with a tag."""
+    _record(request, member, target, 'owners', 'owner_changed', {'what': body.what, 'owner': body.owner},
+            lambda record: owners.save(record, body.what, body.owner))
+    return _state(request, member, target)['owners']
+
+
+@tenant_routes.post('/targets/{target}/cloud')
+def add_cloud_export(member: Analyst, target: Target, body: CloudExport, request: Request):
+    with _inventory(request, member) as conn:
+        targets.get(conn, member.tenant, target)
+    new, message = cloud.add({}, body.export)  # megabytes, so without a connection
+
+    def add(record):  # what the export says about an account replaces what we had, as in cloud.add
+        record = {**record, **new}
+        rows = sum(len(part['rows']) for part in cloud._parts(record).values())
+        if len(record) > cloud.MAX_PARTS or rows > cloud.MAX_ROWS:
+            raise KitError('too many exports are kept. Remove them and add only the accounts you still use')
+        return record
+
+    _record(request, member, target, 'cloud', 'cloud_export_added', {'size': len(body.export)}, add)
+    return {'message': message, 'cloud': _state(request, member, target)['cloud']}
+
+
+# Questions to the model
+
+class Places:
+    """At most `most` at once, and one per key. A place that nobody gives back is free again after its time."""
+
+    def __init__(self, most):
+        self.most, self.lock, self.taken = most, threading.Lock(), {}  # key -> until when
+
+    def take(self, key, seconds):
+        """A ticket for `give`, or None."""
+        now = time.monotonic()
+        with self.lock:
+            self.taken = {k: until for k, until in self.taken.items() if until > now}
+            if key in self.taken or len(self.taken) >= self.most:
+                return None
+            self.taken[key] = now + seconds
+            return key, now + seconds
+
+    def give(self, ticket):
+        key, until = ticket
+        with self.lock:
+            if self.taken.get(key) == until:
+                del self.taken[key]
+
+
+def _line(value):
+    return json.dumps(value).encode() + b'\n'
+
+
+class Answer(StreamingResponse):
+    """The model's words, one JSON line each. However it ends, the model is stopped and its place is free."""
+
+    def __init__(self, about, pieces, doubts, end):
+        super().__init__(self.lines(about, pieces, doubts), media_type=STREAM)
+        self.end = end
+
+    async def lines(self, about, pieces, doubts):
+        said, until = '', time.monotonic() + ASK_SECONDS
+        yield _line(about)
+        try:
+            while (piece := await run_in_threadpool(next, pieces, None)) is not None:
+                if time.monotonic() > until:
+                    raise KitError('The answer took too long, so it was ended here.')
+                said += piece
+                yield _line({'text': piece})  # also an empty one: that is how we notice a closed page
+            yield _line({'done': True, 'doubts': await run_in_threadpool(doubts, said)})
+        except KitError as exc:
+            yield _line({'error': str(exc)})
+
+    async def __call__(self, scope, receive, send):
+        try:
+            async with asyncio.timeout(ASK_SECONDS + 30):  # also when the reader stops reading
+                await super().__call__(scope, receive, send)
+        except TimeoutError:
+            log.warning('nobody read an answer of the model to its end, so it was cut off')
+        finally:
+            self.end()
+
+
+@tenant_routes.post('/targets/{target}/ask')
+def ask(member: Analyst, target: Target, body: Question, request: Request):
+    """Answer line by line, while the model writes. This holds no turn and no connection."""
+    if len(body.earlier) > 20 or any(len(turn) != 2 for turn in body.earlier):
+        raise KitError('send earlier questions with their answers')
+    found, places = _state(request, member, target), request.app.state.asking
+    place = places.take(member.tenant, ASK_SECONDS + 60)
+    if not place:
+        raise refuse(409, 'busy', 'The model is still busy with another question.')
+    try:
+        about, pieces = analyst.ask(found, body.question, body.issue, body.earlier, found['demo'])
+    except BaseException:
+        places.give(place)
+        raise
+
+    def end():
+        try:
+            pieces.close()
+        finally:
+            places.give(place)
+
+    return Answer(about, pieces, lambda said: analyst.doubts(found, body.question, said), end)
+
+
+# What an admin sets up
+
+@tenant_routes.post('/targets', status_code=201)
+def create_target(member: Admin, body: NewTarget, request: Request):
+    t = member.tenant
+    with _inventory(request, member) as conn:
+        targets.create(conn, t, body.id, body.description, body.kind, *_who(member))
+        if body.permission is not None:
+            targets.grant(conn, t, body.id, body.permission, *_who(member))
+        return _about(conn, member, body.id)
+
+
+@tenant_routes.put('/targets/{target}/permission')
+def grant_permission(member: Admin, target: Target, body: Permission, request: Request):
+    with _inventory(request, member) as conn:
+        targets.grant(conn, member.tenant, target, body.permission, *_who(member))
+        return _about(conn, member, target)
+
+
+@tenant_routes.delete('/targets/{target}')
+def archive_target(member: Admin, target: Target, request: Request):
+    with _inventory(request, member) as conn:
+        targets.archive(conn, member.tenant, target, *_who(member))
+    return {}
+
+
+@tenant_routes.post('/targets/{target}/scan', status_code=202)
+def start_scan(member: Admin, target: Target, body: Scan, request: Request):
+    """`jobs` refuses a loud scan unless an owner typed the target's name."""
+    with _inventory(request, member) as conn:
+        return jobs.start(conn, member.tenant, target, 'scan', body.profile, None, body.confirm, *_who(member),
+                          member.role)
+
+
+@tenant_routes.post('/targets/{target}/schedule')
+def set_schedule(member: Admin, target: Target, body: Schedule, request: Request):
+    t = member.tenant
+    with _inventory(request, member) as conn:
+        targets.get(conn, t, target)
+        if body.every_hours is None:
+            jobs.unschedule(conn, t, target, *_who(member))
+        else:
+            jobs.schedule(conn, t, target, body.profile, body.every_hours, *_who(member), member.role)
+        return {'schedule': _about(conn, member, target)['schedule']}
+
+
+def _rules(conn, t, target):
+    targets.get(conn, t, target)
+    row = conn.execute("SELECT body FROM target_records WHERE tenant=%s AND target=%s AND kind='rules'",
+                       (t, target)).fetchone()
+    return {'text': (row[0] if row else {}).get('text', ''),
+            'common': [{name: rule[name] for name in ('id', 'title', 'severity')} for rule in rules.common()]}
+
+
+@tenant_routes.get('/targets/{target}/rules')
+def show_rules(member: Admin, target: Target, request: Request):
+    with _inventory(request, member) as conn:
+        return _rules(conn, member.tenant, target)
+
+
+@tenant_routes.post('/targets/{target}/rules')
+def change_rules(member: Admin, target: Target, body: RuleText, request: Request):
+    own = rules.parse(body.text)
+    rules.compile(rules.common() + own)
+    with _inventory(request, member) as conn:
+        state.change_record(conn, member.tenant, target, 'rules', lambda record: {'text': body.text}, *_who(member),
+                            'rules_changed', {'rules': [rule['id'] for rule in own][:100]})
+        return _rules(conn, member.tenant, target)
+
+
+@tenant_routes.get('/proofs')
+def list_proofs(member: Admin, request: Request):
+    with _inventory(request, member) as conn:
+        return {'proofs': targets.proofs(conn, member.tenant)}
+
+
+@tenant_routes.post('/proofs')
+def ask_for_proof(member: Admin, body: ProofOf, request: Request):
+    with _inventory(request, member) as conn:
+        return targets.ask_proof(conn, member.tenant, body.value)
+
+
+@tenant_routes.post('/proofs/check')
+def check_proof(member: Admin, body: ProofOf, request: Request):
+    with _inventory(request, member) as conn:  # only for a proof somebody asked for: this is no DNS service
+        known = {proof['value'] for proof in targets.proofs(conn, member.tenant)}
+    answer = targets.look_up(body.value) if targets._domain(body.value) in known else targets.txt
+    with _inventory(request, member) as conn:
+        return targets.check_proof(conn, member.tenant, body.value, answer)
+
+
+def _integrations(conn, t):
+    return {'integrations': integrations.shown(conn, t), 'available': integrations.available()}
+
+
+@tenant_routes.get('/integrations')
+def list_integrations(member: Admin, request: Request):
+    with _inventory(request, member) as conn:
+        return _integrations(conn, member.tenant)
+
+
+@tenant_routes.put('/integrations/{kind}')
+def save_integration(member: Admin, kind: Kind, body: Settings, request: Request):
+    with _inventory(request, member) as conn:
+        integrations.save(conn, member.tenant, kind, body.fields, *_who(member))
+        return _integrations(conn, member.tenant)
+
+
+@tenant_routes.delete('/integrations/{kind}')
+def delete_integration(member: Admin, kind: Kind, request: Request):
+    with _inventory(request, member) as conn:
+        integrations.delete(conn, member.tenant, kind, *_who(member))
+        return _integrations(conn, member.tenant)
+
+
+@tenant_routes.post('/stop')
+def stop_scans(member: Analyst, request: Request, body: Where = Where()):
+    with _inventory(request, member) as conn:
+        return {'stopped': targets.stop(conn, member.tenant, body.target, *_who(member))}
+
+
+@tenant_routes.post('/resume')
+def resume_scans(member: Admin, request: Request, body: Where = Where()):
+    with _inventory(request, member) as conn:
+        return {'stopped': targets.resume(conn, member.tenant, body.target, *_who(member))}

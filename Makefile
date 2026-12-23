@@ -7,7 +7,7 @@ help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
 
 build: ## Build all images, pulling the newest base images (incl. BBOT stable)
-	$(COMPOSE) --profile cli --profile test --profile scan build --pull
+	$(COMPOSE) --profile cli --profile test --profile scan --profile worker build --pull
 
 update-bbot: ## Rebuild the collector on the newest BBOT stable-full release
 	$(COMPOSE) --profile scan build --pull collector
@@ -22,6 +22,9 @@ migrate: up ## The same as up
 web: up ## Start the accounts and inventory API
 	$(COMPOSE) up -d --wait web
 	@echo "listening on http://$$($(COMPOSE) port web 8080)"
+
+start: web ## Start everything: the web service, the worker and the scanner
+	$(COMPOSE) --profile worker up -d --wait worker scanner
 
 tenant: up ## Create a customer: make tenant TENANT=acme TENANT_NAME="Acme Corp"
 	$(IN_TENANT) -e TENANT_NAME admin -c 'easm-admin tenant create "$$TENANT" --name "$${TENANT_NAME:-$$TENANT}"'
@@ -40,22 +43,35 @@ psql: up ## Open psql on the easm database
 	$(COMPOSE) exec postgres psql -U easm -d easm -c 'SET search_path=easm' -P pager=off -c '\dt'
 	$(COMPOSE) exec postgres psql -U easm -d easm
 
-scan: up ## BBOT scan of config/targets.txt -> evidence -> candidate projection
+scan: up ## Scan a target and follow it: make scan TENANT=acme TARGET=web [PROFILE=standard] [EMAIL=sam@example.com]
+	@test -n "$(TARGET)" || (echo "usage: make scan TENANT=<tenant> TARGET=<target> [PROFILE=passive|standard|full] [EMAIL=<who asks>] [CONFIRM=<target>, for full]"; exit 2)
+	$(COMPOSE) --profile worker up -d --wait worker scanner
+	$(IN_TENANT) -e TARGET -e PROFILE -e EMAIL -e CONFIRM admin -c 'exec python /app/scripts/scan.py'
+
+collect: up ## BBOT scan of config/targets.txt -> evidence -> candidate projection, without a target
 	$(IN_TENANT) admin -c 'easm-admin tenant create "$$TENANT" --if-missing'
 	$(COMPOSE) --profile scan run --rm collector
+
+test-scanner: ## Gate, scanner and checks against the real BBOT, without a network
+	$(COMPOSE) --profile worker build scanner
+	docker run --rm --platform linux/amd64 --network none -v "$(CURDIR)/src:/src:ro" -v "$(CURDIR)/tests:/tests:ro" \
+	  -e PYTHONPATH=/src -w /tests --entrypoint python easm-replay-scanner:local -W ignore -m unittest discover -s /tests -p 'test_scan_*.py'
+
+lab: ## End to end: real scans of a throwaway lab in a network without a way out
+	tests/lab.sh
 
 promote: ## Promote a reviewed candidate: make promote TENANT=homelab P=<id>
 	@test -n "$(P)" || (echo "usage: make promote TENANT=<tenant> P=<projection id>"; exit 2)
 	$(IN_TENANT) easm -c 'easm --tenant "$$TENANT" promote "$$@"' promote $(P)
 
 down: ## Stop containers (keeps data)
-	$(COMPOSE) down
+	$(COMPOSE) --profile worker down
 
-clean: ## Stop containers and delete the database, evidence and scan volumes
-	$(COMPOSE) --profile cli --profile scan down -v
+clean: ## Stop containers and delete the database, evidence, scan and spool volumes
+	$(COMPOSE) --profile cli --profile scan --profile worker down -v
 
 purge: ## clean, then remove this project's images (incl. the ~3 GB BBOT image)
-	$(COMPOSE) --profile cli --profile test --profile scan --profile demo --profile admin down -v --rmi all --remove-orphans
-	-docker image rm blacklanternsecurity/bbot:$(or $(BBOT_TAG),stable-full) postgres:16 2>/dev/null
+	$(COMPOSE) --profile cli --profile test --profile scan --profile worker --profile demo --profile admin down -v --rmi all --remove-orphans
+	-docker image rm blacklanternsecurity/bbot:3.1.1-full blacklanternsecurity/bbot:$(or $(BBOT_TAG),stable-full) postgres:16 2>/dev/null
 
-.PHONY: help build update-bbot up migrate web tenant invite demo test scan promote psql down clean purge
+.PHONY: help build update-bbot up migrate web start tenant invite demo test test-scanner lab scan collect promote psql down clean purge

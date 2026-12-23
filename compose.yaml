@@ -4,6 +4,8 @@ name: easm-replay
 #   the owner   migrate, admin, test (and demo, for the one step that creates its tenant)
 #   easm_app    easm, demo, collector, web    one tenant's evidence and inventory
 #   easm_auth   web                           accounts and sessions
+#   easm_worker worker                        the job queue, and one tenant's data at a time
+#   none        scanner                       it talks to hostile servers, so it only gets the job it works on
 # Passwords come from .env. They may contain anything but ' and \.
 x-image: &image
   build:
@@ -18,6 +20,7 @@ x-migrated: &migrated
 x-owner-dsn: &owner-dsn "host=postgres dbname=easm user=easm password='${EASM_OWNER_PASSWORD:-local-dev-only}'"
 x-app-dsn: &app-dsn "host=postgres dbname=easm user=easm_app password='${EASM_APP_PASSWORD:-app-local-dev-only}'"
 x-auth-dsn: &auth-dsn "host=postgres dbname=easm user=easm_auth password='${EASM_AUTH_PASSWORD:-auth-local-dev-only}'"
+x-worker-dsn: &worker-dsn "host=postgres dbname=easm user=easm_worker password='${EASM_WORKER_PASSWORD:-worker-local-dev-only}'"
 x-public-url: &public-url "${EASM_PUBLIC_URL:-http://127.0.0.1:${EASM_WEB_PORT:-8080}}"
 x-tenant: &tenant "${TENANT:-homelab}"
 
@@ -47,6 +50,7 @@ services:
       EASM_ADMIN_DATABASE_URL: *owner-dsn
       EASM_APP_PASSWORD: ${EASM_APP_PASSWORD:-app-local-dev-only}
       EASM_AUTH_PASSWORD: ${EASM_AUTH_PASSWORD:-auth-local-dev-only}
+      EASM_WORKER_PASSWORD: ${EASM_WORKER_PASSWORD:-worker-local-dev-only}
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,6 +67,14 @@ services:
       EASM_WEB_HOST: 0.0.0.0
       EASM_WEB_PORT: "8080"
       EASM_TRUSTED_PROXIES: ${EASM_TRUSTED_PROXIES:-}
+      EASM_EVIDENCE: /data/evidence
+      EASM_SECRET_KEY: ${EASM_SECRET_KEY:-}
+      EASM_ANALYST_URL: ${EASM_ANALYST_URL:-}
+      EASM_ANALYST_MODEL: ${EASM_ANALYST_MODEL:-}
+      EASM_ANALYST_CONTEXT: ${EASM_ANALYST_CONTEXT:-}
+    volumes:
+      - evidence:/data/evidence:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]   # for an analyst model on this machine
     ports: ["127.0.0.1:${EASM_WEB_PORT:-8080}:8080"]
     depends_on: *migrated
     healthcheck:
@@ -71,6 +83,62 @@ services:
       timeout: 4s
       retries: 6
       start_period: 20s
+
+  # Takes jobs from the queue, hands them to the scanner and keeps the results. One worker has one scanner and one
+  # spool volume. For more scans at a time, add another pair with a spool volume of its own.
+  worker:
+    <<: *image
+    user: "10001:10001"       # the scanner's first process has this group too, see src/easm/scan/spool.py
+    entrypoint: [easm-worker]
+    command: []
+    profiles: [worker]
+    restart: unless-stopped
+    stop_grace_period: 90s    # it ends a running scan first
+    environment:
+      EASM_WORKER_DATABASE_URL: *worker-dsn
+      EASM_EVIDENCE: /data/evidence
+      EASM_SPOOL: /spool
+      EASM_SECRET_KEY: ${EASM_SECRET_KEY:-}
+      EASM_SCANNER_IMAGE: blacklanternsecurity/bbot:3.1.1-full
+    volumes:
+      - evidence:/data/evidence
+      - spool:/spool
+    depends_on: *migrated
+
+  # Runs BBOT, one job at a time, and exits. The restart gives the next job, which may be another customer's, empty
+  # temporary folders. It shares a volume with the worker and nothing else: no database, evidence, passwords or network.
+  scanner:
+    build:
+      context: .
+      dockerfile: collector/scanner.Dockerfile
+    image: easm-replay-scanner:local
+    platform: linux/amd64
+    profiles: [worker]
+    restart: always
+    stop_grace_period: 10s
+    environment:
+      EASM_SPOOL: /spool
+    volumes:
+      - spool:/spool
+    networks: [scan]
+    read_only: true
+    tmpfs:
+      - /home/scan:mode=700
+      - /tmp:mode=1777
+      - /run
+    # A network of its own is not enough: Docker lets it reach published ports, such as our database's. So the first
+    # program (easm/scan/fence.py) blocks every private address and gives up NET_ADMIN for good. NET_RAW is for the
+    # port scan of `full`; other scans run without any capability. Then root can't even write to files of others.
+    # The group opens the spool. Only the first process has it; SETGID lets it start BBOT without.
+    user: "0:10001"
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETPCAP, SETGID, NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    init: false               # the runner looks after its own processes
+    shm_size: 512m            # Chromium takes the screenshots
+    mem_limit: ${EASM_SCANNER_MEMORY:-4g}
+    pids_limit: 2000
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }   # a hostile tool can write to it
 
   # Tenants and accounts, for the operator:  docker compose run --rm admin tenant list
   admin:
@@ -81,7 +149,10 @@ services:
     environment:
       EASM_ADMIN_DATABASE_URL: *owner-dsn
       EASM_PUBLIC_URL: *public-url
+      EASM_EVIDENCE: /data/evidence     # for the made-up companies of: demo TENANT
       TENANT: *tenant
+    volumes:
+      - evidence:/data/evidence
     depends_on: *migrated
 
   # One-off CLI:  docker compose run --rm easm --tenant demo summary 1
@@ -119,11 +190,12 @@ services:
       EASM_TEST_DATABASE_URL: *owner-dsn
       EASM_APP_PASSWORD: ${EASM_APP_PASSWORD:-app-local-dev-only}
       EASM_AUTH_PASSWORD: ${EASM_AUTH_PASSWORD:-auth-local-dev-only}
+      EASM_WORKER_PASSWORD: ${EASM_WORKER_PASSWORD:-worker-local-dev-only}
     depends_on:
       postgres:
         condition: service_healthy
 
-  # BBOT scan -> evidence -> candidate projection:  make scan
+  # One scan of config/targets.txt by the operator, without targets, permissions or issues:  make collect
   # It handles hostile data, so it never gets the owner's or the accounts' credentials.
   collector:
     build:
@@ -151,3 +223,7 @@ volumes:
   pgdata:
   evidence:
   scans:
+  spool:
+
+networks:
+  scan:       # the way out for the scanner. Nothing else is in this network

@@ -1,6 +1,6 @@
 # Bringing recon-recursion's features here
 
-How each feature of [recon-recursion](https://github.com/iukea1/recon-recursion) (MIT, same author) moves into this multi-tenant platform, and in which order. It comes from reading both code bases; nothing after stage 1 is built yet.
+How each feature of [recon-recursion](https://github.com/iukea1/recon-recursion) (MIT, same author) moves into this multi-tenant platform, and in which order. All stages are built, except the GitHub Action, which needs API tokens. The page stays as the record of what moved and why; [scanning.md](scanning.md) and [accounts-and-isolation.md](accounts-and-isolation.md) describe the result.
 
 **In short:** most of its rules can be reused, because they work on a cleaned-up copy of a scan. Its storage, web server and job handling can't: they assume one person, one computer and one scan at a time. And before "proven fixed" can work here, the collector has to keep more than BBOT's events.
 
@@ -8,7 +8,7 @@ How each feature of [recon-recursion](https://github.com/iukea1/recon-recursion)
 
 | Stage | Builds | Why now |
 |---|---|---|
-| **1. Accounts and isolation** (this change) | Tenants, people, roles, row-level security, API | Everything else must be born inside a tenant. See [accounts-and-isolation.md](accounts-and-isolation.md) |
+| **1. Accounts and isolation** | Tenants, people, roles, row-level security, API | Everything else must be born inside a tenant. See [accounts-and-isolation.md](accounts-and-isolation.md) |
 | **2. Permission and evidence** | Targets per tenant, permission to scan, proof of domain control, run manifests, logs and screenshots as evidence, job queue, isolated workers | Customers can't start scans safely without it, and fixes can't be proven |
 | **3. Issues** | Findings, their history, decisions, priority, playbooks, attack paths | The core of recon-recursion |
 | **4. Interface** | The browser app with sign-in, a tenant switcher and members. Assets first, since today's data already fills that view | Needs 1; grows with 3 |
@@ -43,9 +43,9 @@ How each feature of [recon-recursion](https://github.com/iukea1/recon-recursion)
 | Ask your results | `analyst.py` | Adapt | A model on the user's own computer doesn't work for a hosted service, so this needs a decision about the model | 5 |
 | GitHub Action | `action.yml` | Rewrite | Fetches results with an API token | 5 |
 
-## What the collector must also keep
+## What a scan must also keep
 
-Today only `output.json` is registered, and only if BBOT ends without an error. Without the rest, a crashed module looks the same as "nothing found", and a problem would be called fixed when nobody looked.
+The old collector registers only `output.json`, and only if BBOT ends without an error. Without the rest, a crashed module looks the same as "nothing found", and a problem would be called fixed when nobody looked.
 
 - A manifest per run: target, profile, times, how it ended, BBOT version, image digest, the permission it ran under
 - The modules that really ran, and BBOT's console and scan logs
@@ -64,15 +64,12 @@ A replay rebuilds results. It must never touch what a person decided. In recon-r
 
 Status, "new" and open counts are worked out when read. Promotion has to stop if a decision would lose its issue, for example because a new version names a finding differently. Findings also belong to a *target*, or a scan of one domain would judge the issues of another.
 
-## Risks to settle in stage 2
+## How the open questions were settled
 
-1. **Scanning strangers.** Domain control has to be proven, for example with a DNS record, and checked again regularly. Address ranges need a person to approve them.
-2. **A shared scanner.** The collector mounts the evidence of all tenants and runs as root on data from hostile servers. A scan needs its own container, without the evidence volume or database access.
-3. **Secrets in evidence.** BBOT's raw events can contain leaked passwords in full. Mask them before they reach a projection, and limit who can read raw evidence.
-4. **BBOT's license** is AGPL-3.0, and the gate imports BBOT. Get advice before offering this as a hosted service.
-
-## Decisions for the owner
-
-- Who may approve a `full` scan? Suggested: an owner of the tenant, for each scan, and at first also an operator.
-- Which model may "Ask your results" use, if any?
-- Who holds the key that encrypts customers' API keys?
+- **Who may approve a `full` scan:** the operator allows it once per tenant, then an owner confirms each one.
+- **Scanning strangers:** a DNS record proves a domain, the operator approves networks, and ports are only probed there.
+- **A shared scanner:** its own container without database, evidence or passwords, emptied after each job.
+- **Secrets in evidence:** hidden before they reach a projection. Raw evidence still has them.
+- **"Ask your results":** only a model that the operator runs.
+- **The key for customers' settings:** the operator holds it (`EASM_SECRET_KEY`).
+- **BBOT's license** (AGPL-3.0): still open. Get advice before offering this as a hosted service.

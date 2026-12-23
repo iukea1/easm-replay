@@ -4,17 +4,21 @@
 
 # easm-replay
 
-**A replayable external attack surface management (EASM) pipeline.** Scanners describe *what was observed*; this project keeps that evidence immutable and rebuilds *what it means* as versioned, comparable projections in PostgreSQL. When the interpretation improves, you replay old evidence instead of re-scanning anyone.
+**See everything your customers expose to the internet, what to fix first, and proof that it is fixed.** One installation serves many customers, each with their own people, targets and results.
+
+![The exposure map, with what to fix first](docs/images/app-exposure.png)
+
+Under it is a replayable pipeline. Scanners describe *what was observed*; this project keeps that evidence immutable and rebuilds *what it means* as versioned, comparable projections in PostgreSQL. When the interpretation improves, you replay old evidence instead of re-scanning anyone.
 
 - **Evidence is immutable.** Gzip JSONL chunks on local disk or versioned S3, catalogued with SHA-256, record counts and object versions. Nothing is ever overwritten.
 - **Interpretation is versioned.** A projection records the pipeline version and the exact evidence watermark it was built from. The same input and version always give the same result.
 - **Changes are safe.** A new projection is built side by side, compared with the active one, and promoted atomically only when it is current and has no unreviewed quarantined records.
 - **Replay never touches targets.** The only network step is the original scan.
 - **Customers stay apart.** Each tenant has its own evidence, inventory and people, and PostgreSQL itself refuses to show one tenant's rows to another.
-- **Batteries included.** BBOT and PostgreSQL run in Docker: point it at your own domains with `make scan`.
+- **Only scan what is yours.** Customers prove control of a domain before they can scan it, and scans run in a container without access to anyone's data.
+- **Batteries included.** BBOT and PostgreSQL run in Docker.
 
-> [!NOTE]
-> This is a deliberately narrow **reference implementation**, not a production EASM platform. See [Scope](#scope) for exactly what is and is not implemented.
+The browser app comes from [recon-recursion](https://github.com/iukea1/recon-recursion): exposure map, assets, companies, cloud match, changes, reports, your own rules, tickets and alerts. See [Scope](#scope) for what is and isn't there.
 
 ## How it works
 
@@ -22,9 +26,44 @@
 
 Every evidence chunk is processed in one database transaction: verify the checksum and record count, normalize each record, write observations, assets and edges (or quarantine the record), then advance the checkpoint. A crash simply resumes from the last committed chunk. See [docs/replayable-pipeline.md](docs/replayable-pipeline.md) for the target design (diagrams, replay modes, acceptance criteria, roadmap) and [docs/architecture.md](docs/architecture.md) for the data model.
 
-## Quick start (Docker)
+## Try the app
 
-Requires Docker with Compose. Everything runs in containers; the demo and tests scan nothing.
+Requires Docker with Compose. This opens a made-up company, so nothing gets scanned.
+
+```bash
+make web                                                             # http://127.0.0.1:8080
+docker compose run --rm admin demo northwind
+docker compose run --rm admin invite northwind you@example.com       # prints the link to open
+```
+
+## A look around
+
+### For everyone who fixes things
+
+| | |
+|---|---|
+| ![An issue with its steps](docs/images/app-issue.png)<br>**Fix it and prove it.** How it was found, what to do, who does it, and a check that proves the fix | ![Assets as screenshots](docs/images/app-assets.png)<br>**Assets.** Every system as a picture. Confirm and tag what is yours, and see what you could shut down or what is in none of your clouds |
+| ![Before and after pictures](docs/images/app-changes.png)<br>**Changes.** What appeared, vanished or looks different since the last scan | ![Companies and domains](docs/images/app-companies.png)<br>**Companies.** What a customer owns, and domains they may have missed. The look-up runs on your server |
+| ![Trend and key figures](docs/images/app-report.png)<br>**Report.** The trend, a page for management, and CSV, JSON or SARIF | ![Dark mode](docs/images/app-dark.png)<br>**Dark mode** follows the system. Everything works with the keyboard, too |
+
+Press `/` to find a host or to ask whether a CVE affects you. **Ask** answers questions about the results, if you run a model for it.
+
+### For each customer's admins
+
+| | |
+|---|---|
+| ![Permission and proof of a domain](docs/images/app-permission.png)<br>**Targets.** What may be scanned, until when, and the DNS record that proves the domain. Schedules and the emergency stop are here, too | ![Members and roles](docs/images/app-members.png)<br>**Members.** One-time links, four roles, and an audit log of who did what |
+| ![Integrations](docs/images/app-integrations.png)<br>**Integrations.** Tickets, alerts, feeds and API keys, stored encrypted | **More in Settings**<br>*Rules:* what must never be on the internet<br>*Inventory:* compare and switch versions of the results<br>*Audit log:* entries can't be changed or deleted |
+
+The name at the top left switches between targets and customers. People see only the actions that their role allows.
+
+<img src="docs/images/app-phone.png" alt="The exposure map on a phone" width="280">
+
+It also works on a phone.
+
+## Replay from the command line
+
+Everything runs in containers; the demo and tests scan nothing.
 
 ```bash
 docker compose up -d --wait postgres     # PostgreSQL 16
@@ -62,21 +101,20 @@ make tenant TENANT=acme TENANT_NAME="Acme Corp"
 make invite TENANT=acme EMAIL=sam@example.com ROLE=owner   # prints a one-time link, valid for 7 days
 ```
 
-The service is a JSON API; **there is no browser page yet**, so the link does not open anything. Accept the invitation with the token at its end, then use the session:
-
-```bash
-curl -c cookies.txt -H 'Content-Type: application/json' \
-  -d '{"token": "<token>", "name": "Sam", "password": "<12 characters or more>"}' \
-  http://127.0.0.1:8080/api/auth/invitations/accept
-curl -b cookies.txt http://127.0.0.1:8080/api/tenants/acme/assets
-```
+Open the link in a browser to create the account. `make web` starts only the app; `make start` also starts the worker and the scanner.
 
 | `docker compose run --rm admin ...` | What it does |
 |---|---|
-| `migrate` | Applies new migrations and sets the passwords of the two restricted database users |
+| `migrate` | Applies new migrations and sets the passwords of the restricted database users |
 | `tenant create ID [--name NAME] [--if-missing]` | Creates a customer. The ID is part of every evidence key and cannot be changed |
 | `tenant list` | Tenants with their member count and active projection |
+| `tenant limit ID passive\|standard\|full` | The loudest scan this customer may start. `standard` at first |
 | `invite TENANT EMAIL [--role owner]` | Prints a one-time link |
+| `target approve TENANT VALUE [--supplier]`, `target withdraw TENANT VALUE` | Vouches for a network or supplier that a DNS record can't prove, or takes it back |
+| `stop`, `resume` | Ends the scans of all customers and refuses new ones, until resumed |
+| `demo TENANT` | Fills a tenant with made-up companies |
+| `lists refresh` | Downloads the public lists now; the worker does it by itself |
+| `secret-key` | Prints a new `EASM_SECRET_KEY` |
 | `user list` | Accounts and their tenants |
 | `user reset-password EMAIL` | Prints a temporary password and ends all their sessions |
 | `user disable EMAIL`, `user enable EMAIL` | Closes an account at once, or opens it again |
@@ -86,60 +124,31 @@ curl -b cookies.txt http://127.0.0.1:8080/api/tenants/acme/assets
 | `EASM_WEB_PORT`, `EASM_DB_PORT` | `8080`, `55432` | Ports on this machine, reachable from this machine only |
 | `EASM_PUBLIC_URL` | `http://127.0.0.1:<web port>` | The address people use. The service answers to no other (not even `localhost`) |
 | `EASM_TRUSTED_PROXIES` | *(empty)* | Address of the HTTPS proxy in front of the service. Without it, all visitors count as one address for the sign-in limit |
-| `EASM_OWNER_PASSWORD`, `EASM_APP_PASSWORD`, `EASM_AUTH_PASSWORD` | for local development only | Database passwords. The scanner and the CLI only ever get the second one |
+| `EASM_SECRET_KEY` | *(empty)* | Encrypts the keys and passwords that customers save. Without it, integrations are off |
+| `EASM_ANALYST_URL`, `EASM_ANALYST_MODEL` | *(empty)* | Your own Ollama server for "Ask your results". Off without them |
+| `EASM_OWNER_PASSWORD`, `EASM_APP_PASSWORD`, `EASM_AUTH_PASSWORD`, `EASM_WORKER_PASSWORD` | for local development only | Database passwords. The scanner gets none of them |
 
 > [!IMPORTANT]
-> Before anyone else uses it: change the three passwords before the first start, and put the service behind HTTPS.
+> Before anyone else uses it: change the four passwords before the first start, and put the service behind HTTPS.
 
 [docs/accounts-and-isolation.md](docs/accounts-and-isolation.md) describes the roles, the API, how isolation works and what it does not cover.
 
-## Scan your own domains with BBOT
-
-The `collector` container runs [BBOT](https://github.com/blacklanternsecurity/bbot) 3.x and feeds its raw output straight into the evidence store. Everything after the scan is the same replayable pipeline.
+## Scan
 
 > [!IMPORTANT]
 > Only scan domains, hosts and networks you own or have written permission to test.
 
-```mermaid
-flowchart LR
-    targets[/"config/targets.txt"/] --> bbot["BBOT<br/>collector container"]
-    keys[/"config/secrets.yml<br/>optional API keys"/] -.-> bbot
-    bbot -- "raw output.json<br/>split into chunks" --> evidence[("Evidence store<br/>immutable")]
-    evidence --> candidate["Candidate projection<br/>PostgreSQL"]
-    candidate -- "make promote<br/>after review" --> active(["Active inventory"])
+```bash
+make start      # the app, the worker and the scanner; the first time downloads about 3 GB for BBOT
 ```
 
-**1. Configure** (all three files are git-ignored):
+In the app, add a target under *Settings → Targets*, add the DNS record that it shows, and press *Scan*. When the scan is done, the results appear by themselves. From the command line:
 
 ```bash
-cp config/targets.example.txt config/targets.txt       # one domain, host, IP or CIDR per line
-cp config/secrets.example.yml config/secrets.yml       # optional: Shodan, SecurityTrails, VirusTotal, Censys...
-cp config/blacklist.example.txt config/blacklist.txt   # optional: things BBOT must never touch
-cp .env.example .env                                   # optional: tenant, presets, extra BBOT flags
+make scan TENANT=acme TARGET=web PROFILE=standard EMAIL=sam@example.com
 ```
 
-**2. Scan** (the first build downloads the ~3 GB `bbot:stable-full` image, which ships every module's tools pre-installed, so scans start immediately):
-
-```bash
-make scan
-```
-
-This creates the tenant if it does not exist yet, runs BBOT, registers its raw events as immutable gzip chunks, builds a candidate projection and prints how it compares with the active inventory.
-
-**3. Review and promote:**
-
-```bash
-make promote TENANT=homelab P=<projection id printed by the scan>
-```
-
-| Setting (`.env`) | Default | Purpose |
-|---|---|---|
-| `BBOT_TAG` | `stable-full` | BBOT image tag. `stable-full` is the newest release with every module's tools pre-installed; `make update-bbot` pulls it. Pin (e.g. `3.1.0-full`) for reproducible builds |
-| `TENANT` | `homelab` | The tenant that `make scan`, `promote`, `tenant` and `invite` work on: lower-case letters, digits and hyphens |
-| `BBOT_PRESETS` | `subdomain-enum` | Space-separated presets (`web`, `baddns`, `web-screenshots`, `nuclei-budget`, ...); list them with `docker compose run --rm --entrypoint bbot collector -lp` |
-| `BBOT_ARGS` | *(empty)* | Extra flags, e.g. `--strict-scope`, `-em dnsbrute`, `-m portscan` (also uncomment `cap_add` in `compose.yaml` for masscan) |
-
-What pipeline 1.1.0 interprets from BBOT today: in-scope `DNS_NAME`s become domains, their A/AAAA results become IPs with `resolves_to` edges, and `IP_ADDRESS` events become IPs. Every other BBOT event (URLs, open ports, technologies, findings, ...) is kept as an observation without assets: the raw evidence is retained, so a future pipeline version can replay it. BBOT always runs inside the collector container (built from the official `blacklanternsecurity/bbot` image; each scan prints its version), never on the host. BBOT publishes `linux/amd64` images only; on Apple Silicon the collector runs under emulation (slower, but it works). BBOT's own scan folders (logs, CSV, TXT) stay in the `scans` volume.
+[docs/scanning.md](docs/scanning.md) explains permission, profiles, what ends a scan and how the scanner is kept apart. `make collect` is the older way for the operator alone: it scans `config/targets.txt` (see `config/*.example.*` and `.env.example`), without permission checks and without issues.
 
 ## Running on a Mac
 
@@ -169,14 +178,14 @@ docker run --rm --platform linux/amd64 alpine uname -m    # prints x86_64
 **4. Build and scan** as described in [Scan your own domains with BBOT](#scan-your-own-domains-with-bbot):
 
 ```bash
-make build    # first run downloads ~3 GB for the BBOT image
-make scan
+make build    # first run downloads ~3 GB for each of the two BBOT images
+make start
 ```
 
 **Good to know**
 
 - **Emulation is slower** than running natively. Small scans are fine; for large or recurring scans, use an x86_64 Linux host, where the same `compose.yaml` runs BBOT natively.
-- **Smaller download:** `BBOT_TAG=stable` in `.env` uses the ~850 MB image instead, but BBOT then installs its module tools at the start of every scan (there is no tool cache volume, so the `-full` tools are never hidden).
+- **Smaller download:** `BBOT_TAG=stable` in `.env` uses the ~850 MB image for `make collect` instead, but BBOT then installs its module tools at the start of every scan (there is no tool cache volume, so the `-full` tools are never hidden).
 - **Clean up:** `make clean` deletes the database, evidence and scan volumes; `make purge` also removes this project's images, including the ~3 GB BBOT image.
 
 ## Projection lifecycle
@@ -202,12 +211,19 @@ make scan
 
 ```text
 .
-├── collector/                BBOT 3.x + easm CLI image and the scan script behind `make scan`
+├── collector/                the scanner image, and the older collector behind `make collect`
 ├── config/                   *.example files for targets, API keys and blacklist
 ├── src/easm/                 Python package
 │   ├── cli.py                `easm`: evidence and projections of one tenant
 │   ├── admin.py              `easm-admin`: migrations, tenants and accounts, for the operator
-│   ├── web.py                `easm-web`: the JSON API
+│   ├── web.py, api.py        `easm-web`: pages and JSON API
+│   ├── worker.py             `easm-worker`: queue, evidence, schedules, alerts
+│   ├── scan/                 runs BBOT inside the scanner: gate, checks, presets
+│   ├── targets.py, jobs.py   permission to scan, proofs, the queue
+│   ├── runs.py, state.py     a scan as evidence; everything about one target
+│   ├── recon/                issues, priorities, rules, companies, cloud, reports (from recon-recursion)
+│   ├── integrations.py, outbound.py  customers' services, and the only way out to them
+│   ├── ui/                   the browser app, plain JavaScript without a build step
 │   ├── accounts.py           sign-in, sessions, members, invitations
 │   ├── inventory.py          reading the inventory, ownership decisions, audit log
 │   ├── db.py                 connections that are bound to one tenant
@@ -222,22 +238,25 @@ make scan
 │   ├── test_bbot.py          native BBOT 3.x normalization
 │   ├── support.py            a migrated database of its own for the tests below
 │   ├── test_replay_postgres.py  lifecycle guarantees against real PostgreSQL
-│   └── test_*.py             isolation, accounts, inventory, API, migrations, `easm-admin`
+│   ├── lab.sh                real scans in a network without a way out
+│   └── test_*.py             isolation, accounts, permission, scans, issues, API, pages
 ├── scripts/demo.sh           guided walkthrough used by `docker compose run --rm demo`
 ├── docs/
 │   ├── accounts-and-isolation.md  tenants, roles, sessions and the API
+│   ├── scanning.md           permission, profiles, scanner and worker
+│   ├── feature-map.md        what came from recon-recursion, and how
 │   ├── replayable-pipeline.md  target design, replay modes, roadmap
 │   ├── architecture.md       intended production design and data model
 │   ├── images/               diagrams used in this README
 │   └── TEST_RESULTS.md       latest verified test and demo run
 ├── Dockerfile                runtime image (non-root) + test stage
-├── compose.yaml              postgres, migrate, web, admin, easm CLI, demo, test and collector services
+├── compose.yaml              postgres, migrate, web, worker, scanner, admin, CLI, demo, test, collector
 └── Makefile                  shortcuts
 ```
 
 ## Local development without Docker
 
-Requires Python 3.11+ and a PostgreSQL database (`docker compose up -d --wait postgres` is the easiest way). There are three connection strings, one for each database user:
+Requires Python 3.11+ and a PostgreSQL database (`docker compose up -d --wait postgres` is the easiest way). There is a connection string for each database user:
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -250,13 +269,15 @@ export DATABASE_URL='postgresql://easm_app:app-local-dev-only@127.0.0.1:55432/ea
 # Accounts: easm-web
 export EASM_AUTH_DATABASE_URL='postgresql://easm_auth:auth-local-dev-only@127.0.0.1:55432/easm'
 
-EASM_APP_PASSWORD=app-local-dev-only EASM_AUTH_PASSWORD=auth-local-dev-only easm-admin migrate
+EASM_APP_PASSWORD=app-local-dev-only EASM_AUTH_PASSWORD=auth-local-dev-only \
+  EASM_WORKER_PASSWORD=worker-local-dev-only easm-admin migrate
 easm-admin tenant create demo
 easm --tenant demo start
 
 # Integration tests make databases of their own, and are skipped without this variable
 EASM_TEST_DATABASE_URL="$EASM_ADMIN_DATABASE_URL" python -m unittest discover -s tests -v
 
+export EASM_EVIDENCE=./evidence
 easm-web    # serves on http://127.0.0.1:8080 until you stop it
 ```
 
@@ -271,7 +292,9 @@ docker compose build
 make up
 ```
 
-- `register` no longer creates tenants. Use `make tenant` or `easm-admin tenant create`; `make scan` does it for you.
+- `register` no longer creates tenants. Use `make tenant` or `easm-admin tenant create`; `make collect` does it for you.
+- `make scan` is now for targets with a permission. The scan of `config/targets.txt` is called `make collect`.
+- The processing version is new, so an admin decides when to switch: *Settings → Inventory*, or `easm start`, `run` and `promote`.
 - Tenant IDs now have 1 to 63 lower-case letters, digits and hyphens, and evidence keys must lie below `tenants/<tenant>/`. If older rows break these rules, `migrate` stops, names the rule and leaves the database as it was.
 - The `easm` command line and the collector now connect as `easm_app`. If you set `DATABASE_URL` yourself, change its user.
 
@@ -281,15 +304,24 @@ Set `EVIDENCE_BUCKET` to a private, versioned bucket with restricted IAM permiss
 
 ## Scope
 
-This is a deliberately narrow reference implementation, not a production-ready EASM platform.
+### What's there
 
-### What's implemented
+- **Customers:** tenants kept apart by PostgreSQL row-level security and separate database users, accounts by invitation, four roles, an audit log
+- **Permission:** proof of domain control, approval of networks, hours and speed, schedules, emergency stop
+- **Scans:** BBOT 3.1.1 in a container of its own, plus checks of email protection, lookalike domains and certificates
+- **Results:** exposure map, priorities, steps to fix and proof of the fix, attack paths, your own rules, assets and tags, companies, cloud match, changes with pictures, reports, CSV, JSON and SARIF
+- **Connections:** Jira, ServiceNow, GitHub, Slack, Splunk, Elastic, and questions to a model that you run
+- **Replay:** immutable evidence, versioned projections, comparison and promotion
 
-Immutable compressed local/S3 evidence adapters, checksums and counts, restartable chunk transactions, deterministic event IDs, normalization for a small BBOT-style DNS/IP subset (pipeline 1.1.0 also reads native BBOT 3.x events), a BBOT collector container (`make scan`), observed-time min/max state, evidence-backed edges, quarantine, versioned projections, candidate comparison and transactional promotion, ownership decisions kept separate from projections. Tenants isolated by PostgreSQL row-level security and separate database users; accounts by invitation, four roles, sessions, an audit log, and a JSON API over accounts and inventory.
+### What's not
 
-### What's not implemented or verified
-
-No ProjectDiscovery adapter, full BBOT event interpretation beyond DNS names and IPs (other BBOT events are retained but not yet turned into assets), scheduler, web UI (there is an API, but no browser page), finding engine, full graph lifecycle, S3 reconciler, manifest writer, automated alert delivery, or live dual-ingestion. Registration is a trusted offline import, not lossless scanner collection (it parses and reserializes JSON). The API checks every person's role; the `easm` and `easm-admin` command lines do not know people and are for the operator only, so do not expose them to untrusted users. A tenant's right to scan a domain is not checked, so only operators start scans. The local evidence store is one folder tree, kept apart by the application rather than by the operating system. No second factor, single sign-on, email delivery or API tokens. No automated rollback of a retired projection. Pipeline version is a manually maintained constant and does not pin code hashes. No hard network sandbox. Evidence chunks are read into memory, and chunk sizes must be bounded by operators. S3 write/catalog registration is not atomic; orphan recovery is manual. PostgreSQL and AWS integration are not verified unless explicitly listed in test results. Read [docs/architecture.md](docs/architecture.md) for the intended production design.
+- No second factor, single sign-on, sending of invitations by email, or API tokens. So recon-recursion's GitHub Action isn't here either.
+- No ProjectDiscovery adapter, and no automated return to a retired projection.
+- Evidence of all tenants shares one folder tree or bucket, kept apart by the application.
+- S3 writing and cataloguing are not one step; orphans have to be cleaned up by hand. The S3 adapter is not tested against AWS.
+- `easm` and `easm-admin` know no people. They are for the operator only.
+- Known problems are in the [issues](https://github.com/iukea1/easm-replay/issues).
+- The limits of scanning are in [docs/scanning.md](docs/scanning.md#known-limits), those of accounts in [docs/accounts-and-isolation.md](docs/accounts-and-isolation.md#not-covered).
 
 PostgreSQL integration is verified: see [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md). AWS/S3 is not.
 

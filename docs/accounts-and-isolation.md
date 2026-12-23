@@ -7,7 +7,7 @@ One installation serves many customers. Each customer is a **tenant** with its o
 | Decision | Why |
 |---|---|
 | PostgreSQL enforces isolation with row-level security; the application checks access as well | A forgotten `WHERE tenant=` returns nothing instead of another customer's data |
-| Two restricted database roles: `easm_app` for inventory, `easm_auth` for accounts | A bug in the inventory code cannot reach password hashes or sessions, and the other way round |
+| Restricted database roles: `easm_app` for inventory, `easm_auth` for accounts, `easm_worker` for scans | A bug in the inventory code cannot reach password hashes or sessions, and the other way round |
 | Accounts by invitation only; operators create tenants on the command line | A stranger must not be able to sign up and point the scanner at someone else |
 | The tenant is part of every address (`/api/tenants/{tenant}/...`), never remembered in the session | Two browser tabs on two customers cannot get mixed up |
 | Sessions are random tokens stored as hashes, not signed tokens | Signing out, removing a member and disabling an account work at once |
@@ -20,9 +20,9 @@ Each role can do everything the one before it can.
 | Role | Can |
 |---|---|
 | `viewer` | Read inventory, projections and quarantine |
-| `analyst` | Decide whether an asset is owned |
-| `admin` | Promote projections, read the audit log, invite, change and remove members up to `admin` |
-| `owner` | The same for owners. A tenant always keeps at least one owner |
+| `analyst` | Work on issues, assets, companies, owners and tickets, recheck a fix, stop scans |
+| `admin` | Targets, proofs, `passive` and `standard` scans, schedules, rules, integrations, promote projections, read the audit log, invite, change and remove members up to `admin` |
+| `owner` | The same for owners, and `full` scans. A tenant always keeps at least one owner |
 
 ## Database
 
@@ -32,6 +32,7 @@ Each role can do everything the one before it can.
 |---|---|---|
 | `DATABASE_URL` | `easm_app` | `easm`, collector, web service |
 | `EASM_AUTH_DATABASE_URL` | `easm_auth` | web service |
+| `EASM_WORKER_DATABASE_URL` | `easm_worker` | worker |
 | `EASM_ADMIN_DATABASE_URL` | owner | `easm-admin` |
 
 ## Sessions and passwords
@@ -44,6 +45,8 @@ Each role can do everything the one before it can.
 - An invitation is a one-time link that lasts 7 days. Someone who already has an account must be signed in with the invited email to accept it. When an admin is removed or demoted, the open invitations they could no longer send are withdrawn.
 
 ## API
+
+The browser app uses this API. The table covers accounts and inventory; targets, issues, scans and integrations are the routes in `src/easm/api.py`.
 
 All bodies and answers are JSON. Errors are `{"error": "<code>", "message": "<one sentence>"}`. A tenant you are not a member of answers 404, exactly like one that does not exist. Every request that changes something needs `Content-Type: application/json`, also without a body.
 
@@ -72,7 +75,7 @@ All bodies and answers are JSON. Errors are `{"error": "<code>", "message": "<on
 
 ## One customer must not slow down the others
 
-- Each session has at most 4 requests at work, and all sign-ins together 4. Others wait up to 10 seconds, then get 503 `busy`.
+- Each person has at most 4 requests at work, each customer 6, and all sign-ins together 4. Others wait up to 10 seconds, then get 503 `busy`.
 - A request has 10 seconds to arrive and at most 64 KiB. A database query gets 20 seconds, and 5 to wait for a lock.
 - Promoting a projection that is still being built is refused instead of waiting for it.
 - These limits count per process. A proxy in front should add its own per address.
@@ -85,4 +88,4 @@ All bodies and answers are JSON. Errors are `{"error": "<code>", "message": "<on
 - Email addresses are not verified. Whoever creates an invitation sees its link, so a tenant's admin can open an account in the name of someone who has none yet. That gives no access to other tenants, but the real person then can't create theirs. Remedy: `easm-admin user reset-password`. Sending the links by email will fix it.
 - Projections, evidence and audit entries are numbered across all tenants, so gaps in the numbers hint at how busy the platform is.
 - A change that was already on its way when someone lost their role can still complete within seconds.
-- A tenant's right to scan a domain is not checked yet. Until it is, only operators start scans.
+- What a proof of domain control does not show is in [scanning.md](scanning.md).

@@ -13,13 +13,14 @@ ADMIN = os.getenv("EASM_TEST_DATABASE_URL")
 PASSWORDS = {
     "easm_app": os.getenv("EASM_APP_PASSWORD") or "app-local-dev-only",
     "easm_auth": os.getenv("EASM_AUTH_PASSWORD") or "auth-local-dev-only",
+    "easm_worker": os.getenv("EASM_WORKER_PASSWORD") or "worker-local-dev-only",
 }
 needs_postgres = unittest.skipUnless(ADMIN, "EASM_TEST_DATABASE_URL not set")
 
 
 @functools.cache
 def database():
-    """{"admin": dsn, "app": dsn, "auth": dsn} of a fresh, migrated database."""
+    """{"admin": dsn, "app": dsn, "auth": dsn, "worker": dsn} of a fresh, migrated database."""
     import psycopg
     from psycopg.conninfo import make_conninfo
 
@@ -35,7 +36,9 @@ def database():
             conn.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
 
     admin = make_conninfo(ADMIN, dbname=name)
-    with psycopg.connect(admin, autocommit=True) as conn:
+    # Roles belong to the server and advisory locks to a database, so parallel test runs queue up in the shared one.
+    with psycopg.connect(ADMIN) as queue, psycopg.connect(admin, autocommit=True) as conn:
+        queue.execute("SELECT pg_advisory_xact_lock(%s)", (migrate.LOCK,))
         migrate.migrate(conn)
         migrate.set_passwords(conn, PASSWORDS)
     dsns = {role[5:]: make_conninfo(admin, user=role, password=word) for role, word in PASSWORDS.items()}

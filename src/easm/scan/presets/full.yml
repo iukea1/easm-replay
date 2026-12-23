@@ -1,0 +1,16 @@
+description: "Full: standard plus leaked secrets, DNS brute force, port scan and nuclei. Needs a person who confirms each scan."
+include:
+  - subdomain-enum
+  - web
+  - web-screenshots
+  - nuclei
+modules:
+  - portscan
+  - retirejs
+  - trufflehog
+config:
+  modules:
+    trufflehog:
+      # Never try a found secret against the service it belongs to. Every secret is then "possible".
+      verify: false
+      only_verified: false

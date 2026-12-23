@@ -78,6 +78,18 @@ class Migrate(unittest.TestCase):
         self.assertEqual(self.one("SELECT count(*) FROM easm.schema_migrations"), len(ALL))
         self.assertIsNotNone(self.one("SELECT to_regclass('easm.memberships')"))
 
+    def test_every_table_with_a_tenant_has_row_level_security(self):
+        migrate.migrate(self.conn)
+        open_tables = self.conn.execute(
+            "SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='tenant' "
+            "WHERE c.relnamespace='easm'::regnamespace AND c.relkind='r' AND NOT c.relrowsecurity").fetchall()
+        self.assertEqual(open_tables, [])
+        # Functions that ignore it are for the worker alone.
+        self.assertEqual(self.conn.execute(
+            "SELECT p.proname, r.rolname FROM pg_proc p CROSS JOIN pg_roles r WHERE p.prosecdef AND "
+            "p.pronamespace='easm'::regnamespace AND r.rolname IN ('easm_app','easm_auth') "
+            "AND has_function_privilege(r.oid, p.oid, 'EXECUTE')").fetchall(), [])
+
     def test_running_again_changes_nothing(self):
         migrate.migrate(self.conn)
         before = self.conn.execute("SELECT * FROM easm.schema_migrations ORDER BY name").fetchall()
@@ -92,7 +104,8 @@ class Migrate(unittest.TestCase):
         )
         self.assertEqual(self.one("SELECT canonical_key FROM easm.assets"), "example.test")
         self.assertEqual(self.one("SELECT label FROM easm.ownership_decisions"), "owned")
-        self.assertEqual(self.one("SELECT count(*) FROM easm.evidence_objects"), 1)
+        self.assertEqual(self.conn.execute("SELECT kind, run FROM easm.evidence_objects").fetchall(), [("events", None)])
+        self.assertEqual(self.one("SELECT max_intensity FROM easm.tenants"), "standard")
 
     def test_tenant_that_the_new_rules_refuse_leaves_the_database_as_it_was(self):
         import psycopg

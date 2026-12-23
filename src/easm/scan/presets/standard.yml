@@ -1,0 +1,10 @@
+description: "Standard: passive plus web checks, vulnerable JavaScript libraries and screenshots. Nothing loud or invasive."
+include:
+  - subdomain-enum
+  - web
+  - web-screenshots
+modules:
+  - retirejs # needs raw.githubusercontent.com at the start of a scan
+exclude_flags:
+  - loud
+  - invasive

@@ -1,4 +1,4 @@
-"""PostgreSQL projection orchestration. One transaction per evidence chunk."""
+"""PostgreSQL projection orchestration. One transaction per evidence chunk, then one per run."""
 from .pipeline import VERSION, normalize, asset_id
 from .evidence import check_key, for_tenant, records
 from .inventory import audit, exists
@@ -58,6 +58,7 @@ def storable(o):
 def printable(text): return text.replace('\0','\\0').encode(errors='backslashreplace').decode()[:2000]
 
 def run(conn,store,t,p,catch_up=False):
+    from . import runs  # it builds on this module
     store=for_tenant(store,t)
     # Serialize runners for a projection using transaction row locks. Catalog watermark is frozen unless explicitly extended.
     with conn.transaction():
@@ -74,8 +75,10 @@ def run(conn,store,t,p,catch_up=False):
                 state=conn.execute('SELECT status,watermark FROM projections WHERE tenant=%s AND id=%s FOR UPDATE',(t,p)).fetchone()
                 if state[0]!='building': return
                 cp=conn.execute('SELECT checkpoint FROM replay_runs WHERE tenant=%s AND projection=%s',(t,p)).fetchone()[0]
-                row=conn.execute('SELECT id,object_key,version_id,sha256,record_count FROM evidence_objects WHERE tenant=%s AND id>%s AND id<=%s ORDER BY id LIMIT 1',(t,cp,state[1])).fetchone()
+                row=conn.execute('SELECT id,object_key,version_id,sha256,record_count FROM evidence_objects WHERE tenant=%s AND id>%s AND id<=%s AND kind=%s ORDER BY id LIMIT 1',(t,cp,state[1],'events')).fetchone()
                 if row is None:
+                    # A run is read as a whole, so its snapshot waits until all chunks are done.
+                    if runs.write_snapshot(conn,store,t,p,state[1]): continue
                     conn.execute("UPDATE projections SET status='ready' WHERE tenant=%s AND id=%s",(t,p))
                     conn.execute("UPDATE replay_runs SET status='complete' WHERE tenant=%s AND projection=%s",(t,p)); return
                 e,key,version,sha,count=row
@@ -107,12 +110,13 @@ def compare(conn,t,p):
     return result
 
 def promote(conn,t,p,allow_quarantine=False,actor='operator',actor_id=None):
+    from . import runs
     with conn.transaction():
         lock(conn,t)
         # A run holds this row while it works on a chunk. Waiting for it would keep a connection from other tenants.
         try: row=conn.execute('SELECT status,watermark FROM projections WHERE tenant=%s AND id=%s FOR UPDATE NOWAIT',(t,p)).fetchone()
         except LockNotAvailable: raise ValueError('candidate is still being built') from None
-        if not row or row[0]!='ready' or row[1]!=watermark(conn,t): raise ValueError('candidate not ready or stale; catch up first')
+        if not row or row[0]!='ready' or row[1]!=watermark(conn,t) or runs.missing(conn,t,p): raise ValueError('candidate not ready or stale; catch up first')
         quarantined=summary(conn,t,p)['quarantine']
         if quarantined and not allow_quarantine: raise ValueError('quarantined records require explicit review')
         previous=conn.execute('SELECT active_projection FROM tenants WHERE id=%s',(t,)).fetchone()[0]

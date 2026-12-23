@@ -1,0 +1,315 @@
+"""What a scan says (model), how two scans differ (diff) and what a scan could not see (health)."""
+import json
+import unittest
+from pathlib import Path
+
+from easm.recon import KitError, diff, health, model
+
+LAB = Path(__file__).with_name('fixtures') / 'lab.lab.20261223-064637.jsonl'
+NAME = 'acme.standard.20260101-000000'
+SECRET = 'sk_live_51Hx]zQ 9vTT8aabbccddeeff'
+FINISHED = {'type': 'SCAN', 'data_json': {'status': 'FINISHED'}}
+
+
+def lab():
+    with LAB.open(encoding='utf-8') as lines:
+        return model.read('lab.lab.20261223-064637', model.events(lines))
+
+
+class Reading(unittest.TestCase):
+    def test_a_recorded_scan(self):
+        snap = lab()
+        self.assertEqual((snap.target, snap.profile, snap.finished, snap.at),
+                         ('lab', 'lab', True, '2026-12-23T06:46:37Z'))
+        self.assertTrue(snap.hosts and snap.ports and snap.sites and snap.findings)
+        for site in snap.sites.values():
+            self.assertIn(site['host'], snap.hosts)
+        self.assertTrue(all(host['path'] and host['path'][0]['text'] for host in snap.hosts.values()))
+
+    def test_json_and_back(self):
+        snap = lab()
+        snap.silent = frozenset({'b:443', 'a:443'})
+        # jsonb sorts the keys of objects; the order of hosts must survive that.
+        again = model.Snapshot.from_json(json.loads(json.dumps(snap.to_json(), sort_keys=True)))
+        self.assertEqual(again, snap)
+        for name in ('hosts', 'ports', 'sites', 'tech_paths'):
+            self.assertEqual(list(getattr(again, name)), list(getattr(snap, name)))
+
+    def test_a_scan_cut_off_mid_line_is_not_finished(self):
+        done = json.dumps(FINISHED)
+        self.assertTrue(model.read(NAME, model.events([done, '\n'])).finished)
+        for damage in ('{"type": "DNS_', '[1]', '[' * 100_000):
+            events = list(model.events([damage, done]))
+            self.assertEqual(events, [None])
+            self.assertFalse(model.read(NAME, [FINISHED, None, FINISHED]).finished)
+
+    def test_out_of_scope_things_are_left_out(self):
+        other = {'type': 'DNS_NAME', 'data': 'cdn.other.example', 'host': 'cdn.other.example', 'scope_distance': 1}
+        self.assertEqual(model.read(NAME, [FINISHED, other]).hosts, {})
+
+    def test_our_open_bucket_on_a_cloud_domain_counts(self):
+        bucket = {'type': 'FINDING', 'module': 'bucket_amazon', 'scope_distance': 2, 'host': 'acme.s3.amazonaws.com',
+                  'data_json': {'name': 'Open Storage Bucket'}}
+        self.assertEqual([f['host'] for f in model.read(NAME, [bucket]).findings], ['acme.s3.amazonaws.com'])
+
+    def test_what_the_checks_add(self):
+        found = model.finding('Expired', module='certificate', severity='LOW', host='a.example', port=443)
+        extra = {'modules': ['certificate'], 'findings': [{**found, 'rule': 'x', 'html': '<b>'}],
+                 'silent': ['a.example:443'], 'rules': {'rule-a': '1'},
+                 'certificates': [{'host': 'a.example', 'org': None, 'domains': ['a.example']}]}
+        self.assertEqual(model.read(NAME, [FINISHED]).silent, frozenset())
+        snap = model.read(NAME, [FINISHED], extra)
+        self.assertEqual(snap.findings, [{**found, 'rule': 'x'}])
+        self.assertEqual((snap.modules, snap.silent, snap.rules), (['certificate'], {'a.example:443'}, {'rule-a': '1'}))
+        self.assertEqual(snap.certificates, [{'host': 'a.example', 'org': '', 'domains': ['a.example']}])
+
+    def test_damaged_checks_break_the_scan_instead_of_looking_like_a_fix(self):
+        for extra in ([1], {'findings': [{}]}, {'findings': ['x']}, {'findings': [{'id': '<b>', 'severity': 'LOW'}]},
+                      {'rules': [1]}, {'certificates': [1]}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(KitError, 'damaged'):
+                model.read(NAME, [FINISHED], extra)
+
+    def test_other_names_are_refused(self):
+        for name in ('x', '../a.b.20260101-000000', 'acme.standard.20261399-000000'):
+            with self.subTest(name=name), self.assertRaises(KitError):
+                model.read(name, [])
+
+    def test_a_senseless_address_costs_only_itself(self):
+        events = [{'type': 'URL', 'data_json': {'url': 'http://[broken'}, 'host': 'a', 'port': 80},
+                  {'type': 'TECHNOLOGY', 'data_json': {'technology': 'x:1', 'url': 'http://[broken'}, 'host': 'a'},
+                  {'type': 'WEBSCREENSHOT', 'data_json': {'url': 'http://[broken', 'path': 'x'}, 'host': 'a'}, FINISHED]
+        snap = model.read(NAME, events)
+        self.assertEqual((snap.finished, snap.sites, [t['url'] for t in snap.tech]), (True, {}, ['']))
+
+    def test_values_of_the_wrong_kind(self):
+        events = [{'type': 'DNS_NAME', 'data': 5, 'host': 5},
+                  {'type': 'OPEN_TCP_PORT', 'data': 'a:1', 'host': 'a', 'port': {}},
+                  {'type': 'OPEN_TCP_PORT', 'data': 'a:2', 'host': 'a', 'port': 99999},
+                  {'type': 'TECHNOLOGY', 'data_json': {'technology': 'x:1'}, 'host': ['a'], 'port': [1]}, FINISHED]
+        snap = model.read(NAME, events)
+        self.assertEqual((list(snap.hosts), snap.hosts['5']['host']), (['5'], '5'))
+        self.assertEqual([p['port'] for p in snap.ports.values()], [None, None])
+        self.assertEqual((snap.tech[0]['host'], snap.tech[0]['port']), ("['a']", None))
+
+    def test_an_asset_knows_how_it_was_found_before_it_was_a_seed(self):
+        seed = {'type': 'DNS_NAME', 'data': 'a.example', 'host': 'a.example', 'uuid': 'DNS_NAME:1', 'module': 'SEED',
+                'parent_chain': ['DNS_NAME:1'], 'discovery_path': ['seeded']}
+        before = [{'type': 'DNS_NAME', 'value': 'example', 'module': 'crt', 'text': 'crt found it', 'more': 1}]
+        path = model.read(NAME, [seed], None, {'a.example': before}).hosts['a.example']['path']
+        self.assertEqual(path, [{'type': 'DNS_NAME', 'value': 'example', 'module': 'crt', 'text': 'crt found it'}])
+
+
+class Secrets(unittest.TestCase):
+    def test_masked(self):
+        for text in (
+            f'Verified Secret. Raw result: [{SECRET}]',
+            f'Verified Secret. Raw result: [{SECRET}] RawV2 result: [{SECRET}]',
+            f'Known Secret Found. Secret Type: [JWT] Secret: [{SECRET}] Product Type: [x] Product: [{SECRET}]',
+            f'trufflehog searched HTTP_RESPONSE and found possible secret (FINDING): {SECRET}',
+            f'badsecrets module found known JWT secret (FINDING): "{SECRET}"',
+            f'Raw result: [line one\n{SECRET}\nline three]',
+            f'[FINDING]  Possible Secret Found. Raw result: [{SECRET}] (https://a.example/x)\ttrufflehog\t({SECRET})',
+            f'template: [token], Extracted Data: [{SECRET},{SECRET}]',
+        ):
+            with self.subTest(text=text):
+                event = {'type': 'FINDING', 'host': 'a.example', 'module': 'x', 'uuid': 'FINDING:1',
+                         'parent_chain': ['FINDING:1', 'FINDING:1'], 'discovery_path': [text],
+                         'data_json': {'name': text, 'url': f'https://a.example/{text}', 'description': text}}
+                site = {'type': 'URL', 'data_json': {'url': 'https://a.example/', 'http_title': text}, 'host': 'a'}
+                certificate = {'host': text, 'org': text, 'domains': [text]}
+                snap = model.read(NAME, [event, site], {'certificates': [certificate]})
+                for part in ('51Hx', '9vTT8', 'bbccdd'):
+                    self.assertNotIn(part, model.mask(text))
+                    self.assertNotIn(part, json.dumps(snap.to_json()))
+                self.assertEqual(model.mask(model.mask(text)), model.mask(text))
+
+    def test_secrets_without_a_label(self):
+        token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJyb290In0.c2lnbmF0dXJl'
+        for text, shown in (
+            (f'HTTP response (body) contains JSON Web Token (JWT) [{token}]', '(JWT) [eyJ…]'),
+            (f'https://a.example/x?page=2&access_token={token}&y=1', 'x?page=2&access_token=…&y=1'),
+            ('https://a.example/?api_key=c2lnbmF0dXJl#top', '?api_key=…#top'),
+            ('https://a.example/f?X-Amz-Signature=c2lnbmF0dXJl', 'X-Amz-Signature=…'),
+            ('https://bot:c2lnbmF0dXJl@git.example/r.git', 'https://bot:…@git.example/r.git'),
+            ('https://ghp_c2lnbmF0dXJlc2lnbmF0dXJl@git.example/r.git', 'https://…@git.example/r.git'),
+        ):
+            with self.subTest(text=text):
+                masked = model.mask(text)
+                self.assertIn(shown, masked)
+                self.assertEqual(model.mask(masked), masked)
+                event = {'type': 'FINDING', 'host': 'a.example', 'module': 'excavate',
+                         'data_json': {'name': 'JWT', 'url': text if '://' in text[:9] else '', 'description': text}}
+                self.assertNotIn('c2lnbmF0dXJl', json.dumps(model.read(NAME, [event]).to_json()))
+
+    def test_ordinary_addresses_stay_as_they_are(self):
+        for text in ('https://a.example/login?next=/token&key_id=5', 'https://a.example:8443/a@b?q=x', 'a@b.example',
+                     'ssh://git@git.example/r.git', 'https://a.example/?monkey=1', 'keyJar.example.test'):
+            self.assertEqual(model.mask(text), text)
+
+    def test_an_extracted_version_stays_readable(self):
+        self.assertTrue(model.mask('template: [apache], Extracted Data: [2.4.49]').endswith('[2.4.49]'))
+
+    def test_what_a_database_cannot_store_is_gone(self):
+        site = {'type': 'URL', 'data_json': {'url': 'https://a.example/', 'http_title': 'a\0b\ud800'}, 'host': 'a'}
+        self.assertEqual(model.read(NAME, [site]).sites['https://a.example:443']['title'], 'ab?')
+
+    def test_a_label_with_something_invisible_in_it_hides_nothing(self):
+        for odd in ('\0', '\x01', '\x08', '\x0b', '\x1f', '\x7f', '\x85', '\x9b', '\r', '\x1b[31m', '\xad',
+                    '\u200b', '\u200d', '\u202e', '\u2028', '\u2060', '\ufeff', '\ufe0f', '\u3164',
+                    '\U000e0041', '\0\u200b'):
+            for text in (f'Sec{odd}ret: [{SECRET}]', f'Secret{odd}: [{SECRET}]', f'Secret:{odd}[{SECRET}]',
+                         f'Secret: {odd}[{SECRET}]', f'My{odd}Secret: [{SECRET}]', f'Raw{odd}result: [{SECRET}]',
+                         f'Extracted{odd} Data: [{SECRET}]', f'possible secret{odd} (FINDING){odd}: {SECRET}'):
+                with self.subTest(text=text):
+                    site = {'type': 'URL', 'data_json': {'url': 'https://a.example/', 'http_title': text}, 'host': 'a'}
+                    found = {'type': 'FINDING', 'data_json': {'name': text, 'description': text}, 'host': 'a'}
+                    snap = model.read(NAME, [site, found], {'certificates': [{'host': text}]})
+                    for shown in (json.dumps(snap.to_json()), model.mask(text), str(health.report({}, {text: text}))):
+                        self.assertNotIn('51Hx', shown)
+                        self.assertNotIn('9vTT8', shown)
+                    self.assertNotIn(odd, model.mask(text))
+
+    def test_a_secret_over_several_lines(self):
+        for end in ('\n', '\r\n', '\r', '\u2028', '\n\u200b\n'):
+            for text in (f'Secret:{end}[{SECRET[:9]}{end}{SECRET}{end}{SECRET}]',
+                         f'Raw{end}result: [{end}{SECRET}{end}]',
+                         f'secret{end}(FINDING): {SECRET}{end}{SECRET}'):
+                with self.subTest(text=text):
+                    for part in ('51Hx', '9vTT8', 'bbccdd'):
+                        self.assertNotIn(part, model.mask(text))
+
+    def test_visible_text_stays_as_it_is(self):
+        for text in ('Grüße\n\tzwei Zeilen\r\ndrei', 'שלום عربي 日本語 🔥', 'My secrets: [a, b, c]', 'NoSecret: [abc]'):
+            self.assertEqual(model.mask(text), text)
+
+
+class Findings(unittest.TestCase):
+    def test_ids_survive_rescans_but_tell_problems_apart(self):
+        def one(name='Exposed .git', url='https://a.example/.git?x=1', module='git', **extra):
+            return model.finding(name, module=module, url=url, **extra)['id']
+
+        self.assertEqual(len({one(), one(url='https://a.example/.git?x=2'), one(severity='HIGH')}), 1)
+        self.assertEqual(len({one(), one(name='Other'), one(url='https://b.example/.git'), one(module='nuclei')}), 4)
+        leaks = [one(module='trufflehog', description=f'Raw result: [{k}aaaaaaaaaaaaaaaaaa{k}{k}]') for k in 'xyz']
+        self.assertEqual(len(set(leaks)), 3)
+
+    def test_ids_are_the_ones_of_recon_recursion(self):
+        """Written down from its own code. A changed id would lose the history and every decision."""
+        def one(name, **rest):
+            return model.finding(name, **rest)['id']
+
+        self.assertEqual(one('Exposed .git', module='git', url='https://a.example/.git?x=1'), '8f68890c7432')
+        self.assertEqual(one('T', module='trufflehog', host='a.example', port=443,
+                             description='Raw result: [abcdefghijklmnopqrstuvwxyz]'), 'ae73a4b32fe8')
+
+    def test_hiding_more_does_not_change_an_id(self):
+        """The text is part of these ids, as it was hidden when people decided about them."""
+        text = 'Details: [https://bot:c2lnbmF0dXJl@git.example/?token=abc] Raw result: [abcdefghijklmnopqrstuvwxyz]'
+        found = model.finding('T', module='trufflehog', host='a.example', port=443, description=text)
+        self.assertEqual(found['id'], '47c7619778fc')
+        self.assertNotIn('c2lnbmF0dXJl', found['description'])
+
+    def test_retirejs_severity_comes_from_its_text(self):
+        found = model.finding('Old', module='retirejs', description='Severity: HIGH CVE(s): CVE-2020-11022')
+        self.assertEqual((found['severity'], found['cves']), ('HIGH', ['CVE-2020-11022']))
+
+
+class Differences(unittest.TestCase):
+    def test_new_and_gone(self):
+        def snap(host):
+            found = {'type': 'FINDING', 'host': host, 'module': 'git',
+                     'data_json': {'name': 'Open', 'severity': 'HIGH'}}
+            return model.read(NAME, [{'type': 'DNS_NAME', 'data': host, 'host': host}, found, FINISHED])
+
+        changes = diff.compare(snap('a.example'), snap('b.example'))
+        self.assertEqual(changes['hosts'], {'new': ['b.example'], 'gone': ['a.example']})
+        self.assertEqual(changes['findings']['new'], ['[HIGH] Open (b.example)'])
+        self.assertFalse(diff.is_empty(changes))
+        self.assertTrue(diff.is_empty(diff.compare(snap('a.example'), snap('a.example'))))
+
+
+LOG = '2027-01-01 00:00:00,000 [{}] {} base.py:1165 {}\n'
+CLEAN = {'ok': True, 'failed': {}, 'skipped': {}, 'blind': []}
+
+
+class Health(unittest.TestCase):
+    def test_a_clean_scan(self):
+        self.assertEqual(health.report({'scan.log': LOG.format('INFO', 'bbot.scanner', 'Starting scan x')}, {}), CLEAN)
+
+    def test_without_a_log_nothing_worked(self):
+        for logs in ({}, {'console.log': ' \n'}, {'error.log': 'x'}, {'notes.txt': 'x'}, {'other.log': 'x'}):
+            with self.subTest(logs=logs):
+                found = health.report(logs, {}, modules=['git'])
+                self.assertFalse(found['ok'])
+                self.assertEqual(found['failed']['git'], health.NO_LOG)
+                self.assertTrue(health.broke(found, 'anything'))
+                self.assertEqual(found['blind'], [health.NO_LOG])
+        for name in ('console.log', 'scan.log', 'scan.log.2027-01-01_00-00-00.gz'):
+            self.assertTrue(health.report({name: 'x'}, None)['ok'])
+
+    def test_a_scan_that_ended_with_an_error_proves_nothing(self):
+        found = health.report({'console.log': '[ERRR] Setup hard-failed for git: x'}, {}, f'Secret: [{SECRET}]')
+        self.assertTrue(health.broke(found, 'nuclei'))
+        self.assertEqual(found['failed']['git'], 'x')
+        self.assertNotIn('51Hx', json.dumps(found))
+
+    def test_missing_keys_do_not_make_a_scan_unhealthy(self):
+        found = health.report({'console.log': '[INFO] Setup soft-failed for virustotal: No API key set\n'}, {})
+        self.assertEqual((found['ok'], found['skipped']), (True, {'virustotal': 'No API key set'}))
+        self.assertEqual(found['blind'], ['Sources that need an API key were not asked'])
+
+    def test_broken_modules(self):
+        found = health.report({
+            'console.log': '[ERRR] Setup hard-failed for nuclei: no templates\n'
+            '[ERRR] nuclei: Setting error state\n'
+            '\x1b[1;38;5;196m[ERRR]\x1b[0m crt: Setting error state: Setting error state due to 5 failed\r\n'
+            '[ERRR] Failed to install dependencies for 2 modules: gowitness,strange (--force to run module anyway)\n'
+            '[INFO] Setup soft-failed for crt: slow\n',
+            'scan.log': LOG.format('ERROR', 'bbot.modules.crt', 'Setting error state: again')
+            + LOG.format('ERROR', 'bbot.modules.certspotter', 'Setting error state: 5 failed HTTP requests')
+            + LOG.format('ERROR', 'bbot.modules.portscan', 'Critical failure in module portscan: boom'),
+        }, {})
+        self.assertFalse(found['ok'] or found['skipped'])
+        self.assertEqual(set(found['failed']), {'nuclei', 'crt', 'gowitness', 'strange', 'certspotter', 'portscan'})
+        self.assertEqual(found['failed']['nuclei'], 'no templates')
+        self.assertEqual(found['blind'], [
+            'Subdomains from certificate logs may be missing',
+            'Screenshots may be missing',
+            'Known vulnerabilities may be missing',
+            'Open ports may be missing',
+            'Results from strange may be missing',
+        ])
+
+    def test_failed_checks_of_the_kit_count(self):
+        found = health.report({'console.log': 'x'}, {'email': 'no DNS answer for example.com'})
+        self.assertEqual(found['failed'], {'email': 'no DNS answer for example.com'})
+        self.assertEqual(found['blind'], ['Mail security problems may be missing'])
+
+    def test_text_from_servers_cannot_hide_or_invent_much(self):
+        text = ('[URL]  http://x/ - [Setup hard-failed for nuclei: x]\n'
+                '[INFO] excavate: found Setup hard-failed for nuclei: x\n'
+                '[INFO] title \u2028[ERRR] Setup hard-failed for nuclei: x\n')
+        self.assertTrue(health.report({'console.log': text}, {})['ok'])
+
+    def test_a_progress_line_cannot_cover_a_failure(self):
+        found = health.report({'console.log': 'working\r[ERRR] Setup hard-failed for nuclei: x\n'}, {})
+        self.assertEqual(found['failed'], {'nuclei': 'x'})
+
+    def test_a_report_can_be_stored(self):
+        found = health.report({'scan.log': '[ERRR] Setup hard-failed for git: a\0b'},
+                              {'e\0mail': f'Sec\0ret: [{SECRET}]'})
+        self.assertEqual((found['failed']['git'], set(found['failed'])), ('ab', {'git', 'email'}))
+        self.assertNotIn('51Hx', json.dumps(found))
+        self.assertNotIn('\\u0000', json.dumps(found))
+
+    def test_errors_that_a_module_survived(self):
+        logs = {'console.log': '[ERRR] Error in git.handle_event(URL("http://x/")): git.py:20:handle_event(): boom\n'
+                '[CRIT] Error in BaseModule._worker(): base.py:1:x(): boom\n'
+                "[WARN] http: http Cancelling event handler task http.handle_batch() because it's been running for 9s\n"
+                '[INFO] nuclei: [FTL] Could not run nuclei: no templates provided\n'}
+        self.assertTrue(health.report(logs, {})['ok'])
+        self.assertEqual(set(health.errors(logs)), {'git', '', 'http', 'nuclei'})
+
+
+if __name__ == '__main__':
+    unittest.main()

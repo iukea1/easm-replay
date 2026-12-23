@@ -1,0 +1,976 @@
+# How to close each kind of finding. Read by playbook.py. The first entry that matches wins,
+# so specific entries come before general ones.
+#
+# match: any of these. Within one, every given key must match:
+#   module  exact module name, or a prefix ending in *
+#   name    regular expression searched in the finding's name (and in nuclei's template ID)
+#   text    regular expression searched in the description
+#   cve     true: the finding names a CVE
+# title: at most 6 words. risk: one sentence. steps: 2 to 5, each starting with a verb.
+# effort: minutes, hours or days.
+
+playbooks:
+  # Nuclei: known flaws. First, because their names often mention logins, backups and the like.
+
+  - match:
+      - {module: nuclei, name: 'remote.?code|\brce\b|command.?(injection|execution)|code.?(injection|execution)|\bssti\b|template.?injection|web.?shell|backdoor'}
+    title: Stop the remote code execution
+    risk: An attacker can run their own commands on this server.
+    steps:
+      - Take the service off the internet, or block the affected address, until it is fixed.
+      - Install the vendor's update or fix the code.
+      - Look for signs of a break-in, such as new files, accounts and outgoing connections, before you put it back.
+      - Rotate every password and key stored on the server.
+    effort: days
+    owner: App developers
+
+  - match:
+      - {module: nuclei, name: 'sql.?i(njection)?\b|\bnosqli?\b'}
+    title: Fix the SQL injection
+    risk: An attacker can read or change the database behind this application.
+    steps:
+      - Block the affected page or parameter until it is fixed.
+      - Change the code to parameterized queries, or install the vendor's update.
+      - Limit the rights of the application's database account.
+      - Search the logs for unusual requests to this page.
+    effort: days
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+
+  - match:
+      - {module: nuclei, name: 'local.?file|\blfi\b|\brfi\b|path.?traversal|directory.?traversal|arbitrary.?file|file.?(read|inclusion)|\bxxe\b|external.?entity'}
+    title: Fix the file disclosure
+    risk: An attacker can read files on the server, including ones with passwords.
+    steps:
+      - Block the affected address until it is fixed.
+      - Install the vendor's update, or accept only known file names in the code.
+      - Rotate passwords and keys in files that the application can read.
+      - Search the logs for requests with ../ or unusual paths.
+    effort: days
+    owner: App developers
+
+  - match:
+      - {module: nuclei, name: '\bssrf\b|server.?side.?request'}
+    title: Fix the server-side request forgery
+    risk: An attacker can use this server to reach internal systems and cloud credentials.
+    steps:
+      - Install the vendor's update, or allow only known destinations in the code.
+      - Block the server's access to the cloud metadata address, for example by requiring IMDSv2 on AWS.
+      - Limit the outgoing connections of the server.
+    effort: days
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+
+  - match:
+      - {module: nuclei, name: '\bxss\b|cross.?site.?scripting|html.?injection'}
+    title: Fix the cross-site scripting
+    risk: An attacker can run code in a visitor's browser and act as that visitor.
+    steps:
+      - Encode the value for the place where the page prints it, or install the vendor's update.
+      - Test other parameters of the same page.
+      - Add a Content-Security-Policy as a second layer.
+    effort: hours
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+  - match:
+      - {module: nuclei, cve: true}
+    title: Patch the vulnerable software
+    risk: The weakness is published, so attackers can look for it automatically.
+    steps:
+      - Look up the CVE in the vendor's advisory and find the fixed version.
+      - Install the update, or apply the vendor's workaround until you can.
+      - Limit access to the service in the meantime.
+      - Search the logs for signs of abuse from before the update.
+    effort: hours
+    owner: Infrastructure team
+    reference: https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+
+  # Our own checks: email
+
+  - match:
+      - {module: email, name: "^SPF", text: '^The SPF record allows every server'}
+      - {module: "baddns*", name: "SPF$", text: 'Indicator: \[\+all'}
+    title: Stop SPF from allowing everyone
+    risk: Any server on the internet passes SPF as this domain, so forged mail looks genuine.
+    steps:
+      - List the services that really send mail for this domain, such as Microsoft 365 or a newsletter tool.
+      - Replace the SPF record with one that names those services and ends in ~all.
+      - Send a test from each service and confirm that SPF passes in the message headers.
+      - Change ~all to -all once DMARC reports show no missing sender.
+    effort: hours
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc7208
+
+  - match:
+      - {module: email, name: "multiple SPF"}
+      - {module: "baddns*", name: "SPF$", text: "multiple SPF"}
+    title: Merge the SPF records
+    risk: Receivers treat two SPF records as an error, so SPF protects nothing and real mail may be refused.
+    steps:
+      - Copy the include, ip4 and ip6 entries of every SPF record into one record.
+      - Keep the total at 10 DNS lookups or fewer, because more is also an error.
+      - Publish the merged record and delete the others in the same change.
+      - Send a test mail and confirm that SPF passes.
+    effort: minutes
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc7208
+
+  - match:
+      - {module: email, name: "^SPF"}
+      - {module: "baddns*", name: "SPF$", text: 'No SPF record'}
+    title: Publish an SPF record
+    risk: Receivers cannot tell which servers may send mail for this domain, which makes forged mail easier to deliver.
+    steps:
+      - List every service that sends mail for this domain.
+      - Publish one TXT record on the domain that starts with v=spf1, names those services and ends in ~all.
+      - Send a test from each service and confirm that SPF passes.
+    effort: hours
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc7208
+
+  - match:
+      - {module: "baddns*", name: "SPF$", text: "Whois Data"}
+    title: Remove the dead SPF include
+    risk: The SPF record trusts a domain that someone else can register and then send mail as you.
+    steps:
+      - Remove the include or redirect named in the finding from the SPF record.
+      - Confirm that no service still sends mail through it.
+      - Review DMARC reports for mail that already used it.
+    effort: minutes
+    owner: Email team
+
+  - match:
+      - {module: "baddns*", name: "SPF$"}
+      - {module: nuclei, name: '\bspf\b'}
+    title: Tighten the SPF record
+    risk: A weak SPF record lets forged mail through.
+    steps:
+      - List every service that sends mail for this domain.
+      - Correct the record so that it names only those services and ends in ~all or -all.
+      - Keep the total at 10 DNS lookups or fewer.
+    effort: hours
+    owner: Email team
+
+  - match:
+      - {module: email, name: "^DMARC", text: "^This domain sends no mail"}
+    title: Lock the unused mail domain
+    risk: Attackers like forgotten domains, because forged mail from them is not rejected.
+    steps:
+      - Confirm with the owner that nothing sends mail from this domain.
+      - 'Publish the TXT record "v=spf1 -all" on the domain.'
+      - 'Publish the TXT record "v=DMARC1; p=reject" on _dmarc under the domain.'
+      - 'Add the MX record "0 ." if the domain should not receive mail either.'
+    effort: minutes
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc7505
+
+  - match:
+      - {module: email, name: "^DMARC", text: "^Without a DMARC record"}
+      - {module: "baddns*", name: "DMARC$", text: "No DMARC record"}
+    title: Publish a DMARC record
+    risk: Receivers have no instruction to reject mail that forges this domain.
+    steps:
+      - 'Publish "v=DMARC1; p=none; rua=mailto:..." on _dmarc under the domain, with a mailbox you read.'
+      - Read the reports for a few weeks and fix SPF or DKIM for every real sender.
+      - Change the policy to p=quarantine, then to p=reject.
+    effort: days
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc7489
+
+  - match:
+      - {module: email, name: "^DMARC", text: '^\d+ DMARC records'}
+    title: Keep one DMARC record
+    risk: Receivers ignore DMARC completely when they find more than one record.
+    steps:
+      - Decide which record has the policy and report address you want.
+      - Delete the other records on _dmarc under the domain.
+      - Look the record up again and confirm that only one is left.
+    effort: minutes
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc7489
+
+  - match:
+      - {module: email, name: "^DMARC"}
+      - {module: "baddns*", name: "DMARC$"}
+      - {module: nuclei, name: '\bdmarc\b'}
+    title: Enforce the DMARC policy
+    risk: The policy only watches, so mail that forges this domain still reaches inboxes.
+    steps:
+      - Read the DMARC reports and list the real senders that fail.
+      - Fix SPF or DKIM for those senders.
+      - Change the policy to p=quarantine and watch for lost mail.
+      - Change it to p=reject.
+    effort: days
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc7489
+
+  - match:
+      - {module: "baddns*", name: "MTA-STS$"}
+    title: Repair the MTA-STS setup
+    risk: A broken or claimable MTA-STS policy host weakens the encryption of incoming mail.
+    steps:
+      - Confirm who controls the mta-sts host name and where it points.
+      - Remove the DNS record if the service behind it is gone.
+      - Publish a valid policy file and update the id in the _mta-sts record.
+    effort: hours
+    owner: Email team
+    reference: https://datatracker.ietf.org/doc/html/rfc8461
+
+  # Our own checks: lookalike domains
+
+  - match:
+      - {module: lookalike}
+    title: Respond to the lookalike domain
+    risk: Someone can use this domain to trick staff or customers with mail and login pages that look like yours.
+    steps:
+      - Ask your registrar and brand team if the company owns it, and accept this finding if it does.
+      - Look up its registration and check public sources for use in phishing. Do not log in or enter data there.
+      - Block the domain in the mail gateway and web filter.
+      - Report proven abuse to the registrar and hosting provider, or start a domain dispute.
+      - Watch for changes if it is only parked.
+    effort: hours
+    owner: Security and legal team
+    reference: https://www.icann.org/resources/pages/help/dndr/udrp-en
+
+  # Our own checks and nuclei: certificates
+
+  - match:
+      - {module: certificate, name: "^expired", text: "^The certificate expired"}
+      - {module: nuclei, name: 'expired.{0,8}(ssl|tls|cert)'}
+    title: Replace the expired certificate
+    risk: Visitors see a security warning, integrations fail, and people learn to click through warnings.
+    steps:
+      - Issue a new certificate for the same names.
+      - Install it with its full chain and reload the service.
+      - Set up automatic renewal, and an alert for when it fails.
+    effort: hours
+    owner: Infrastructure team
+    reference: https://letsencrypt.org/docs/
+
+  - match:
+      - {module: certificate, name: "^expired"}
+    title: Renew the certificate now
+    risk: The service will show security warnings or stop working when the certificate runs out.
+    steps:
+      - Check why automatic renewal has not replaced it yet.
+      - Renew the certificate and reload the service.
+      - Confirm that the new end date is visible from outside.
+    effort: minutes
+    owner: Infrastructure team
+    reference: https://letsencrypt.org/docs/
+
+  - match:
+      - {module: certificate, name: "mismatch"}
+      - {module: nuclei, name: 'mismatched.{0,8}(ssl|tls|cert)'}
+    title: Fix the certificate name
+    risk: Visitors see a security warning, and a real attack would look the same to them.
+    steps:
+      - Decide if this host name should still be public, and delete its DNS record if not.
+      - Issue a certificate that includes this host name.
+      - Configure the server to present it for this name.
+    effort: hours
+    owner: Infrastructure team
+
+  - match:
+      - {module: certificate, name: "self-signed"}
+      - {module: nuclei, name: '(self.?signed|untrusted.root|revoked).{0,8}(ssl|tls|cert)'}
+    title: Install a trusted certificate
+    risk: Nobody can tell the real server from an impostor, and it often marks a device with default settings.
+    steps:
+      - Check if this is a device or admin page that should not be public, and put it behind the VPN if so.
+      - Install a certificate from a public authority if it must stay public.
+      - Change the default passwords of the device.
+    effort: hours
+    owner: Infrastructure team
+
+  # DNS
+
+  - match:
+      - {module: "baddns*", name: "zone transfer"}
+      - {module: nuclei, name: "zone.?transfer|axfr"}
+    title: Block public zone transfers
+    risk: Anyone can download the full list of names in this DNS zone, including internal ones.
+    steps:
+      - Limit zone transfers (AXFR) to the addresses of your secondary nameservers.
+      - Apply this on every nameserver of the zone.
+      - Review the zone for names that reveal internal systems.
+    effort: minutes
+    owner: DNS team
+
+  - match:
+      - {module: "baddns*", name: "NSEC$"}
+    title: Limit DNSSEC zone walking
+    risk: Anyone can list all names in this zone through its DNSSEC records.
+    steps:
+      - Decide if the names in this zone are sensitive, and accept this finding if they are not.
+      - Switch the zone to NSEC3 or to NSEC answers that are made up on the fly, if your DNS provider supports it.
+      - Remove names that should not be public.
+    effort: hours
+    owner: DNS team
+    reference: https://datatracker.ietf.org/doc/html/rfc5155
+
+  - match:
+      - {module: "baddns*", text: 'baddns Module: \[MX\]'}
+    title: Remove the dangling mail record
+    risk: Someone can register the mail server's domain and receive mail that is sent to you.
+    steps:
+      - Remove the MX record named in the finding.
+      - Confirm that mail still arrives through the other MX records.
+      - Reset passwords of accounts that could be recovered through mail to this domain.
+    effort: minutes
+    owner: DNS team
+
+  - match:
+      - {module: "baddns*", text: 'baddns Module: \[DELEGATION\]'}
+    title: Remove the dangling helper record
+    risk: Someone can claim the service behind this record and obtain certificates or send trusted mail as you.
+    steps:
+      - Delete the CNAME named in the finding, which sits under _acme-challenge, _dmarc or _domainkey.
+      - Check certificate transparency logs for certificates that you did not request.
+      - Check DMARC reports for mail that somebody else signed as you.
+      - Add the record again from your current provider if you still need it.
+    effort: minutes
+    owner: DNS team
+
+  - match:
+      - {module: "baddns*", text: 'baddns Module: \[NS\]'}
+    title: Remove the dangling delegation
+    risk: Someone can claim the DNS service behind this name and control everything under it.
+    steps:
+      - Remove the delegation record named in the finding from the parent zone first.
+      - Search the audit log of the DNS or cloud account for how the zone was deleted.
+      - Recreate the zone in your own account before you add the record back, if the name is still needed.
+      - Check certificate transparency logs for certificates that you did not request.
+    effort: minutes
+    owner: DNS team
+
+  - match:
+      - {module: "baddns*", text: 'baddns Module: \[TXT\]'}
+    title: Remove the stale TXT entry
+    risk: A TXT record points to a name that someone else can claim, which may lend them trust in your name.
+    steps:
+      - Find out which service needed this TXT record.
+      - Delete the record if the service is no longer used.
+      - Correct the name in it if the service is still used.
+    effort: minutes
+    owner: DNS team
+
+  - match:
+      - {module: "baddns*"}
+      - {module: nuclei, name: "takeover|dangling"}
+    title: Close the subdomain takeover
+    risk: Someone can claim the service this name points to and publish their own pages under your domain.
+    steps:
+      - Remove the dangling DNS record first. This ends the risk at once.
+      - Check what the name serves now, in case somebody has already claimed it.
+      - Recreate the service in your own account before you add the record back, if the name is still needed.
+      - Check certificate transparency logs for certificates that you did not request.
+      - Add "delete the DNS record first" to the steps for retiring a service.
+    effort: minutes
+    owner: DNS team
+    reference: https://developer.mozilla.org/en-US/docs/Web/Security/Subdomain_takeovers
+
+  - match:
+      - {module: dnsresolve, name: loopback}
+    title: Remove the loopback DNS record
+    risk: A name of yours that points to 127.0.0.1 can help an attacker get past filters in your applications.
+    steps:
+      - Ask who uses this name, since developers sometimes rely on such records.
+      - Delete the record from public DNS.
+      - Use a hosts file or internal DNS instead.
+    effort: minutes
+    owner: DNS team
+
+  # Secrets and source code
+
+  - match:
+      - {module: trufflehog, name: "private.?key"}
+    title: Replace the leaked private key
+    risk: Whoever has this key can act as its owner, for example to log in to servers or to impersonate a site.
+    steps:
+      - Find out what the key opens, such as SSH access, a certificate or a signing service.
+      - Create a new key and remove the old one everywhere it is trusted.
+      - Revoke every certificate that was issued for the old key.
+      - Remove the key from the place named in the finding, including its history.
+      - Search the logs for logins that used it.
+    effort: hours
+    owner: Owner of the key
+
+  - match:
+      - {module: trufflehog}
+      - {module: nuclei, name: '(credential|secret|token|api.?key|private.?key).{0,12}(disclos|expos|leak|detect)|(disclos|expos|leak)\w*.{0,12}(credential|secret|token|api.?key|private.?key)'}
+    title: Revoke the leaked secret
+    risk: Anyone who finds this secret may be able to use it. The scan did not try it, so it may also be old or fake.
+    steps:
+      - Check whether it is a real secret. Some keys, such as map keys, are meant to be public but need limits.
+      - Create a replacement, switch the application to it, then revoke the old secret.
+      - Search the provider's logs for use from unknown addresses.
+      - Remove it from the place named in the finding, including the history of the repository.
+      - Move it to a secret store or to the server side, so that it is not published again.
+    effort: hours
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+
+  - match:
+      - {module: git}
+      - {module: nuclei, name: '\b(git|svn|mercurial|hg|bzr)\b.{0,12}(config|exposure|repo|disclos|expos)|\.(git|svn|hg)\b|(git|svn).config'}
+    title: Block the exposed .git folder
+    risk: Anyone can download the source code and its full history, including secrets that were deleted later.
+    steps:
+      - Block access to /.git in the web server or CDN now.
+      - Rotate every password, key and token that ever appeared in the repository's history.
+      - Delete the folder from the web root and deploy build output instead of a checkout.
+      - Search the access logs for downloads of /.git to see if somebody took it.
+    effort: hours
+    owner: Web team
+
+  - match:
+      - {module: js_unpacker, name: "source map"}
+    title: Stop publishing source maps
+    risk: Anyone can read the original front-end source code, with its comments and internal addresses.
+    steps:
+      - Search the exposed source for secrets and rotate any you find.
+      - Turn off source maps in the production build, or upload them only to your error tracker.
+      - Delete the .map files from the server and clear the CDN cache.
+    effort: hours
+    owner: App developers
+
+  - match:
+      - {module: badsecrets, name: "known secret"}
+    title: Replace the publicly known key
+    risk: The application signs or encrypts data with a key from public lists, so attackers can forge it and may run code.
+    steps:
+      - Generate a new random key and store it outside the source code.
+      - Deploy it to every server of the application at once. Users may have to log in again.
+      - Search the logs for forged sessions or unusual requests, since this key was public.
+      - Check other applications for the same default key.
+    effort: hours
+    owner: App developers
+    reference: https://github.com/blacklanternsecurity/badsecrets
+
+  - match:
+      - {module: badsecrets}
+    title: Confirm the signing key
+    risk: The application uses signed or encrypted data that is only as safe as its key.
+    steps:
+      - Confirm that the key is random and unique to this application.
+      - Rotate it if it came from an example, a template or the documentation.
+      - Accept this finding once you have checked.
+    effort: minutes
+    owner: App developers
+
+  - match:
+      - {module: wayback, name: "archived file"}
+    title: Check the archived file
+    risk: A public web archive still holds a file of yours that may contain data or passwords.
+    steps:
+      - Open the archived copy and see what it contains.
+      - Remove the original from your server if it is still there.
+      - Rotate any password or key it contains.
+      - Ask the Internet Archive to remove the copy if it is sensitive.
+    effort: hours
+    owner: Web team
+
+  # Cloud and identity
+
+  - match:
+      - {module: bucket_firebase}
+      - {module: nuclei, name: "firebase"}
+    title: Lock the open Firebase database
+    risk: Anyone can read the data in this database without logging in.
+    steps:
+      - Confirm that the database is yours, because it was found by guessing names.
+      - Change its security rules so that reading and writing need a login.
+      - Review what it holds and treat personal data in it as exposed.
+      - Rotate any secret stored in it.
+    effort: hours
+    owner: App developers
+    reference: https://firebase.google.com/docs/rules
+
+  - match:
+      - {module: "bucket_*"}
+      - {module: nuclei, name: '\b(s3|bucket|blob|storage)\b.{0,20}(list|public|open|expos|misconfig)'}
+    title: Close the open storage bucket
+    risk: Anyone can list the files in this bucket and find ones that were never meant to be public.
+    steps:
+      - Confirm that the bucket is yours, because it was found by guessing names.
+      - Turn on the provider's setting that blocks public access.
+      - Review the files and access logs, and treat sensitive files as exposed.
+      - Share files that must be public through a CDN, without the right to list them.
+    effort: hours
+    owner: Cloud team
+
+  - match:
+      - {module: azure_tenant, name: "desktop SSO"}
+    title: Review Microsoft Entra seamless SSO
+    risk: Seamless SSO shows a link to on-premises Active Directory and adds a login route that can be guessed against.
+    steps:
+      - Check if old devices still need seamless SSO, and turn it off if not.
+      - Change the password of the AZUREADSSOACC computer account regularly if it stays on.
+      - Require multi-factor login and block legacy authentication.
+    effort: hours
+    owner: Identity team
+
+  - match:
+      - {module: azure_tenant, name: "certificate-based"}
+    title: Review certificate-based login
+    risk: A stolen or wrongly issued certificate could be used to log in.
+    steps:
+      - List the certificate authorities that the tenant trusts and remove unused ones.
+      - Confirm that revocation checks work.
+      - Decide for which users a certificate counts as multi-factor login.
+    effort: hours
+    owner: Identity team
+
+  - match:
+      - {module: azure_tenant, name: "federat|synchroni"}
+    title: Protect the hybrid identity servers
+    risk: Whoever controls the servers behind this login link can gain access to Microsoft 365 and Azure.
+    steps:
+      - Treat the federation and sync servers as the most sensitive tier, and limit who can log in to them.
+      - Protect the token signing key and alert on changes to the federation settings.
+      - Keep cloud admin accounts cloud-only, so that a local breach does not reach them.
+      - Accept this finding when the setup is intended and reviewed.
+    effort: days
+    owner: Identity team
+
+  - match:
+      - {module: azure_tenant}
+    title: Confirm the public tenant details
+    risk: Public details about the Microsoft tenant help attackers to plan, but are no weakness by themselves.
+    steps:
+      - Confirm that the tenant settings shown are intended.
+      - Require multi-factor login for all users.
+      - Accept this finding afterwards.
+    effort: minutes
+    owner: Identity team
+
+  - match:
+      - {module: oauth, name: "spray"}
+    title: Protect the login from guessing
+    risk: Attackers can try common passwords for many accounts against this login service.
+    steps:
+      - Require multi-factor login for all users.
+      - Turn off password-based token requests (the ROPC grant) where nothing needs them.
+      - Turn on lockout and alerts for many failed logins from one source.
+    effort: hours
+    owner: Identity team
+
+  - match:
+      - {module: oauth}
+    title: Confirm the public login service
+    risk: This address is normally meant to be public, but shows which identity provider you use.
+    steps:
+      - Confirm that the login service is yours and in use.
+      - Review its registered applications and their redirect addresses.
+      - Accept this finding afterwards.
+    effort: minutes
+    owner: Identity team
+
+  - match:
+      - {module: ntlm}
+      - {module: nuclei, name: '\bntlm\b'}
+    title: Turn off public NTLM login
+    risk: The server reveals internal host and domain names, and lets attackers guess Windows passwords.
+    steps:
+      - Check which application needs Windows login from the internet.
+      - Put it behind the VPN, or move it to modern login with multi-factor.
+      - Turn off Windows authentication on the public site.
+      - Turn on lockout alerts for the accounts that remain.
+    effort: days
+    owner: Infrastructure team
+
+  # Web
+
+  - match:
+      - {module: retirejs}
+    title: Update the JavaScript library
+    risk: The page loads a library with published weaknesses that may let attackers run code in a visitor's browser.
+    steps:
+      - Find the library and version in the finding's details.
+      - Update it to a version outside the affected range and test the pages that use it.
+      - Remove it if nothing uses it any more.
+      - Add a dependency check to the build.
+    effort: hours
+    owner: App developers
+    reference: https://retirejs.github.io/retire.js/
+
+  - match:
+      - {module: graphql_introspection}
+      - {module: nuclei, name: "graphql"}
+    title: Restrict the GraphQL schema
+    risk: Anyone can read the full list of queries and changes that this API accepts.
+    steps:
+      - Confirm that every query and change checks who is asking. This matters most.
+      - Turn off introspection in production if the API is not meant for the public.
+      - Add limits on the depth and cost of queries.
+    effort: hours
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/GraphQL_Cheat_Sheet.html
+
+  - match:
+      - {module: iis_shortnames, name: "backup|zip"}
+      - {module: nuclei, name: 'backup|\bdump\b|\.(bak|old|sql|zip|tar)\b'}
+    title: Remove the public backup file
+    risk: A backup in the web folder can give away source code, data and passwords to anyone who guesses its name.
+    steps:
+      - Move the file out of the web folder now.
+      - Search the access logs for downloads of it.
+      - Rotate the passwords and keys it contains.
+      - Store backups outside the web folder and restrict who can read them.
+    effort: hours
+    owner: Web team
+
+  - match:
+      - {module: iis_shortnames}
+      - {module: nuclei, name: "iis.{0,6}short"}
+    title: Disable IIS short names
+    risk: Attackers can guess the names of hidden files and folders on this server.
+    steps:
+      - Turn off 8.3 names on the web volume with "fsutil 8dot3name set".
+      - Copy the web content to a new folder, because existing files keep their short names.
+      - Block requests that contain a tilde in the request filter.
+      - Remove files that should not be in the web folder.
+    effort: hours
+    owner: Infrastructure team
+
+  - match:
+      - {module: excavate, name: "directory listing"}
+      - {module: nuclei, name: 'directory.?listing|dir.?listing|index of'}
+    title: Turn off directory listing
+    risk: Anyone can browse the files in this folder, including forgotten ones.
+    steps:
+      - Remove files from the folder that should not be public.
+      - Turn off listing, with "Options -Indexes" in Apache, "autoindex off" in nginx or directory browsing in IIS.
+      - Check the neighboring folders for the same setting.
+    effort: minutes
+    owner: Web team
+
+  - match:
+      - {module: excavate, name: "verbose error"}
+      - {module: nuclei, name: 'debug|stack.?trace|error.{0,10}(page|message|disclos)|phpinfo|php.?info|server.?status|actuator|profiler|trace\.axd|elmah'}
+    title: Hide debug and error details
+    risk: Internal paths, versions and settings on this page help an attacker to choose the next step.
+    steps:
+      - Turn off debug mode, or remove the diagnostic page.
+      - Show visitors a general error page and write the details to the server log.
+      - Rotate any password or key that the page displayed.
+    effort: hours
+    owner: App developers
+
+  - match:
+      - {module: excavate, name: "JSON Web Token|JWT"}
+    title: Check the token in the page
+    risk: A login token inside a page can be stolen, and works until it expires.
+    steps:
+      - Decode the token and see whose it is and when it expires.
+      - Revoke it if it belongs to a real user or service.
+      - Stop placing tokens in pages. Use cookies marked HttpOnly and Secure.
+    effort: hours
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
+
+  - match:
+      - {module: excavate, name: "serialized object"}
+      - {module: nuclei, name: "deserializ"}
+    title: Check the serialized data
+    risk: If the server unpacks this data after a visitor changed it, an attacker may be able to run code.
+    steps:
+      - Find out if the server reads this value back.
+      - Replace it with plain JSON if it does.
+      - Sign the value and check the signature before use if the format has to stay.
+    effort: days
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+
+  - match:
+      - {module: excavate, name: "file upload"}
+      - {module: nuclei, name: "file.?upload"}
+    title: Check the file upload
+    risk: A careless upload form lets attackers store harmful files or run code on the server.
+    steps:
+      - Require a login if the public does not need to upload.
+      - Accept only the file types you need, and check the content as well as the name.
+      - Store files outside the web folder under generated names.
+      - Limit the size and scan the files for malware.
+    effort: days
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+
+  - match:
+      - {module: excavate, name: "WSDL"}
+      - {module: nuclei, name: 'swagger|openapi|wsdl|api.?docs|wadl'}
+    title: Review the public API description
+    risk: Anyone can read which functions this service offers, including ones meant for internal use.
+    steps:
+      - Decide if this API is meant for the public.
+      - Require a login for every function that is not.
+      - Turn off the public description, or put it behind a login.
+    effort: hours
+    owner: App developers
+
+  - match:
+      - {module: excavate, name: "redirection response"}
+    title: Stop output after the redirect
+    risk: The server sends page content along with a redirect, so a page that needs a login may leak.
+    steps:
+      - End the request right after the redirect in the code, for example with exit in PHP.
+      - Check the response for data that visitors without a login should not see.
+      - Search the application for the same pattern.
+    effort: hours
+    owner: App developers
+    reference: https://cwe.mitre.org/data/definitions/698.html
+
+  - match:
+      - {module: excavate, name: "non-http"}
+    title: Review the exposed service address
+    risk: A public page names another service, such as a database or file server, that attackers can look for.
+    steps:
+      - Remove the address from the page if visitors do not need it.
+      - Rotate the password if the address contains one.
+      - Check that the service cannot be reached from the internet.
+    effort: hours
+    owner: App developers
+
+  - match:
+      - {module: shodan_idb}
+    title: Confirm the reported CVEs
+    risk: Shodan guessed these weaknesses from version numbers, so some may already be fixed.
+    steps:
+      - Look up the installed version on the server itself.
+      - Compare it with the vendor's advisory, since Linux distributions fix bugs without a new version number.
+      - Install the update if the server is affected, starting with CVEs that are known to be exploited.
+      - Close the port to the internet if the service does not need to be public.
+    effort: hours
+    owner: Infrastructure team
+    reference: https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+
+  # Modules that are not in our profiles, but are easy to add with -- -m
+
+  - match:
+      - {module: telerik}
+      - {module: nuclei, name: "telerik"}
+    title: Update Telerik UI
+    risk: Old versions of this component let attackers upload files and run code on the server.
+    steps:
+      - Check the installed version of Telerik UI for ASP.NET AJAX.
+      - Update it to the current release.
+      - Set new random values for the Telerik keys in web.config.
+      - Search the web folder and logs for files that nobody placed there.
+    effort: days
+    owner: App developers
+
+  - match:
+      - {module: ajaxpro}
+      - {module: dotnetnuke}
+      - {module: aspnet_bin_exposure}
+    title: Update the ASP.NET application
+    risk: This weakness can let attackers read files or run code on the server.
+    steps:
+      - Limit access to the application until it is updated.
+      - Install the vendor's current version, or replace the component if it is no longer maintained.
+      - Rotate the machine keys and passwords in web.config.
+      - Search the web folder and logs for signs of abuse.
+    effort: days
+    owner: App developers
+
+  # Nuclei: settings and exposed services
+
+  - match:
+      - {module: nuclei, name: 'default.?(login|credential|password)|weak.?(login|credential|password)|empty.?password'}
+    title: Change the default password
+    risk: Anyone can log in with a password that is printed in the manual.
+    steps:
+      - Change the password now, and turn off accounts that nobody uses.
+      - Put the login behind the VPN or an address list.
+      - Search the logs for logins that were not yours.
+      - Check the settings and accounts for changes if you find any.
+    effort: minutes
+    owner: Infrastructure team
+
+  - match:
+      - {module: nuclei, name: 'unauth|no.?auth\b|anonymous|without.?auth|(exposed|open).{0,12}(docker|kube|redis|mongo|elastic|memcache|etcd|jenkins|consul|database)|(docker|kube|redis|mongo|elastic|memcache|etcd|consul)\w*.{0,20}(expos|open)'}
+    title: Close the unprotected service
+    risk: Anyone on the internet can use this service without logging in.
+    steps:
+      - Block it from the internet in the firewall now.
+      - Turn on authentication, also for internal use.
+      - Review its logs and data for access that was not yours.
+      - Rotate the passwords and keys it holds.
+    effort: hours
+    owner: Infrastructure team
+
+  - match:
+      - {module: nuclei, name: '\.env\b|(config|configuration|settings|credentials?|env).{0,14}(expos|disclos|file|leak)|(expos|disclos|leak)\w*.{0,14}(config|settings|env)'}
+    title: Remove the exposed configuration
+    risk: Configuration files often contain passwords and keys that open other systems.
+    steps:
+      - Block access to the file in the web server now.
+      - Rotate every password and key in it.
+      - Move the file out of the web folder.
+      - Search the access logs for downloads of it.
+    effort: hours
+    owner: Web team
+
+  - match:
+      - {module: nuclei, name: 'open.?redirect'}
+    title: Fix the open redirect
+    risk: Links that start with your domain can send people to an attacker's page.
+    steps:
+      - Accept only paths on your own site, or a fixed list of destinations, in the redirect parameter.
+      - Show a general page for every other value.
+      - Test it with full addresses and with addresses that start with two slashes.
+    effort: hours
+    owner: App developers
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+
+  - match:
+      - {module: nuclei, name: '\bcors\b|cross.?origin'}
+    title: Limit cross-origin access
+    risk: Other websites may read data from this application in the name of a visitor who is logged in.
+    steps:
+      - Replace a copied or wildcard origin with a fixed list of your own sites.
+      - Send the credentials header only to those sites.
+      - Test with an origin that is not on the list.
+    effort: hours
+    owner: App developers
+
+  - match:
+      - {module: nuclei, name: '(deprecated|old|weak|insecure).{0,8}(tls|ssl|cipher)|(tls|ssl).{0,8}(version|cipher|weak)|cipher.?suite'}
+    title: Turn off old TLS versions
+    risk: Old encryption can be broken by someone who is on the same network path.
+    steps:
+      - Allow only TLS 1.2 and 1.3 on the server or load balancer.
+      - Remove weak ciphers, for example with the Mozilla configuration generator.
+      - Check the logs for old clients that still need an update.
+    effort: hours
+    owner: Infrastructure team
+    reference: https://ssl-config.mozilla.org/
+
+  - match:
+      - {module: nuclei, name: '(security|missing).{0,10}header|\bhsts\b|content.security.policy|x.frame.options|clickjack|cookie|subresource'}
+    title: Add the missing browser protections
+    risk: The browser is not told to block some common attacks on your visitors.
+    steps:
+      - Add Strict-Transport-Security, X-Content-Type-Options and a Content-Security-Policy with frame-ancestors.
+      - Mark session cookies as Secure, HttpOnly and SameSite.
+      - Set them in the CDN or web server, so that every site gets them.
+      - Test the site, because a strict Content-Security-Policy can break pages.
+    effort: hours
+    owner: Web team
+    reference: https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html
+
+  - match:
+      - {module: nuclei, name: '\bssh\b|openssh'}
+    title: Harden the SSH server
+    risk: SSH on the internet is attacked all day with guessed passwords.
+    steps:
+      - Allow SSH only from the VPN or known addresses.
+      - Turn off password login and use keys.
+      - Remove old key exchange methods and ciphers, and update the server.
+    effort: hours
+    owner: Infrastructure team
+
+  - match:
+      - {module: nuclei, name: '\b(rdp|smb|snmp|ftp|telnet|vnc|ldap|rsync|nfs|mysql|mssql|postgres\w*|oracle)\b'}
+    title: Close the exposed network service
+    risk: This service is made for internal networks and is a common way in for attackers.
+    steps:
+      - Ask who uses it from outside, and block it in the firewall if nobody does.
+      - Move the access that remains to the VPN or an address list.
+      - Update the service and change its passwords.
+    effort: hours
+    owner: Infrastructure team
+
+  - match:
+      - {module: nuclei, name: '\b(setup|install(er|ation)?)\b.*\b(page|wizard|exposed|accessible)\b|accessible.*\bsetup\b'}
+    title: Close the public setup page
+    risk: A setup page can let anyone change this application or take it over.
+    steps:
+      - Block the page from the internet now.
+      - Remove the setup or installer folder, as the vendor describes.
+      - Check the application's settings and accounts for changes you did not make.
+    effort: minutes
+    owner: Infrastructure
+
+  - match:
+      - {module: nuclei, name: '\b(metrics|prometheus|actuator|server.?status|phpinfo|debug|pprof|profiler|kibana|grafana)\b'}
+    title: Hide the internal monitoring data
+    risk: Internal names, versions and traffic help an attacker plan the next step.
+    steps:
+      - Limit the page to your monitoring server or the VPN.
+      - Check whether it showed passwords or tokens, and replace any it did.
+      - Turn off debug pages in production.
+    effort: hours
+    owner: Infrastructure
+
+  - match:
+      - {module: nuclei, name: '\b(panel|login|admin|dashboard|console|portal)\b'}
+    title: Hide the admin login
+    risk: A public admin page invites password guessing, and exposes the next flaw in the product to everyone.
+    steps:
+      - Put the page behind the VPN, single sign-on or an address list.
+      - Require multi-factor login.
+      - Update the product and check that default accounts are gone.
+    effort: hours
+    owner: Infrastructure team
+
+  - match:
+      - {module: nuclei, name: '\b(caa|dnssec|dns)\b'}
+    title: Review the DNS setting
+    risk: This DNS setting is mostly useful to know and is rarely a weakness by itself.
+    steps:
+      - Compare the record with what you expect.
+      - Correct it, for example with a CAA record that names your certificate authority.
+      - Accept this finding if the record is intended.
+    effort: minutes
+    owner: DNS team
+
+# Used when nothing above matches.
+fallback:
+  CRITICAL:
+    title: Contain this now
+    risk: The scanner rates this as critical, so assume that attackers can use it today.
+    steps:
+      - Limit access to the affected host until you know more.
+      - Confirm the finding by hand with its details.
+      - Install the vendor's fix or change the configuration.
+      - Search the logs for signs of abuse.
+    effort: days
+    owner: Security team
+  HIGH:
+    title: Confirm and fix this week
+    risk: The scanner rates this as a serious weakness that attackers may be able to use.
+    steps:
+      - Confirm the finding by hand with its details.
+      - Limit access to the affected service if the fix takes time.
+      - Install the vendor's fix or change the configuration.
+      - Check other systems for the same problem.
+    effort: hours
+    owner: Security team
+  MEDIUM:
+    title: Confirm and plan a fix
+    risk: This weakness helps an attacker, often together with another one.
+    steps:
+      - Confirm the finding by hand with its details.
+      - Fix it in the next maintenance window.
+      - Check other systems for the same problem.
+    effort: hours
+    owner: Owner of the system
+  LOW:
+    title: Fix with regular maintenance
+    risk: This weakness gives an attacker little on its own.
+    steps:
+      - Check if the affected service still needs to be public.
+      - Fix it with the next regular update, or accept it with a reason.
+    effort: hours
+    owner: Owner of the system
+  INFO:
+    title: Check that this is intended
+    risk: This is information about what is visible from outside and may not be a problem.
+    steps:
+      - Check that the owner knows about it and that it should be public.
+      - Accept the finding if it is intended, or remove the service if not.
+    effort: minutes
+    owner: Owner of the system

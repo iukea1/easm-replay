@@ -41,3 +41,13 @@ jobs:
       - run: docker compose --profile scan build collector
       - name: BBOT and easm both work inside the collector image
         run: docker compose run --rm -T --no-deps --entrypoint sh collector -c 'bbot --version && easm --help >/dev/null && echo ok'
+
+  scanner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate, scanner and checks against the real BBOT
+        run: make test-scanner
+      - name: End to end, in a network without a way out
+        run: tests/lab.sh

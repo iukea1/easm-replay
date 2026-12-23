@@ -11,7 +11,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install '.[web]' \
  && useradd --system --uid 10001 --create-home easm \
- && mkdir -p /data/evidence && chown -R easm:easm /data
+ && mkdir -p /data/evidence /spool && chown -R easm:easm /data /spool
 
 COPY migrations ./migrations
 COPY examples ./examples
@@ -32,5 +32,6 @@ USER root
 RUN pip install '.[test]'
 USER easm
 COPY --chown=easm:easm tests ./tests
+COPY compose.yaml ./
 ENTRYPOINT ["python", "-m", "unittest"]
 CMD ["discover", "-s", "tests", "-v"]
