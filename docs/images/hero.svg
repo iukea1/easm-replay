@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-labelledby="t d">
-  <title id="t">easm-replay: collect evidence once, reinterpret it safely</title>
+  <title id="t">easm-replay: scan once, keep the evidence, re-read it whenever your tools improve</title>
   <desc id="d">Scanners touch targets once and write immutable evidence. Replay reads that evidence to build new versioned projections without contacting any target.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -34,7 +34,7 @@
   <rect width="1200" height="470" rx="22" fill="url(#grid)" opacity="0.55"/>
 
   <text x="56" y="78" class="h1">easm-replay</text>
-  <text x="56" y="112" class="sub">Collect attack-surface evidence once. Reinterpret it safely, as many times as you need.</text>
+  <text x="56" y="112" class="sub">Find what you expose. Fix the worst first. Prove it is gone.</text>
 
   <!-- replay zone -->
   <rect x="404" y="150" width="752" height="262" rx="18" fill="#2dd4bf" fill-opacity="0.04" stroke="#2dd4bf" stroke-opacity="0.55" stroke-dasharray="7 6"/>
@@ -52,7 +52,7 @@
       <path d="M0 0L18 -10" stroke="#fbbf24" stroke-width="2"/>
     </g>
     <text x="24" y="74" class="ct">Scanners touch targets</text>
-    <text x="24" y="98" class="cb">BBOT · ProjectDiscovery</text>
+    <text x="24" y="98" class="cb">BBOT and our own checks</text>
     <text x="24" y="132" class="cb">Run on a schedule and</text>
     <text x="24" y="152" class="cb">write everything they saw.</text>
     <rect x="24" y="170" width="186" height="26" rx="13" fill="#fbbf24" fill-opacity="0.12"/>
@@ -100,5 +100,5 @@
     </g>
   </g>
 
-  <text x="56" y="446" class="cb" fill="#64748b">Better parser? Replay old evidence into a candidate, compare it with the active inventory, then promote it atomically.</text>
+  <text x="56" y="446" class="cb" fill="#64748b">Better parser? Replay the evidence you already have, compare the result with today's, then switch. Nobody gets scanned again.</text>
 </svg>

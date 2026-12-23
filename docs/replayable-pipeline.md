@@ -1,6 +1,13 @@
 # Replayable discovery pipeline
 
-**Separate discovering infrastructure from interpreting it.** BBOT and ProjectDiscovery collect evidence; the application turns that evidence into an inventory, relationships, ownership assessments and findings. Improving the application never requires re-running the scanners.
+**Scan once. Re-read what you found as often as your tools improve.**
+
+Most of what an attack surface tool tells you is interpretation: which hosts belong together, who owns them, which finding matters. Interpretation gets better with every release. The internet it describes keeps changing too, so a rescan with a better tool mixes two questions: what changed out there, and what changed in here?
+
+This design keeps them apart. Scanners record what they observed, and that evidence is never overwritten. The application turns it into an inventory, relationships, ownership assessments and findings, and can do so again from the start whenever it improves. Because old and new results come from the same evidence, any difference between them comes from the software.
+
+> [!NOTE]
+> This page describes the target design. Today, BBOT is the only scanner, every replay is a full rebuild with one pipeline version, and there is no automated rollback. The [README](../README.md#know-before-you-rely-on-it) lists the current limits, and [setup.md](setup.md#replay-from-the-command-line) shows the commands that work now.
 
 ## Architecture
 
