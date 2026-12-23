@@ -117,7 +117,7 @@ flowchart LR
 
 The scanner talks to servers that may be hostile, so it gets nothing but its job: no database, evidence, passwords or Docker, and private addresses are blocked. It exits after every job and starts again with empty temporary folders. The worker treats what comes back as hostile too.
 
-A run keeps BBOT's events, its logs, the pictures, what our own checks found and which modules really ran. An issue is `fixed` only if the same module looked at the same place again and it was gone. If a module crashed, a log is missing or a server didn't answer, it stays open.
+A run keeps BBOT's events, its logs, the pictures, what our own checks found and which modules really ran. An issue is `fixed` only if the same module looked at the same place again and it was gone. If a module crashed, a log is missing or a server didn't answer, it stays open. The same goes for a public source that didn't answer a question, and the scan shows it as a blind spot.
 
 After a scan, the results go live by themselves, unless the processing version changed or something could not be read. Then an admin decides under *Settings → Inventory*.
 
