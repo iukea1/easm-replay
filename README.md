@@ -209,3 +209,7 @@ Immutable compressed local/S3 evidence adapters, checksums and counts, restartab
 No ProjectDiscovery adapter, full BBOT event interpretation beyond DNS names and IPs (other BBOT events are retained but not yet turned into assets), scheduler, web UI, finding engine, ownership assessment persistence, full graph lifecycle, S3 reconciler, manifest writer, automated alert delivery, or live dual-ingestion. Registration is a trusted offline import, not lossless scanner collection (it parses and reserializes JSON). No production tenant authorization or RLS: tenant IDs must be supplied by a trusted operator; do not expose this CLI to untrusted users. No automated rollback of a retired projection. Pipeline version is a manually maintained constant and does not pin code hashes. No hard network sandbox. Evidence chunks are read into memory, and chunk sizes must be bounded by operators. S3 write/catalog registration is not atomic; orphan recovery is manual. PostgreSQL and AWS integration are not verified unless explicitly listed in test results. Read [docs/architecture.md](docs/architecture.md) for the intended production design.
 
 PostgreSQL integration is verified: see [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md). AWS/S3 is not.
+
+## License
+
+[MIT](LICENSE). BBOT is a separate project with its own license.
