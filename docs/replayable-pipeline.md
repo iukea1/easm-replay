@@ -144,7 +144,7 @@ Interpretation changes must not fire new-exposure alerts.
 - **Production-grade evidence collection:** native BBOT and ProjectDiscovery output, lossless preservation, scan manifests and automated S3 reconciliation.
 - **Provider API keys through BBOT module configuration** (Shodan and other third-party sources).
 - **Historical reconstruction:** what the attack surface looked like on any past date, and what was known then versus discovered later.
-- **Regression corpus:** sanitized, authorized historical evidence in CI to catch regressions in discovery, attribution, relationships, false positives, runtime and memory.
+- **Regression corpus:** sanitized, authorized historical evidence in CI to catch regressions in discovery, attribution, relationships, false positives, runtime and memory. Today there is a small made-up one, for [ownership answers](ownership-accuracy.md#the-check-in-ci) only.
 
 > [!NOTE]
 > **Decision:** immutable evidence plus versioned, rebuildable PostgreSQL projections. No Kafka, Spark, Redis, separate graph database or workflow orchestrator initially.

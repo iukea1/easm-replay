@@ -1,0 +1,446 @@
+{
+ "format": 1,
+ "tenant": "synthetic",
+ "target": "corpus",
+ "scoring": "ownership-2",
+ "evidence": {
+  "scans": 2,
+  "last_scan": "2026-01-18T00:00:00Z",
+  "day": "2026-01-20"
+ },
+ "groups": {
+  "asserted": {
+   "labels": 43,
+   "yours": 23,
+   "not_yours": 20,
+   "precision": {
+    "count": 12,
+    "of": 13,
+    "rate": null,
+    "low": null,
+    "high": null
+   },
+   "found": {
+    "count": 12,
+    "of": 23,
+    "rate": null,
+    "low": null,
+    "high": null
+   },
+   "left": {
+    "count": 30,
+    "of": 43,
+    "rate": 0.698,
+    "low": 0.549,
+    "high": 0.814
+   },
+   "states": {
+    "verified": {
+     "yes": 12,
+     "no": 1
+    },
+    "unsure": {
+     "yes": 10,
+     "no": 19
+    },
+    "vendor": {
+     "yes": 1,
+     "no": 0
+    }
+   }
+  },
+  "answered": {
+   "labels": 0,
+   "yours": 0,
+   "not_yours": 0,
+   "precision": {
+    "count": 0,
+    "of": 0,
+    "rate": null,
+    "low": null,
+    "high": null
+   },
+   "found": {
+    "count": 0,
+    "of": 0,
+    "rate": null,
+    "low": null,
+    "high": null
+   },
+   "left": {
+    "count": 0,
+    "of": 0,
+    "rate": null,
+    "low": null,
+    "high": null
+   },
+   "states": {}
+  }
+ },
+ "wrong": [
+  {
+   "host": "192.0.2.50",
+   "score": 100,
+   "why": [
+    "In your permission, as part of 192.0.2.0/26",
+    "It answered in a recent scan",
+    "Its address is in your network 192.0.2.0/26"
+   ],
+   "scope": "inside",
+   "seed": true,
+   "group": "asserted",
+   "source": "synthetic corpus, reassigned address"
+  }
+ ],
+ "assets": [
+  {
+   "host": "192.0.2.17",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "192.0.2.50",
+   "answer": "no",
+   "source": "synthetic corpus, reassigned address",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "api.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "app.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "attic.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, quiet",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "bakery-neighbour.test",
+   "answer": "no",
+   "source": "synthetic corpus, shared hosting",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 25
+  },
+  {
+   "host": "beta.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, dangling name",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 10
+  },
+  {
+   "host": "blog.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, shared hosting",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "campaign.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, dangling name",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 50
+  },
+  {
+   "host": "careers.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind a CNAME",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 50
+  },
+  {
+   "host": "ci.example-labs.test",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "data.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, cloud, in the account",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "docs.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind a CNAME",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 50
+  },
+  {
+   "host": "events.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind an address",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "example-brand.test",
+   "answer": "yes",
+   "source": "synthetic corpus, related domain",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 25
+  },
+  {
+   "host": "example-event-agency.test",
+   "answer": "no",
+   "source": "synthetic corpus, related domain",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 25
+  },
+  {
+   "host": "example-labs.test",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "example-shop.test",
+   "answer": "yes",
+   "source": "synthetic corpus, related domain",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 55
+  },
+  {
+   "host": "example-sold.test",
+   "answer": "no",
+   "source": "synthetic corpus, related domain",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 55
+  },
+  {
+   "host": "example-subsidiary.test",
+   "answer": "yes",
+   "source": "synthetic corpus, related domain",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 45
+  },
+  {
+   "host": "example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "garage-neighbour.test",
+   "answer": "no",
+   "source": "synthetic corpus, shared hosting",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 25
+  },
+  {
+   "host": "git.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "help.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind a CNAME",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 50
+  },
+  {
+   "host": "img.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, cloud, in the account",
+   "group": "asserted",
+   "state": "vendor",
+   "score": 60
+  },
+  {
+   "host": "intranet.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, quiet",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "jubilee.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, shared hosting",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "lab.example-labs.test",
+   "answer": "yes",
+   "source": "synthetic corpus, cloud, not in the account",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 40
+  },
+  {
+   "host": "learn.example-labs.test",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind a CNAME",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 50
+  },
+  {
+   "host": "legacy.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, off limits",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 40
+  },
+  {
+   "host": "mail.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "news.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind a CNAME",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 50
+  },
+  {
+   "host": "old-api.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, cloud, not in the account",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 40
+  },
+  {
+   "host": "portal-group.test",
+   "answer": "no",
+   "source": "synthetic corpus, related domain",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 25
+  },
+  {
+   "host": "printer.example-labs.test",
+   "answer": "yes",
+   "source": "synthetic corpus, quiet",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "promo.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, dangling name",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 0
+  },
+  {
+   "host": "shop.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, cloud, in the account",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "status.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind a CNAME",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 50
+  },
+  {
+   "host": "summer.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, shared hosting",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "survey.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, vendor behind an address",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 60
+  },
+  {
+   "host": "trial.example.com",
+   "answer": "no",
+   "source": "synthetic corpus, cloud, not in the account",
+   "group": "asserted",
+   "state": "unsure",
+   "score": 40
+  },
+  {
+   "host": "vpn.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  },
+  {
+   "host": "www.example.com",
+   "answer": "yes",
+   "source": "synthetic corpus, own server",
+   "group": "asserted",
+   "state": "verified",
+   "score": 100
+  }
+ ],
+ "not_measured": {
+  "unseen": 0,
+  "entered": 0,
+  "contradicted": []
+ }
+}

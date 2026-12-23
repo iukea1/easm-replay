@@ -24,6 +24,14 @@ Run again the same day on x86_64 Linux (kernel 6.8, Docker 29.10.1), without emu
 | Gate, scanner and checks inside the BBOT image | 164 tests: all pass, 8 skipped |
 | Real BBOT scans in a network without a way out (`make lab`) | 36 of 36 checks |
 
+After `easm-admin accuracy` was added, on the same Linux machine:
+
+| Check | Result |
+|---|---|
+| Test suite, split into parallel runs | 998 tests: no failures, 42 skipped. The three test files that need BBOT were not run again |
+| `easm-admin accuracy` in Docker on the made-up company | report, JSON, a file of labels and a baseline all work |
+| Its measurement on real customers | not done. The numbers in [ownership-accuracy.md](ownership-accuracy.md) come from made-up hosts |
+
 **Not verified:** `standard` and `full` scans against public sources from start to finish, proof of a real domain, S3, real Jira, ServiceNow, GitHub, Slack, Splunk or Elastic accounts, a real Ollama model, and the service behind an HTTPS proxy.
 
 ## Before accounts (2026-12-06, version 0.2.0)
