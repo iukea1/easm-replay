@@ -1,9 +1,10 @@
 """Which assets are ours, where the next scan starts, and who closes what."""
 import copy
 import datetime as dt
+import itertools
 import unittest
 
-from easm.recon import KitError, assets, model, owners, scope
+from easm.recon import KitError, assets, model, owners, ranges, scope
 
 NOW = dt.datetime(2029, 1, 1, tzinfo=dt.timezone.utc)
 
@@ -24,25 +25,212 @@ def judge(*rows, issues=(), domains=(), marks=None, **scope_):
 
 
 class AssetsTest(unittest.TestCase):
-    def test_confidence(self):
-        for about, score, state in (
-            ({}, 80, 'verified'),
-            ({'cloud': {'verdict': 'yours'}}, 100, 'verified'),
-            ({'cloud': {'verdict': 'missing'}}, 60, 'unsure'),
-            ({'cloud': {'verdict': 'dangling'}}, 30, 'unsure'),
-            ({'cloud': {'verdict': 'unknown'}}, 80, 'verified'),
-            ({'ips': []}, 60, 'unsure'),
-            ({'last_seen': '2028-06-01T00:00:00Z'}, 60, 'unsure'),
-            ({'last_seen': None}, 60, 'unsure'),
+    def test_the_name_and_the_server_are_judged_apart(self):
+        away = {'ips': ['203.0.113.9']}  # not in a network of the permission
+        for about, state, name, server, seed in (
+            ({}, 'verified', 'yours', 'yours', True),  # its address is in the approved network
+            (away, 'unsure', 'yours', 'unsure', True),
+            ({**away, 'cloud': {'verdict': 'yours'}}, 'verified', 'yours', 'yours', True),
+            ({**away, 'cloud': {'verdict': 'missing'}}, 'unsure', 'yours', 'unsure', False),
+            ({**away, 'cloud': {'verdict': 'dangling'}}, 'unsure', 'yours', 'unsure', False),
+            ({**away, 'cloud': {'verdict': 'unknown'}}, 'unsure', 'yours', 'unsure', True),
+            ({**away, 'cloud': {'verdict': 'shared'}}, 'vendor', 'yours', 'vendor', True),
+            ({'cloud': {'verdict': 'missing'}}, 'unsure', 'yours', 'unsure', False),  # the evidence disagrees
+            ({'ips': ['192.0.2.1', '203.0.113.9']}, 'unsure', 'yours', 'unsure', True),
+            ({'ips': []}, 'unsure', 'yours', 'unsure', False),
+            ({'last_seen': '2028-06-01T00:00:00Z'}, 'unsure', 'yours', 'unsure', False),
+            ({'last_seen': None}, 'unsure', 'yours', 'unsure', False),
         ):
             with self.subTest(about):
                 mine = judge(row('www.acme.com', **about))['www.acme.com']
-                self.assertEqual((mine['score'], mine['state'], mine['seed']), (score, state, state == 'verified'))
+                self.assertEqual((mine['state'], mine['name'], mine['server'], mine['seed']),
+                                 (state, name, server, seed))
+                self.assertEqual(mine['score'] >= assets.AUTO, state == 'verified')
                 self.assertIn('In your permission, as part of acme.com', mine['why'])
+                self.assertGreater(len(mine['why']), 1)
+
+    def test_a_forgotten_name_at_a_strangers_server_is_not_verified(self):
+        mine = judge(row('old-promo.acme.com', ips=['203.0.113.9'], ports=[443]))['old-promo.acme.com']
+        self.assertEqual((mine['state'], mine['name'], mine['server']), ('unsure', 'yours', 'unsure'))
+        self.assertIn('Nothing shows yet whose server it is', mine['why'])
+        self.assertTrue(mine['seed'])  # the name is ours, so discovery still starts there
+
+    def test_names_that_lead_to_vendors(self):
+        for target, state, reason in (
+            ('acme.myshopify.com', 'vendor', 'It points to acme.myshopify.com, a service of someone else'),
+            ('d1.cloudfront.net', 'vendor', 'It points to d1.cloudfront.net, which stands in front of many customers'),
+            ('acme.com.edgekey.net', 'vendor', 'in front of many customers'),
+            # Somebody's own part of a cloud: whose, only an export of the account can tell.
+            ('web-1.eu-west-1.elb.amazonaws.com', 'unsure', 'at AWS (load balancer), in an unknown account'),
+            ('ec2-203-0-113-9.compute-1.amazonaws.com', 'unsure', 'not known as yours'),
+            ('acme.duckdns.org', 'unsure', 'not known as yours'),  # anyone's machine at home
+            ('promo.agency.com', 'unsure', 'It points to promo.agency.com, a domain that is not known as yours'),
+            ('notmyshopify.com', 'unsure', 'not known as yours'),
+            ('web.acme.com', 'unsure', 'Nothing shows yet whose server it is'),  # an alias within the domain
+        ):
+            with self.subTest(target):
+                mine = judge(row('shop.acme.com', ips=[target, '203.0.113.9']))['shop.acme.com']
+                self.assertEqual((mine['state'], mine['name'], mine['seed']), (state, 'yours', True))
+                self.assertIn(reason, '. '.join(mine['why']))
+
+    def test_a_vendor_behind_which_your_account_was_found_is_yours(self):
+        found = judge(row('cdn.acme.com', ips=['d1.cloudfront.net', '203.0.113.9'], cloud={'verdict': 'yours'}),
+                      row('shop.acme.com', ips=['acme.myshopify.com'], ports=[443], cloud={'verdict': 'yours'}))
+        self.assertEqual(found['cdn.acme.com']['state'], 'verified')
+        # The account still lists the name, but DNS leads elsewhere by now.
+        self.assertEqual(found['shop.acme.com']['state'], 'unsure')
+
+    def test_a_name_that_points_to_nothing_needs_a_person(self):
+        mine = judge(row('gone.acme.com', ips=['acme.herokuapp.com']))['gone.acme.com']
+        self.assertEqual((mine['state'], mine['server']), ('unsure', 'unsure'))
+        self.assertIn('It points to acme.herokuapp.com, which has no address', mine['why'])
+        self.assertTrue(mine['seed'])  # the next scan has to look for a takeover there
+
+    def test_shared_addresses_are_the_providers(self):
+        def at(ips, **providers):
+            known = {ip: {'provider': 'cloudflare' if shared else 'aws', 'region': '', 'shared': shared}
+                     for ip, shared in zip(ips, providers.values())}
+            return judge(row('www.acme.com', ips=ips, evidence={'providers': known}))['www.acme.com']
+
+        mine = at(['203.0.113.1', '203.0.113.2'], a=True, b=True)
+        self.assertEqual(mine['state'], 'vendor')
+        self.assertIn('Behind Cloudflare addresses that many customers share', mine['why'])
+        mine = at(['203.0.113.1'], a=False)
+        self.assertEqual(mine['state'], 'unsure')
+        self.assertIn('Runs at AWS, in an unknown account', mine['why'])
+        self.assertEqual(at(['203.0.113.1', '203.0.113.2'], a=True)['state'], 'unsure')  # one of them is not shared
+
+    def test_discovery_reaches_as_far_as_before(self):
+        """Names started a scan when 60 points for the permission, 20 for an answer and the warnings made 80."""
+        cases = itertools.product(
+            ([], ['192.0.2.1'], ['203.0.113.9'], ['acme.myshopify.com'], ['x.agency.com', '203.0.113.9']),
+            ([], [443]), ('2028-12-30T00:00:00Z', '2028-06-01T00:00:00Z', None),
+            (None, 'yours', 'missing', 'dangling', 'shared', 'unknown'), (False, True))
+        for ips, ports, seen, verdict, takeover in cases:
+            points = 60 + 20 * bool(seen and seen > '2028-12' and (ips or ports))
+            points += {'yours': 20, 'missing': -20, 'dangling': -50}.get(verdict, 0)
+            points -= 50 * (takeover and verdict != 'dangling')
+            old = points >= 80 and bool(seen and seen > '2028-12' and (ips or ports))
+            with self.subTest(ips=ips, ports=ports, seen=seen, verdict=verdict, takeover=takeover):
+                issues = [{'host': 'a.acme.com', 'name': 'Subdomain takeover'}] if takeover else []
+                about = {'ips': ips, 'ports': ports, 'last_seen': seen, 'cloud': verdict and {'verdict': verdict}}
+                self.assertEqual(judge(row('a.acme.com', **about), issues=issues)['a.acme.com']['seed'], old)
+
+    def test_an_unknown_domain_behind_a_shared_address_is_a_question(self):
+        """Such a domain may have expired and belong to a stranger by now, who also gets a shared address."""
+        about = {'ips': ['old.agency.com', '203.0.113.9'], 'cloud': {'verdict': 'shared'}}
+        mine = judge(row('a.acme.com', **about))['a.acme.com']
+        self.assertEqual((mine['state'], mine['server']), ('unsure', 'unsure'))
+        about['evidence'] = {'known': ['old.agency.com']}
+        self.assertEqual(judge(row('a.acme.com', **about))['a.acme.com']['state'], 'vendor')
+
+    def test_what_belongs_to_a_supplier_is_the_suppliers(self):
+        for ips, suppliers in ((['pay.fast.com', '203.0.113.9'], {'pay.fast.com': 'fastpay'}),
+                               (['203.0.113.9'], {'203.0.113.9': 'fastpay'})):
+            with self.subTest(ips):
+                mine = judge(row('pay.acme.com', ips=ips, evidence={'suppliers': suppliers}))['pay.acme.com']
+                self.assertEqual((mine['state'], mine['server'], mine['seed']), ('vendor', 'vendor', True))
+                self.assertIn('It leads to your supplier fastpay', mine['why'])
+
+    def test_a_certificate_is_a_hint_and_never_enough(self):
+        def hint(*certificates, **about):
+            about = {'ips': ['203.0.113.9'], **about}
+            return judge(row('www.acme.com', **about, evidence={'certificates': list(certificates)}))['www.acme.com']
+
+        none = hint()
+        ours = hint({'org': 'Acme Inc.', 'ours': True, 'domains': ['acme.com']})
+        other = hint({'org': 'Agency Ltd', 'ours': False, 'domains': ['agency.com']})
+        self.assertEqual({m['state'] for m in (none, ours, other)}, {'unsure'})
+        self.assertTrue(other['score'] < none['score'] < ours['score'] < assets.AUTO)
+        self.assertIn('Its certificate was issued to Acme Inc., a company of yours', ours['why'])
+        self.assertIn('Its certificate was issued to Agency Ltd', other['why'])
+        self.assertIn('Its certificate names other domains only', other['why'])
+        self.assertEqual(hint({'org': 'Agency Ltd', 'ours': False, 'domains': []}, ips=['192.0.2.1'])['state'],
+                         'verified')  # the network outweighs it
+
+    def test_a_domain_that_nobody_proved(self):
+        evidence = {'unproven': ['acme.com']}
+        found = judge(row('www.acme.com', evidence=evidence), row('192.0.2.1', evidence=evidence))
+        mine = found['www.acme.com']
+        self.assertEqual((mine['state'], mine['name'], mine['server'], mine['seed']),
+                         ('unsure', 'unsure', 'yours', False))
+        self.assertIn('Nobody has proven control of acme.com', mine['why'])
+        self.assertEqual(found['192.0.2.1']['state'], 'verified')
+        # Without proof of the network, an address in it says nothing.
+        mine = judge(row('www.acme.com', evidence={'unproven': ['192.0.2.0/24']}))['www.acme.com']
+        self.assertEqual((mine['state'], mine['name'], mine['server']), ('unsure', 'yours', 'unsure'))
+
+    def test_an_address_off_limits_is_no_sign(self):
+        mine = judge(row('www.acme.com'), blacklist=['192.0.2.1'])['www.acme.com']
+        self.assertEqual((mine['state'], mine['server']), ('unsure', 'unsure'))
 
     def test_a_takeover_needs_a_person(self):
         issue = {'host': 'promo.acme.com', 'name': 'Dangling CNAME, probable subdomain takeover'}
-        self.assertEqual(judge(row('promo.acme.com'), issues=[issue])['promo.acme.com']['state'], 'unsure')
+        for about in ({}, {'ips': ['acme.myshopify.com', '203.0.113.9']}, {'cloud': {'verdict': 'yours'}}):
+            with self.subTest(about):
+                mine = judge(row('promo.acme.com', **about), issues=[issue])['promo.acme.com']
+                self.assertEqual((mine['state'], mine['server'], mine['seed']), ('unsure', 'unsure', False))
+                self.assertIn('Somebody else may control what it points to', mine['why'])
+
+    def test_no_evidence_is_a_question(self):
+        mine = judge(row('stranger.com', ips=[], last_seen=None))['stranger.com']
+        self.assertEqual((mine['state'], mine['name'], mine['server'], mine['score'], mine['seed']),
+                         ('unsure', 'unsure', 'unsure', 0, False))
+
+    def test_evidence_alone_never_rejects(self):
+        issue = {'host': 'a.acme.com', 'name': 'Subdomain takeover'}
+        evidence = {'unproven': ['acme.com'], 'certificates': [{'org': 'B', 'ours': False, 'domains': ['b.com']}]}
+        mine = judge(row('a.acme.com', ips=['x.b.com'], cloud={'verdict': 'missing'}, evidence=evidence),
+                     issues=[issue])['a.acme.com']
+        self.assertEqual((mine['state'], mine['score']), ('unsure', 0))
+
+    def test_people_overrule_every_kind_of_evidence(self):
+        vendor = {'ips': ['acme.myshopify.com', '203.0.113.9']}
+        for answer, state, seed in (('yes', 'confirmed', True), ('no', 'rejected', False)):
+            for about in ({}, vendor, {'cloud': {'verdict': 'missing'}}, {'evidence': {'unproven': ['acme.com']}}):
+                with self.subTest(answer=answer, about=about):
+                    marks = assets.mark({}, allowed(), ['a.acme.com'], mine=answer)
+                    mine = judge(row('a.acme.com', **about), marks=marks)['a.acme.com']
+                    self.assertEqual((mine['state'], mine['seed']), (state, seed))
+
+    def test_the_order_of_the_evidence_does_not_matter(self):
+        certificates = [{'org': 'Acme', 'ours': True, 'domains': ['acme.com']},
+                        {'org': 'B', 'ours': False, 'domains': ['b.com']}]
+        ips = ['x.agency.com', 'acme.myshopify.com', '203.0.113.9', '192.0.2.1']
+        first, second = (
+            judge(row('a.acme.com', ips=ips[::way], evidence={'certificates': certificates[::way]})) for way in (1, -1))
+        self.assertEqual(first, second)
+
+    def test_evidence_does_not_stay_in_the_row(self):
+        rows = assets.judge(allowed(), [row('a.acme.com', evidence={'unproven': []})], [], [], {}, NOW)
+        self.assertNotIn('evidence', rows[0])
+        self.assertIsInstance(assets.SCORING, str)
+
+    def test_gather_collects_what_the_target_knows(self):
+        supplier = scope.Scope('fastpay', 'Jo', NOW.date(), ['fast.com', '203.0.113.0/28'], kind='supplier')
+        sister = scope.Scope('sister', 'Jo', NOW.date(), ['sister.com'])
+        lists = ranges.Ranges({'cloudflare': ranges.table([('198.51.100.0/24', '', True)])})
+        companies = [{'name': 'Acme, Inc.', 'status': 'owned'}, {'name': 'Sold Ltd', 'status': 'sold'}]
+        certificates = [{'host': 'a.acme.com', 'org': 'ACME', 'domains': ['acme.com']},
+                        {'host': 'a.acme.com', 'org': 'Sold', 'domains': []}, {'host': 'b.acme.com', 'org': 'X'}]
+        rows = [row('a.acme.com', ips=['pay.fast.com', 'x.sister.com', '203.0.113.3', '198.51.100.7', '192.0.2.1'])]
+        found = assets.gather(rows, {'tracked.acme.com': {}}, certificates=certificates, companies=companies,
+                              others=[supplier, sister], ranges=lists, unproven=['acme.com'])
+        self.assertEqual([r['host'] for r in found], ['a.acme.com', 'tracked.acme.com'])
+        self.assertEqual(found[0]['evidence'], {
+            'unproven': ['acme.com'], 'suppliers': {'pay.fast.com': 'fastpay', '203.0.113.3': 'fastpay'},
+            'known': ['x.sister.com'],
+            'providers': {'198.51.100.7': {'provider': 'cloudflare', 'region': '', 'shared': True}},
+            'certificates': [{'org': 'ACME', 'ours': True, 'domains': ['acme.com']},
+                             {'org': 'Sold', 'ours': False, 'domains': []}]})
+        self.assertEqual(found[1]['evidence']['unproven'], ['acme.com'])
+        # Without a list of companies, the name on a certificate says nothing.
+        found = assets.gather(rows, {}, certificates=certificates)
+        self.assertEqual([c['ours'] for c in found[0]['evidence']['certificates']], [None, None])
+
+    def test_another_target_of_yours_is_no_stranger(self):
+        about = {'ips': ['x.sister.com', '203.0.113.9'], 'evidence': {'known': ['x.sister.com']}}
+        self.assertNotIn('not known as yours', '. '.join(judge(row('a.acme.com', **about))['a.acme.com']['why']))
 
     def test_people_overrule_the_score(self):
         marks = assets.mark({}, allowed(), ['www.acme.com'], mine='no')
@@ -68,7 +256,10 @@ class AssetsTest(unittest.TestCase):
                    {'domain': 'cub.com', 'certainty': 'possible', 'why': ['Hint', 'Hint 2']}]
         found = judge(domains=domains, marks=marks)
         self.assertEqual({h: (m['score'], m['state'], m['seed']) for h, m in found.items()}, {
-            'shop.fox.com': (85, 'verified', False), 'cub.com': (40, 'unsure', False), 'den.com': (0, 'unsure', False)})
+            'shop.fox.com': (55, 'unsure', False), 'cub.com': (25, 'unsure', False), 'den.com': (0, 'unsure', False)})
+        said = [{'domain': 'fox.com', 'certainty': 'yours', 'why': ['You entered it for Fox']}]
+        mine = judge(domains=said, marks=marks)['shop.fox.com']  # its name is ours, but no scan has seen a server
+        self.assertEqual((mine['name'], mine['server'], mine['state']), ('yours', 'unsure', 'unsure'))
 
     def test_suppliers_are_never_ours(self):
         supplier = allowed(kind='supplier', max_intensity='passive')

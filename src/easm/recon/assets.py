@@ -1,8 +1,18 @@
 """Which assets are ours: what people said, how sure we are, and where the next scan starts.
 
-A person can tag, confirm or reject an asset. For the rest, every sign adds or takes points,
-and from AUTO points on an asset counts as verified. Confirmed and verified assets are extra
-starting points (BBOT calls them seeds) for normal scans.
+A person can tag, confirm or reject an asset, and that always counts. For the rest, two questions are answered apart:
+
+  name    is this name (or address) ours? A proven permission says so
+  server  whose is the machine behind it? The permission can't tell, as a name can point anywhere. An approved
+          network or a cloud account shows that it is ours, and a known service or supplier that it is not
+
+Only when both are ours is the asset verified. Our name on somebody else's server is `vendor`. Everything else is
+`unsure`, a question for a person: evidence that is weak, missing or contradicts itself never decides, and nothing
+but a person's answer rejects an asset. The points say how much is known and decide nothing.
+
+Assets are extra starting points (BBOT calls them seeds) for normal scans when a person confirmed them, or when the
+name is ours and answered lately. Whose server it is doesn't matter for that, as long as nothing warns that a
+stranger may have it.
 
 Being ours is no permission. Only assets that the permission covers become seeds, and the gate checks
 that again on its own. Others are tracked, and wait until somebody adds them to a permission.
@@ -13,18 +23,35 @@ The record is {host: {mine: "yes", "no" or "", tags, at}}, only for assets that 
 import datetime as dt
 import ipaddress
 
-from . import KitError, model
+from . import KitError, cloud, model
 from .diff import VERIFY
-from .family import registered
-from .scope import HOST
+from .family import _key, registered
+from .scope import HOST, Border
 from .score import TAKEOVER
 
-AUTO = 80  # points from which nobody has to confirm
+SCORING = "ownership-2"  # change it with every change of the rules below, so that measurements can name them
+AUTO = 80  # verified assets have at least that many points, and assets that need a person have less
 RECENT = dt.timedelta(days=60)
 MAX_TRACKED, MAX_SEEDS, MAX_TAGS = 5000, 5000, 10
 ORIGINS = "origins.json"  # a file of a run: how its seeds were found in earlier scans
 LOOK_BACK = 10  # scans to search for that
-FAMILY = {"yours": 90, "likely": 70, "possible": 40}
+PROVEN, UNPROVEN = 60, 40  # points for a name in the permission
+FAMILY = {"yours": 60, "likely": 45, "possible": 25}  # and for one of a company that belongs to us
+# Services that run the machines themselves: a name that leads there is on a vendor's server, whoever has the account.
+# Only names that are sure. Clouds are missing on purpose, because a machine there can be ours (see cloud.ENDPOINTS),
+# and so are dynamic DNS names, which lead to anybody's machine.
+SERVICES = set("""
+    github.io gitlab.io bitbucket.io blogspot.com wordpress.com herokuapp.com herokudns.com herokussl.com netlify.app
+    netlify.com vercel.app vercel-dns.com pages.dev workers.dev web.app firebaseapp.com myshopify.com wixsite.com
+    wixdns.net weebly.com squarespace.com webflow.io framer.app framer.website carrd.co ghost.io substack.com
+    tumblr.com wpengine.com wpenginepowered.com pantheonsite.io kinsta.cloud notion.site gitbook.io readme.io fly.dev
+    onrender.com surge.sh railway.app readthedocs.io zendesk.com freshdesk.com atlassian.net statuspage.io
+    salesforce.com force.com service-now.com okta.com auth0.com sharepoint.com
+""".split())  # fmt: skip
+# Networks that stand in front of other servers. What is behind them can still be ours.
+EDGES = set("""
+    cdn.cloudflare.net fastly.net fastlylb.net akamaized.net edgekey.net edgesuite.net akamaiedge.net b-cdn.net
+""".split())  # fmt: skip
 
 
 def _host(text):
@@ -83,65 +110,222 @@ def forget(record, hosts):
     return data
 
 
+# What there is to go by
+
+
+def _tracked(rows, marks):
+    """The rows, and one for every asset that is tracked but in no scan."""
+    known = {row["host"] for row in rows}
+    step = {"type": "DNS_NAME", "module": "confirmed", "text": "", "label": "Added by you"}
+    blank = {"ips": [], "ports": [], "sites": [], "tech": [], "first_seen": None, "last_seen": None, "new": False,
+             "open_issues": 0, "top_score": 0, "cloud": None}  # fmt: skip
+    return rows + [{"host": h, **blank, "path": [{**step, "value": h}]} for h in sorted(set(marks) - known)]
+
+
+def gather(rows, marks, *, certificates=(), companies=(), others=(), ranges=None, unproven=()):
+    """The rows, also of tracked assets, each with the `evidence` that `judge` needs and takes away again.
+
+    `companies` are those of family.build, `others` the scopes of the SAME tenant's other targets, and `unproven` the
+    entries of the permission that nobody proved. The evidence is {
+      unproven,
+      suppliers: {address or alias: the supplier's target},
+      known: [aliases in other targets that are ours],
+      providers: {address: ranges.owner of it},
+      certificates: [{org, ours: True, False or None for "can't tell", domains}]}. Whatever is missing says nothing.
+    """
+    ours = {_key(c["name"]) for c in companies if c["status"] != "sold"}
+    issued = {}
+    for cert in certificates:
+        org = cert.get("org") or ""
+        about = {"org": org, "ours": _key(org) in ours if org and ours else None, "domains": cert.get("domains") or []}
+        if about not in (found := issued.setdefault(cert["host"], [])):
+            found.append(about)
+    anywhere = Border([entry for scope in others for entry in scope.targets])  # one look instead of one per target
+    rows = _tracked(rows, marks)
+    for row in rows:
+        places = row["ips"]
+        elsewhere = [(p, s) for p in places if anywhere.covering(p) for s in others if s.border.in_scope(p)]
+        row["evidence"] = {
+            "unproven": list(unproven),
+            "suppliers": {p: s.name for p, s in elsewhere if s.kind == "supplier"},
+            "known": sorted({p for p, s in elsewhere if s.kind != "supplier" and not cloud._is_ip(p)}),
+            "providers": {p: found for p in places if ranges and cloud._is_ip(p) and (found := ranges.owner(p))},
+            "certificates": issued.get(row["host"], []),
+        }
+    return rows
+
+
 # How sure
 
+YOURS, VENDOR, UNSURE = "yours", "vendor", "unsure"
 
-def _signs(asset, covered, related, takeovers, now):
-    """[(points, text)] for and against an asset being ours."""
-    if not covered:
-        if not related:
-            return []
-        more = [(15, text) for text in related["why"][1:2] if related["certainty"] == "likely"]
-        return [(FAMILY[related["certainty"]], related["why"][0]), *more]
-    signs = [(60, f"In your permission, as part of {covered}")]
-    seen = asset["last_seen"]
-    if seen and dt.datetime.fromisoformat(seen.replace("Z", "+00:00")) >= now - RECENT:
-        if asset["ips"] or asset["ports"] or asset["sites"]:
-            signs.append((20, "It answered in a recent scan"))
-    else:
-        signs.append((0, "No recent scan has seen it"))
-    verdict = (asset.get("cloud") or {}).get("verdict")
+
+def _name(covered, unproven, related):
+    """(whose name it is, [(points, text)])"""
+    if covered:
+        text = f"In your permission, as part of {covered}"
+        if covered in unproven:
+            return UNSURE, [(UNPROVEN, text), (0, f"Nobody has proven control of {covered}")]
+        return YOURS, [(PROVEN, text)]
+    if not related:
+        return UNSURE, []
+    more = [(10, text) for text in related["why"][1:2] if related["certainty"] == "likely"]
+    # "yours" is what a person entered. Public lists and certificates only suggest.
+    whose = YOURS if related["certainty"] == "yours" else UNSURE
+    return whose, [(FAMILY[related["certainty"]], related["why"][0]), *more]
+
+
+def _below(name, domains):
+    labels = name.split(".")
+    return any(".".join(labels[start:]) in domains for start in range(len(labels)))
+
+
+def _alias(name, evidence, border, related):
+    """What a DNS alias says about the server: (VENDOR, "edge", "stranger" or "" for nothing, points, text)."""
+    if name in evidence.get("suppliers", {}) or border.in_scope(name) or name in evidence.get("known", ()):
+        return "", 0, ""
+    known = cloud._endpoint(name)
+    if _below(name, EDGES) or known and known[1] == "CDN":
+        return "edge", 0, f"It points to {name}, which stands in front of many customers"
+    if _below(name, SERVICES):
+        return VENDOR, 0, f"It points to {name}, a service of someone else"
+    if known:
+        return "", 0, f"It points to {name} at {cloud.NAMES[known[0]]} ({known[1]}), in an unknown account"
+    if (registered(name) or name) in related:
+        return "", 0, ""
+    return "stranger", -10, f"It points to {name}, a domain that is not known as yours"
+
+
+def _server(row, allowed, related, unproven, evidence):
+    """(whose server it is, [(points, text)]) of a host that answered in a recent scan."""
+    border, verdict = allowed.border, (row.get("cloud") or {}).get("verdict")
+    places = sorted(set(row["ips"]) | ({row["host"]} if cloud._is_ip(row["host"]) else set()))
+    ips = [p for p in places if cloud._is_ip(p)]
+    aliases = [p for p in places if not cloud._is_ip(p) and p != row["host"]]
+    signs, found = [], set()
+
+    networks = {ip: border.covering(ip) for ip in ips if border.in_scope(ip)}
+    networks = {ip: network for ip, network in networks.items() if network not in unproven}
+    if ips and len(networks) == len(ips):
+        found.add(YOURS)
+        signs.append((40, f"Its address is in your network {networks[ips[0]]}"))
+    elif networks:
+        signs.append((0, "Only some of its addresses are in your networks"))
     if verdict == "yours":
-        signs.append((20, "Its address is in your cloud account"))
+        found.add(YOURS)
+        signs.append((40, "It is in your cloud account"))
     elif verdict == "missing":
+        found.add(UNSURE)
         signs.append((-20, "Its address is not in your cloud account"))
-    if verdict == "dangling" or asset["host"] in takeovers:
-        signs.append((-50, "Somebody else may control what it points to"))
+
+    if aliases and not (ips or row["ports"] or row["sites"]):
+        found.add(UNSURE)
+        signs += [(-10, f"It points to {name}, which has no address") for name in aliases]
+    else:
+        for name in aliases:
+            whose, points, text = _alias(name, evidence, border, related)
+            found.add(whose)
+            signs.append((points, text))
+    suppliers = evidence.get("suppliers", {})
+    led = {suppliers[p] for p in aliases if p in suppliers}
+    if ips and all(ip in suppliers for ip in ips):
+        led |= {suppliers[ip] for ip in ips}
+    if led:
+        found.add(VENDOR)
+        signs += [(0, f"It leads to your supplier {name}") for name in sorted(led)]
+
+    providers = {ip: evidence.get("providers", {}).get(ip) for ip in ips}
+    if ips and all(p and p["shared"] for p in providers.values()):
+        found.add("edge")
+        name = cloud.NAMES[providers[ips[0]]["provider"]]
+        signs.append((0, f"Behind {name} addresses that many customers share"))
+    elif verdict == "shared":
+        found.add("edge")
+        signs.append((0, "Behind addresses that many customers share"))
+    elif YOURS not in found and verdict != "missing":
+        names = {cloud.NAMES[p["provider"]] for p in providers.values() if p and not p["shared"]}
+        signs += [(0, f"Runs at {name}, in an unknown account") for name in sorted(names)]
+    signs += _issued(row["host"], evidence.get("certificates", ()))
+
+    if UNSURE in found or {YOURS, VENDOR} <= found:  # what contradicts itself is for a person to sort out
+        return UNSURE, signs
+    if YOURS in found:
+        return YOURS, signs
+    # Behind an edge can be anyone, also whoever registered a domain that a forgotten name still points to.
+    if VENDOR in found or "edge" in found and "stranger" not in found:
+        return VENDOR, signs
+    return UNSURE, [*signs, (0, "Nothing shows yet whose server it is")]
+
+
+def _issued(host, certificates):
+    """Hints, never proof: nobody checked who signed the certificate, and vendors hold those of their customers."""
+    signs = []
+    ours = sorted({c["org"] for c in certificates if c["ours"]})
+    others = sorted({c["org"] for c in certificates if c["ours"] is False})
+    if ours:
+        signs.append((15, f"Its certificate was issued to {ours[0]}, a company of yours"))
+    elif others:
+        signs.append((-10, f"Its certificate was issued to {others[0]}"))
+    named = [c["domains"] for c in certificates if c["domains"]]
+    if (domain := registered(host)) and named and not any(domain in domains for domains in named):
+        signs.append((-10, "Its certificate names other domains only"))
     return signs
 
 
 def judge(allowed, rows, issues, domains, marks, now=None):
     """Give every asset its `mine`, and add those that are tracked but in no scan. Returns the new list.
 
-    `marks` is the record. `rows` themselves are changed too."""
+    `marks` is the record. `rows` themselves are changed too. They come from `gather`; without its evidence, the
+    permission counts as proven and only the row and the permission speak.
+
+    `state` is confirmed or rejected (a person said so), verified, vendor or unsure. `name` is yours or unsure, and
+    `server` yours, vendor or unsure. Both say what the evidence shows, also when a person said something else."""
     now = now or dt.datetime.now(dt.timezone.utc)
     border = allowed.border
     related = {d["domain"]: d for d in domains}
     takeovers = {i["host"] for i in issues if TAKEOVER.search(f"{i['name']} {i.get('description') or ''}")}
-    known = {row["host"] for row in rows}
-    step = {"type": "DNS_NAME", "module": "confirmed", "text": "", "label": "Added by you"}
-    blank = {"ips": [], "ports": [], "sites": [], "tech": [], "first_seen": None, "last_seen": None, "new": False,
-             "open_issues": 0, "top_score": 0, "cloud": None}  # fmt: skip
-    rows = rows + [{"host": h, **blank, "path": [{**step, "value": h}]} for h in sorted(set(marks) - known)]
+    rows = _tracked(rows, marks)
     for row in rows:
-        host, said = row["host"], marks.get(row["host"], {})
+        host, said, evidence = row["host"], marks.get(row["host"], {}), row.pop("evidence", {})
+        unproven = evidence.get("unproven", ())
         refused = border.blacklisted(host)
         covered = "" if refused else border.covering(host)
-        signs = _signs(row, covered, related.get(registered(host) or host), takeovers, now)
+        name, signs = _name(covered, unproven, related.get(registered(host) or host))
+        verdict = (row.get("cloud") or {}).get("verdict")
+        seen = row["last_seen"]
+        recent = bool(seen) and dt.datetime.fromisoformat(seen.replace("Z", "+00:00")) >= now - RECENT
+        answered = recent and bool(row["ips"] or row["ports"] or row["sites"])
+        server = UNSURE
+        if answered:
+            server, more = _server(row, allowed, related, unproven, evidence)
+            alive = row["ports"] or row["sites"] or any(map(cloud._is_ip, row["ips"]))
+            signs += [(0, "It answered in a recent scan" if alive else "It was in DNS in a recent scan"), *more]
+        elif covered or signs:
+            signs.append((0, "It has no address" if recent else "No recent scan has seen it"))
+        lost = verdict == "dangling" or host in takeovers
+        if lost:
+            server = UNSURE
+            signs.append((-50, "Somebody else may control what it points to"))
         score = max(0, min(100, sum(points for points, _ in signs)))
+        ours = name == YOURS and allowed.kind != "supplier"
         answer = said.get("mine")
         if answer:
             state = "confirmed" if answer == "yes" else "rejected"
         else:
-            state = "verified" if score >= AUTO and allowed.kind != "supplier" else "unsure"
+            state = {YOURS: "verified", VENDOR: "vendor"}.get(server, "unsure") if ours else "unsure"
+            score = max(score, AUTO) if state == "verified" else min(score, AUTO - 1)
+        # The same names as before the server was judged apart, so that discovery reaches as far as it did.
+        start = ours and answered and not lost and verdict != "missing"
         row["mine"] = {
             "state": state,
             "score": score,
-            "why": [model.mask(text) for _, text in signs],
+            "why": [model.mask(text) for _, text in signs if text],
+            "name": name,
+            "server": server,
             "tags": said.get("tags", []),
             "tracked": bool(said),
             "scope": "excluded" if refused else "inside" if covered else "outside",
-            "seed": bool(covered) and state in ("confirmed", "verified") and allowed.kind != "supplier",
+            "seed": bool(covered) and allowed.kind != "supplier" and (state == "confirmed" or start and not answer),
         }
     return rows
 
@@ -150,7 +334,7 @@ def judge(allowed, rows, issues, domains, marks, now=None):
 
 
 def seeds(rows):
-    """Hosts of the confirmed and verified assets that the permission covers. People's answers come first."""
+    """Hosts that the permission covers and `judge` chose as starting points. People's answers come first."""
     ready = [row for row in rows if row["mine"]["seed"]]
     ready.sort(key=lambda row: (row["mine"]["state"] != "confirmed", row["host"]))
     return [row["host"] for row in ready[:MAX_SEEDS]]

@@ -109,6 +109,33 @@ class ViewTest(unittest.TestCase):
         self.assertGreater(state['target']['top_score'], 0)
         self.assertEqual([s['at'][:10] for s in state['scans']], ['2026-01-03', '2026-01-02', '2026-01-01'])
 
+    def test_whose_an_asset_is_follows_from_all_that_the_target_knows(self):
+        def mine(**changes):
+            certificates = [{'host': 'www.corp.test', 'org': 'Tinker Ltd', 'domains': ['corp.test']}]
+            www = host('www.corp.test', 'corp.test')
+            run = scan('20260109-000000', www, site('www.corp.test'), extra={'certificates': certificates})
+            return assets(build(run, **changes))['www.corp.test']['mine']
+
+        def other(target, kind):
+            return scope.parse('other', {'authorization': {'granted_by': 'Jo', 'expires': '2099-01-01'},
+                                         'kind': kind, 'targets': [target]})
+
+        found = mine()
+        self.assertEqual((found['state'], found['name'], found['server'], found['seed']),
+                         ('unsure', 'yours', 'unsure', True))
+        entered = {'family': {'entered': [{'name': 'Tinker', 'domains': [], 'since': '', 'until': '', 'owner': ''}]}}
+        self.assertIn('Its certificate was issued to Tinker Ltd, a company of yours', mine(records=entered)['why'])
+        edge = ranges.Ranges({'cloudflare': ranges.table([('192.0.2.0/24', '', True)])})
+        self.assertEqual(mine(ranges=edge)['state'], 'vendor')
+        self.assertEqual(mine(others=[other('192.0.2.0/24', 'supplier')])['state'], 'vendor')
+        self.assertEqual(mine(others=[other('192.0.2.0/24', 'owned')])['state'], 'unsure')
+        network = {**PERMISSION, 'targets': ['corp.test', '192.0.2.0/24']}
+        self.assertEqual(mine(body=network)['state'], 'verified')
+        self.assertEqual(mine(body=network, unproven=['192.0.2.0/24'])['state'], 'unsure')
+        found = mine(body=network, unproven=['corp.test'])
+        self.assertEqual((found['state'], found['name'], found['seed']), ('unsure', 'unsure', False))
+        self.assertEqual(mine(body=network, unproven=['corp.test'], demo=True)['state'], 'verified')
+
     def test_changed_findings_are_compared_by_id(self):
         state = build(scan('20260101-000000', problem('a.corp.test'), problem('b.corp.test')),
                       scan('20260102-000000', problem('b.corp.test', severity='LOW'), problem('c.corp.test')))

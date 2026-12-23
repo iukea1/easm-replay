@@ -275,8 +275,17 @@ class Cache(Case):
         self.assertTrue(self.told('stopped'))
 
     def test_a_proof(self):
-        self.assertEqual((self.told('unproven'), self.told('can_scan')), (['corp.test'], False))
+        """It also decides whose the names are, so the State is built again, but not for every daily check."""
+        def name():
+            return next(a['mine']['name'] for a in self.state()['assets'] if a['host'] == 'www.corp.test')
+
+        self.assertEqual((self.told('unproven'), self.told('can_scan'), name()), (['corp.test'], False, 'unsure'))
         proof = targets.ask_proof(self.conn, self.t, 'corp.test')
+        self.told('unproven')
+        targets.check_proof(self.conn, self.t, 'corp.test', lambda name: [proof['token']])
+        with self.builds() as made:
+            self.assertEqual(name(), 'yours')
+        self.assertEqual(len(made), 1)
         targets.check_proof(self.conn, self.t, 'corp.test', lambda name: [proof['token']])
         self.assertEqual((self.told('unproven'), self.told('can_scan')), ([], True))
 

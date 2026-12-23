@@ -483,13 +483,17 @@ def _judge(host, ips, cnames, inventory, known):
     return {"verdict": "missing", "text": text, "id": ""}
 
 
+def with_own(record, ranges):
+    """The address lists, with the customer's own copy of Azure's if there is one."""
+    return ranges.with_own({"azure": record[AZURE]["table"]}) if AZURE in record else ranges
+
+
 def compare(record, assets, domains, scanned_at, ranges):
     """{at, sources, hosts: {host: judgement}, unseen: [what the scan did not find]}, or None without an export."""
     parts = _parts(record)
     if not parts or not scanned_at:
         return None
-    if AZURE in record:
-        ranges = ranges.with_own({"azure": record[AZURE]["table"]})
+    ranges = with_own(record, ranges)
     inventory = Inventory(parts, scanned_at)
     hosts = {}
     for asset in assets:

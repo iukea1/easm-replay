@@ -28,6 +28,46 @@ A recheck of one issue needs an analyst, or an owner if it is as loud as a full 
 > [!WARNING]
 > **A proven name doesn't prove the server behind it.** Customers can point a name of theirs at someone else's address. Ports are therefore only probed on networks that the operator approved; the rest is reported as a blind spot. Websites are still visited, and `full` still tests them, under the customer's own name. Allow `full` only to customers you know.
 
+## Which assets are yours
+
+A name in your domain can point at anybody's server: a forgotten one often does. So every asset gets two answers, one for the name and one for the server behind it.
+
+- **The name is yours** when the permission covers it and somebody proved that domain or network. A company you entered yourself counts for its domains too. Public lists only suggest.
+- **The server is yours** when all its addresses are in a network that the permission covers and the operator approved, or when your cloud export has it.
+- **The server is a vendor's** when the name points to a hosting service we know, a content delivery network or a supplier of yours, or when its addresses are ones that a provider shares among customers. If the name points to a domain that isn't known as yours, a shared address isn't enough.
+- **Otherwise nobody knows,** and answering a scan changes nothing about that.
+
+| Evidence | Points | On its own |
+|---|---|---|
+| Name in the permission, proven | 60 | The name is yours |
+| Name in the permission, not proven | 40 | Ask |
+| Domain of a company: entered by you, likely, possible | 60, 45, 25 | The name is yours, ask, ask |
+| A second reason for a likely domain | 10 | Ask |
+| All addresses in an approved network of the permission | 40 | The server is yours |
+| In your cloud account | 40 | The server is yours |
+| Hosting service, content delivery network, shared addresses, supplier | 0 | The server is a vendor's |
+| Certificate issued to a company of yours | 15 | A hint |
+| Certificate issued to somebody else | -10 | A hint |
+| Certificate that names other domains only | -10 | A hint |
+| Points to a domain that isn't known as yours | -10 | A hint |
+| Points to a name without an address | -10 | Ask |
+| Not in the cloud accounts you exported | -20 | Ask |
+| Somebody else may control what it points to | -50 | Ask |
+| Not seen for 60 days, or no address | 0 | Ask |
+
+| Result | When |
+|---|---|
+| Confirmed, not yours | A person said so. That beats all evidence |
+| Verified | The name and the server are yours |
+| Vendor's server | The name is yours, the server is a vendor's |
+| Is this yours? | Everything else, also when the evidence contradicts itself |
+
+The evidence never rejects an asset, only a person does. Verified assets have 80 points or more, and those that no person answered and that aren't verified stay below. The points show how much is known, but they don't decide. A certificate is only a hint because the check doesn't test who signed it, and vendors hold certificates of their customers.
+
+**Where the next scan starts.** Besides your targets, a scan starts at the assets you confirmed and at every name that is yours and was seen in the last 60 days, also when a vendor runs the server or nobody knows whose it is. Asking DNS about your own name is safe, and a name that is dropped is a name nobody watches. It doesn't start at names that somebody else may control, that lead to an address missing from your cloud accounts, or that you rejected. This adds nothing to what a scan may touch: a `standard` scan visits the website behind any name it finds in the permission, on a vendor's server too. To keep it away from one, put the name on the blacklist.
+
+The answers are worked out from kept evidence, so nothing is looked up for them, and the same evidence gives the same answer.
+
 ## What ends a scan
 
 The permission is checked when a scan is requested, when it starts, and every few seconds while it runs. It ends when the permission is changed, withdrawn or expires, a proof lapses, the allowed hours are over, the person who started it loses their role, or somebody presses stop. Analysts can stop, admins can resume. `docker compose run --rm admin stop` stops everybody.
@@ -63,6 +103,8 @@ API keys, Jira, ServiceNow, GitHub, Slack, Splunk and Elastic are encrypted with
 - If BBOT itself were taken over during a scan, it could fake the results of that one scan and read the API keys given to it. Rechecks get no keys, and no scan can reach other customers' jobs.
 - A scan may bring up to 500,000 events. Storing takes roughly 15 minutes for one that large, and the worker does nothing else meanwhile.
 - Update the worker and the scanner together.
+- Whose server it is can't be told from registration data (who holds an address or domain), because no scan collects it. Without an approved network or a cloud export, most servers stay a question for a person.
+- The list of hosting services is short and kept by hand, in `src/easm/recon/assets.py`. A service that isn't on it stays a question.
 - The scanner's network must stay IPv4-only; its block covers nothing else.
 - `make lab` proves the whole way with its own offline profile. `standard` and `full` contact public sources, so they were not run end to end as part of this repository.
 - One worker runs one scan at a time. For more, add another worker and scanner pair with a spool volume of its own.
