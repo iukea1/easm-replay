@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Executive view (mockup)</title>
+<style>
+/* Throwaway mockup of the Executive tab. Same look as the app: hairlines, flat tints, one magenta mark. */
+:root {
+  --ink: var(--foreground, #16242b);
+  --soft: var(--muted-foreground, color-mix(in srgb, var(--ink) 68%, transparent));
+  --line: var(--border, #cfdade);
+  --tint: color-mix(in srgb, var(--ink) 5%, transparent);
+  --sea: color-mix(in srgb, var(--info, #3d9bb3) 20%, transparent);
+  --route: color-mix(in oklab, #d81b84 82%, var(--ink));
+  --critical: var(--destructive, #c8281a);
+  --high: var(--warning, #bd5200);
+  --good: var(--success, #1a7554);
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: linear(0, .2 8%, .63 20%, .95 32%, 1.04 44%, 1.05 52%, 1.01 70%, .996 84%, 1);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0 auto; max-width: 1180px; color: var(--ink); font: 440 15px/1.45 Archivo, var(--font-sans, "Helvetica Neue", Arial, sans-serif); font-variant-numeric: tabular-nums; }
+body.alone { padding: 24px 28px 60px; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1 { font-size: 34px; font-weight: 720; letter-spacing: -.015em; line-height: 1.08; text-wrap: balance; }
+h2 { font-size: 22px; font-weight: 680; letter-spacing: -.01em; line-height: 1.18; text-wrap: balance; max-width: 30em; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+:focus-visible { outline: 2px solid var(--route); outline-offset: 2px; }
+.soft { color: var(--soft); }
+.host { font-stretch: 80%; overflow-wrap: anywhere; }
+.btn { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 13px; border: 1px solid var(--soft); border-radius: 3px; font-weight: 580; white-space: nowrap; transition: background-color .16s, scale .4s var(--spring); }
+.btn:hover { background: var(--tint); }
+.btn:active { scale: .96; }
+.btn.main { background: var(--ink); color: var(--background, #fff); border-color: var(--ink); }
+.btn.main:hover { background: color-mix(in srgb, var(--ink) 86%, transparent); }
+.link { text-decoration: underline; text-decoration-color: var(--soft); text-underline-offset: 4px; }
+.link:hover { text-decoration-color: var(--route); }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-bottom: 14px; }
+.top .who { flex: 1 1 260px; }
+.top .who b { font-weight: 680; }
+.demo { font-size: 13px; }
+.replaying { color: var(--route); font-weight: 620; }
+
+section { border-top: 1px solid var(--ink); padding: 16px 0 38px; transition: opacity .35s; }
+.q { color: var(--soft); font-size: 13.5px; margin-bottom: 6px; display: flex; gap: 10px; align-items: baseline; }
+.q span { color: var(--route); font-weight: 640; }
+.lead { font-size: 17px; max-width: 44em; margin-top: 10px; }
+.note { font-size: 13.5px; color: var(--soft); margin-top: 12px; max-width: 52em; }
+
+/* the verdict */
+.state { display: inline-flex; align-items: center; gap: 8px; font-weight: 680; font-size: 13.5px; margin-bottom: 10px; }
+.state i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.state.act { color: var(--critical); }
+.state.watch { color: var(--high); }
+.state.steady { color: var(--good); }
+.go .state.act i { animation: ping 1.4s var(--ease) 2; }
+.caveat { display: block; margin-top: 12px; font-size: 14px; color: var(--soft); max-width: 50em; }
+.caveat u { text-decoration-color: var(--soft); text-underline-offset: 4px; }
+.numbers { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 22px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.numbers button { padding: 12px 12px 12px 0; border-left: 1px solid var(--line); padding-left: 12px; transition: background-color .16s; }
+.numbers button:first-child { border-left: 0; padding-left: 0; }
+.numbers button:hover, .numbers button[aria-expanded="true"] { background: var(--tint); }
+.numbers b { display: block; font-size: 38px; font-weight: 720; line-height: 1.05; letter-spacing: -.02em; }
+.numbers .hot b { color: var(--critical); }
+.numbers span { display: block; font-size: 13.5px; }
+.numbers small { display: block; font-size: 12.5px; color: var(--soft); margin-top: 3px; }
+.numbers small.bad { color: var(--critical); }
+.numbers small.fine { color: var(--good); }
+.compare { margin-top: 12px; font-size: 13.5px; color: var(--soft); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+select { background: transparent; border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; }
+
+/* what unfolds under a row */
+.detail { overflow: clip; }
+.detail > div { padding: 12px 0 14px 14px; border-left: 2px solid var(--route); margin: 10px 0 4px; }
+.detail h3 { font-size: 14px; font-weight: 640; margin-bottom: 6px; }
+.detail li { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+.detail li:first-child { border-top: 0; }
+.detail li.plain { grid-template-columns: 1fr auto; }
+.detail .app { font-size: 13px; color: var(--soft); margin-top: 8px; }
+.facts { display: grid; grid-template-columns: 110px 1fr; gap: 4px 12px; font-size: 14px; }
+.facts dt { color: var(--soft); }
+
+.score { display: inline-grid; place-items: center; width: 36px; height: 24px; border-radius: 2px; font-weight: 700; font-size: 14px; }
+.score.critical { background: var(--critical); color: var(--destructive-foreground, #fff); }
+.score.high { background: var(--high); color: var(--warning-foreground, #fff); }
+.score.medium { background: #f0c02c; color: #16242b; }
+.score.low { border: 1px solid var(--soft); }
+
+/* decisions */
+.needs > li { border-top: 1px solid var(--line); }
+.needs > li:first-child { border-top: 0; margin-top: 8px; }
+.need { display: grid; grid-template-columns: 30px 1fr auto; gap: 4px 12px; width: 100%; padding: 13px 0; align-items: start; }
+.need:hover h3 { text-decoration: underline; text-decoration-color: var(--route); text-underline-offset: 4px; }
+.need .n { font-size: 22px; font-weight: 720; color: var(--route); line-height: 1.1; }
+.need h3 { font-size: 16.5px; font-weight: 640; line-height: 1.25; }
+.need p { color: var(--soft); font-size: 14px; margin-top: 2px; max-width: 46em; }
+.need .do { font-size: 13.5px; font-weight: 600; border: 1px solid var(--line); border-radius: 3px; padding: 4px 10px; white-space: nowrap; }
+.need[aria-expanded="true"] .do { background: var(--ink); color: var(--background, #fff); border-color: var(--ink); }
+
+/* direction */
+.chartwrap { position: relative; margin-top: 14px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-size: 12px; fill: var(--soft); font-family: inherit; }
+svg .grid { stroke: var(--line); }
+svg .area { fill: var(--sea); }
+svg .ghost { fill: none; stroke: var(--line); stroke-width: 2; }
+svg .stroke { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+svg .new { fill: var(--ink); }
+svg .fixed { fill: var(--good); }
+svg .cursor { stroke: var(--route); stroke-width: 1.5; }
+svg .dot { fill: var(--route); stroke: var(--background, #fff); stroke-width: 2; }
+svg .now { font-size: 14px; font-weight: 700; fill: var(--ink); }
+svg .zone { fill: transparent; cursor: pointer; }
+svg .zone:hover { fill: var(--tint); }
+.go svg .stroke { stroke-dasharray: 1; animation: draw 1.2s var(--ease) backwards; }
+.go svg .area { animation: fade .9s .5s backwards; }
+.go svg .bar { animation: growbar .5s var(--ease) backwards; animation-delay: calc(var(--n) * 60ms + 500ms); transform-box: fill-box; }
+.go svg .new.bar { transform-origin: bottom; }
+.go svg .fixed.bar { transform-origin: top; }
+.scrub { display: flex; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.scrub input { flex: 1 1 200px; accent-color: var(--route); }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--soft); flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin-top: 18px; border-top: 1px solid var(--line); }
+.three div { padding: 10px 12px 0 0; }
+.three b { display: block; font-size: 24px; font-weight: 700; line-height: 1.15; }
+.three span { font-size: 13.5px; color: var(--soft); display: block; }
+
+/* paths */
+.paths { display: grid; gap: 22px; margin-top: 16px; }
+.path h3 { font-size: 16.5px; font-weight: 640; }
+.path > p { color: var(--soft); font-size: 14px; max-width: 46em; }
+.route { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: 10px; align-items: start; }
+.stop { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; border: 1px solid var(--line); border-radius: 3px; width: 100%; font-size: 14px; transition: border-color .16s, background-color .16s; }
+.stop:hover { border-color: var(--route); background: var(--tint); }
+.stop b { font-weight: 600; display: block; }
+.doors { position: relative; padding-left: 34px; display: grid; gap: 6px; }
+.rail { position: absolute; left: 16px; top: 18px; bottom: 18px; width: 2px; background: var(--route); transform-origin: top; }
+.doors.one .rail { display: none; }
+.door { position: relative; }
+.door::before { content: ""; position: absolute; left: -18px; top: 18px; width: 18px; height: 2px; background: var(--route); transform-origin: left; }
+.doors::before { content: ""; position: absolute; left: 0; top: 18px; width: 16px; height: 2px; background: var(--route); transform-origin: left; }
+.go .doors::before { animation: growx .25s linear backwards; }
+.go .rail { animation: growy .4s .25s linear backwards; }
+.go .door::before { animation: growx .25s linear backwards; animation-delay: calc(var(--n) * 170ms + 500ms); }
+.go .door .stop { animation: arrive .45s var(--spring) backwards; animation-delay: calc(var(--n) * 170ms + 700ms); }
+.trace { font-size: 13px; color: var(--soft); margin-top: 6px; }
+
+/* work */
+.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 34px; margin-top: 14px; }
+.rows > li { border-top: 1px solid var(--line); }
+.rows > li:first-child { border-top: 0; }
+.row { display: grid; grid-template-columns: 38px 1fr auto; gap: 2px 12px; width: 100%; padding: 10px 0; align-items: start; }
+.row:hover .t { text-decoration: underline; text-decoration-color: var(--route); text-underline-offset: 4px; }
+.row .t { font-weight: 600; }
+.row .o { font-size: 13.5px; color: var(--soft); }
+.row .o .nobody { color: var(--route); font-weight: 600; }
+.row .age { font-size: 13px; text-align: right; white-space: nowrap; color: var(--soft); }
+.row .age b { display: block; color: var(--critical); font-weight: 640; }
+.side h3 { font-size: 14px; font-weight: 640; margin-bottom: 8px; }
+.owner { display: grid; grid-template-columns: 1fr 26px; gap: 2px 8px; width: 100%; padding: 5px 0; font-size: 14px; }
+.owner .bar { grid-column: 1 / -1; height: 6px; background: var(--tint); }
+.owner .bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: width .5s var(--ease); }
+.owner.nobody .bar i { background: var(--route); }
+.owner.nobody span { color: var(--route); font-weight: 620; }
+.owner b { text-align: right; }
+.owner[aria-pressed="true"] span { text-decoration: underline; text-underline-offset: 4px; }
+.owner:hover .bar { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.go .owner .bar i { animation: growx .6s var(--ease) backwards; animation-delay: calc(var(--n) * 50ms + 150ms); }
+.credit { margin-top: 22px; }
+.credit li { font-size: 14px; padding: 6px 0; border-top: 1px solid var(--line); }
+.credit li:first-child { border-top: 0; }
+.credit .tick { color: var(--good); font-weight: 700; margin-right: 6px; }
+
+/* estate */
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.tiles button { padding: 12px; border-left: 1px solid var(--line); transition: background-color .16s; }
+.tiles button:first-child { border-left: 0; padding-left: 0; }
+.tiles button:hover, .tiles button[aria-expanded="true"] { background: var(--tint); }
+.tiles b { display: block; font-size: 30px; font-weight: 720; line-height: 1.1; }
+.tiles span { font-size: 13.5px; display: block; }
+
+/* audit */
+.frames { display: grid; gap: 14px; margin-top: 16px; }
+.frame { display: grid; grid-template-columns: 170px 1fr auto; gap: 12px; align-items: center; }
+.frame .name { font-weight: 600; font-size: 14.5px; }
+.cells { display: flex; flex-wrap: wrap; gap: 4px; }
+.cell { width: 22px; height: 22px; border-radius: 2px; border: 1px solid var(--soft); transition: scale .3s var(--spring); }
+.cell:hover, .cell[aria-pressed="true"] { scale: 1.25; }
+.cell.open { background: var(--high); border-color: var(--high); }
+.cell.fixed { background: var(--good); border-color: var(--good); }
+.cell.accepted { background: repeating-linear-gradient(45deg, var(--soft) 0 2px, transparent 2px 5px); }
+.go .cell { animation: arrive .4s var(--spring) backwards; animation-delay: calc(var(--n) * 22ms); }
+.frame .sum { font-size: 13.5px; color: var(--soft); white-space: nowrap; }
+
+/* trust */
+.targets { margin-top: 14px; }
+.targets li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 5fr); gap: 4px 18px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.targets li:first-child { border-top: 0; }
+.targets b { font-weight: 640; display: block; font-size: 15px; }
+.targets .ok { color: var(--good); font-weight: 620; }
+.targets .gap { color: var(--high); font-weight: 620; }
+
+/* presenting */
+.stagebar { display: none; align-items: center; gap: 10px; padding: 8px 0; font-size: 13.5px; color: var(--soft); }
+.presenting .stagebar { display: flex; }
+.presenting section:not(.on) { opacity: .16; pointer-events: none; }
+.stagebar .dots { display: flex; gap: 5px; flex: 1; }
+.stagebar .dots i { width: 18px; height: 3px; background: var(--line); }
+.stagebar .dots i.on { background: var(--route); }
+
+#tip { position: absolute; z-index: 9; pointer-events: none; background: var(--ink); color: var(--background, #fff); padding: 7px 10px; border-radius: 3px; font-size: 13px; max-width: 260px; line-height: 1.35; }
+#tip b { display: block; }
+#toast { position: sticky; bottom: 12px; margin: 0 auto; width: fit-content; max-width: 90%; background: var(--ink); color: var(--background, #fff); padding: 9px 14px; border-radius: 3px; font-size: 14px; }
+[hidden] { display: none !important; }
+
+.go .rise { animation: rise .55s var(--ease) backwards; animation-delay: calc(var(--n, 0) * 70ms); }
+@keyframes rise { from { opacity: 0; translate: 0 14px; } }
+@keyframes arrive { from { opacity: 0; scale: .8; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes growx { from { transform: scaleX(0); } }
+@keyframes growy { from { transform: scaleY(0); } }
+@keyframes growbar { from { transform: scaleY(0); } }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
+
+@media (max-width: 640px) {
+  h1 { font-size: 27px; } h2 { font-size: 19px; }
+  .numbers, .tiles { grid-template-columns: repeat(2, 1fr); }
+  .numbers button, .tiles button { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); }
+  .split, .route, .three { grid-template-columns: 1fr; }
+  .doors { margin-top: 8px; }
+  .frame { grid-template-columns: 1fr; gap: 6px; }
+  .targets li { grid-template-columns: 1fr; }
+  .need { grid-template-columns: 24px 1fr; } .need .do { grid-column: 2; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="who"><b id="org"></b> <span class="soft">· External exposure ·</span> <span id="asof"></span><div class="demo soft">Mockup with the demo data of a made-up company. Nothing is saved.</div></div>
+  <button class="btn" id="today" hidden>Back to today</button>
+  <button class="btn main" id="present">Present</button>
+</div>
+<div class="stagebar" id="stagebar"><div class="dots" id="dots"></div><span id="step"></span><button class="btn" id="prev" aria-label="Previous question">←</button><button class="btn" id="next" aria-label="Next question">→</button><button class="btn" id="exit">Exit</button></div>
+<main id="main"></main>
+<div id="tip" role="tooltip" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script>
+const D = {"generated":"2026-12-23T12:00:00Z","targets":[{"name":"northwind-robotics","title":"Northwind Robotics","supplier":false,"domains":["northwind-robotics.example","tinkerfox.example"],"last_scan":"2026-12-23T08:18:00Z","expires":"2027-06-21","intensity":"full","blind":["Subdomains from public sources may be missing","Sources that need an API key were not asked"],"failed":["wayback"],"skipped":10,"trend":[{"at":"2026-09-16T09:00:00Z","fixed":0,"new":0,"open":15},{"at":"2026-10-07T08:53:00Z","fixed":0,"new":2,"open":17},{"at":"2026-10-28T08:46:00Z","fixed":2,"new":1,"open":16},{"at":"2026-11-18T08:39:00Z","fixed":1,"new":6,"open":20},{"at":"2026-12-02T08:32:00Z","fixed":1,"new":1,"open":20},{"at":"2026-12-16T08:25:00Z","fixed":2,"new":1,"open":20},{"at":"2026-12-23T08:18:00Z","fixed":0,"new":3,"open":23}],"issues":[{"id":"db083a460e6c","t":"Replace the publicly known key","host":"partners.northwind-robotics.example","score":96,"status":"fixed","owner":"Partner team","hint":"App developers","ex":false,"first":"2026-10-07T08:53:00Z","fixed":"2026-12-02T08:32:00Z","acc":null,"ret":0,"effort":"hours","risk":"The application signs or encrypts data with a key from public lists, so attackers can forge it and may run code.","step":"Generate a new random key and store it outside the source code.","ticket":null},{"id":"95e06a3a3ed3","t":"Stop the remote code execution","host":"files.northwind-robotics.example","score":89,"status":"open","owner":"Infrastructure","hint":"App developers","ex":true,"first":"2026-11-18T08:39:00Z","fixed":null,"acc":null,"ret":0,"effort":"days","risk":"An attacker can run their own commands on this server.","step":"Take the service off the internet, or block the affected address, until it is fixed.","ticket":"DEMO-668"},{"id":"f6f61971b8fa","t":"Revoke the leaked secret","host":"careers.northwind-robotics.example","score":74,"status":"open","owner":"Web team","hint":"App developers","ex":false,"first":"2026-11-18T08:39:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Anyone who finds this secret may be able to use it. The scan did not try it, so it may also be old or fake.","step":"Check whether it is a real secret. Some keys, such as map keys, are meant to be public but need limits.","ticket":null},{"id":"ea4b3129c358","t":"Block the exposed .git folder","host":"dev.northwind-robotics.example","score":62,"status":"fixed","owner":"Web team","hint":"Web team","ex":false,"first":"2026-09-16T09:00:00Z","fixed":"2026-11-18T08:39:00Z","acc":null,"ret":0,"effort":"hours","risk":"Anyone can download the source code and its full history, including secrets that were deleted later.","step":"Block access to /.git in the web server or CDN now.","ticket":"DEMO-679"},{"id":"280404454685","t":"Block the exposed .git folder","host":"staging-shop.northwind-robotics.example","score":62,"status":"open","owner":"Web team","hint":"Web team","ex":false,"first":"2026-12-23T08:18:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Anyone can download the source code and its full history, including secrets that were deleted later.","step":"Block access to /.git in the web server or CDN now.","ticket":null},{"id":"4c1eacd614c5","t":"Close the subdomain takeover","host":"promo.northwind-robotics.example","score":52,"status":"open","owner":"","hint":"DNS team","ex":false,"first":"2026-12-02T08:32:00Z","fixed":null,"acc":null,"ret":0,"effort":"minutes","risk":"Someone can claim the service this name points to and publish their own pages under your domain.","step":"Remove the dangling DNS record first. This ends the risk at once.","ticket":null},{"id":"b27c2c40441c","t":"Update the JavaScript library","host":"shop.northwind-robotics.example","score":47,"status":"open","owner":"Web team","hint":"App developers","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"The page loads a library with published weaknesses that may let attackers run code in a visitor's browser.","step":"Find the library and version in the finding's details.","ticket":null},{"id":"848b04bb6f0e","t":"Close the public setup page","host":"db-admin.northwind-robotics.example","score":42,"status":"open","owner":"","hint":"Infrastructure","ex":false,"first":"2026-11-18T08:39:00Z","fixed":null,"acc":null,"ret":0,"effort":"minutes","risk":"A setup page can let anyone change this application or take it over.","step":"Block the page from the internet now.","ticket":null},{"id":"6d0cc973b470","t":"Put the admin tool behind the VPN","host":"db-admin.northwind-robotics.example","score":40,"status":"open","owner":"","hint":"Infrastructure","ex":false,"first":"2026-11-18T08:39:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"One weak password or missed update in this tool gives an attacker control.","step":"Allow access only through the VPN or a login page with a second factor.","ticket":null},{"id":"49d7dd8424fe","t":"Update the JavaScript library","host":"forms.northwind-robotics.example","score":40,"status":"unseen","owner":"","hint":"App developers","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"The page loads a library with published weaknesses that may let attackers run code in a visitor's browser.","step":"Find the library and version in the finding's details.","ticket":null},{"id":"22bb95c8bd43","t":"Enforce the DMARC policy","host":"northwind-robotics.example","score":38,"status":"open","owner":"Email team","hint":"Email team","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"days","risk":"The policy only watches, so mail that forges this domain still reaches inboxes.","step":"Read the DMARC reports and list the real senders that fail.","ticket":null},{"id":"4e507e305167","t":"Publish a DMARC record","host":"tinkerfox.example","score":38,"status":"fixed","owner":"","hint":"Email team","ex":false,"first":"2026-09-16T09:00:00Z","fixed":"2026-12-16T08:25:00Z","acc":null,"ret":0,"effort":"days","risk":"Receivers have no instruction to reject mail that forges this domain.","step":"Publish \"v=DMARC1; p=none; rua=mailto:...\" on _dmarc under the domain, with a mailbox you read.","ticket":null},{"id":"68659003c455","t":"Block public zone transfers","host":"tinkerfox.example","score":36,"status":"fixed","owner":"Network team","hint":"DNS team","ex":false,"first":"2026-09-16T09:00:00Z","fixed":"2026-10-28T08:46:00Z","acc":null,"ret":0,"effort":"minutes","risk":"Anyone can download the full list of names in this DNS zone, including internal ones.","step":"Limit zone transfers (AXFR) to the addresses of your secondary nameservers.","ticket":null},{"id":"a3a3981925a7","t":"Hide the internal monitoring data","host":"telemetry.northwind-robotics.example","score":36,"status":"fixed","owner":"Platform team","hint":"Infrastructure","ex":false,"first":"2026-11-18T08:39:00Z","fixed":"2026-12-05T10:32:00Z","acc":null,"ret":0,"effort":"hours","risk":"Internal names, versions and traffic help an attacker plan the next step.","step":"Limit the page to your monitoring server or the VPN.","ticket":null},{"id":"538c4f935118","t":"Respond to the lookalike domain","host":"northwind-robotics.example","score":34,"status":"open","owner":"Email team","hint":"Security and legal team","ex":false,"first":"2026-12-23T08:18:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Someone can use this domain to trick staff or customers with mail and login pages that look like yours.","step":"Ask your registrar and brand team if the company owns it, and accept this finding if it does.","ticket":null},{"id":"894c773b86fc","t":"Put the admin tool behind the VPN","host":"telemetry.northwind-robotics.example","score":34,"status":"open","owner":"","hint":"Infrastructure","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"One weak password or missed update in this tool gives an attacker control.","step":"Allow access only through the VPN or a login page with a second factor.","ticket":null},{"id":"b5d7c762e5d6","t":"Put the admin tool behind the VPN","host":"ci.northwind-robotics.example","score":34,"status":"open","owner":"","hint":"Infrastructure","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"One weak password or missed update in this tool gives an attacker control.","step":"Allow access only through the VPN or a login page with a second factor.","ticket":null},{"id":"2bc2c2ad34ef","t":"Put the admin tool behind the VPN","host":"grafana.northwind-robotics.example","score":34,"status":"open","owner":"","hint":"Infrastructure","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"One weak password or missed update in this tool gives an attacker control.","step":"Allow access only through the VPN or a login page with a second factor.","ticket":null},{"id":"cad032ac1f27","t":"Stop publishing source maps","host":"portal.northwind-robotics.example","score":23,"status":"open","owner":"Web team","hint":"App developers","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":1,"effort":"hours","risk":"Anyone can read the original front-end source code, with its comments and internal addresses.","step":"Search the exposed source for secrets and rotate any you find.","ticket":null},{"id":"b103fccc3038","t":"Stop publishing source maps","host":"staging-shop.northwind-robotics.example","score":22,"status":"open","owner":"Web team","hint":"App developers","ex":false,"first":"2026-12-23T08:18:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Anyone can read the original front-end source code, with its comments and internal addresses.","step":"Search the exposed source for secrets and rotate any you find.","ticket":null},{"id":"7807f29a05f7","t":"Fix the certificate name","host":"wiki.tinkerfox.example","score":18,"status":"open","owner":"Tinkerfox IT","hint":"Infrastructure team","ex":false,"first":"2026-10-07T08:53:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Visitors see a security warning, and a real attack would look the same to them.","step":"Decide if this host name should still be public, and delete its DNS record if not.","ticket":null},{"id":"e2dd57cb6081","t":"Renew the certificate now","host":"support.northwind-robotics.example","score":18,"status":"open","owner":"","hint":"Infrastructure team","ex":false,"first":"2026-12-16T08:25:00Z","fixed":null,"acc":null,"ret":0,"effort":"minutes","risk":"The service will show security warnings or stop working when the certificate runs out.","step":"Check why automatic renewal has not replaced it yet.","ticket":null},{"id":"0999be5cb048","t":"Close the open storage bucket","host":"media.northwind-robotics.example","score":16,"status":"open","owner":"","hint":"Cloud team","ex":false,"first":"2026-10-28T08:46:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Anyone can list the files in this bucket and find ones that were never meant to be public.","step":"Confirm that the bucket is yours, because it was found by guessing names.","ticket":null},{"id":"d575bbd0511c","t":"Respond to the lookalike domain","host":"northwind-robotics.example","score":14,"status":"open","owner":"Email team","hint":"Security and legal team","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Someone can use this domain to trick staff or customers with mail and login pages that look like yours.","step":"Ask your registrar and brand team if the company owns it, and accept this finding if it does.","ticket":null},{"id":"ad3af83dfc13","t":"Confirm the reported CVEs","host":"files.northwind-robotics.example","score":13,"status":"open","owner":"","hint":"Infrastructure team","ex":true,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Shodan guessed these weaknesses from version numbers, so some may already be fixed.","step":"Look up the installed version on the server itself.","ticket":null},{"id":"d8a96e230c0c","t":"Turn off old TLS versions","host":"vpn.northwind-robotics.example","score":11,"status":"open","owner":"","hint":"Infrastructure team","ex":false,"first":"2026-11-18T08:39:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Old encryption can be broken by someone who is on the same network path.","step":"Allow only TLS 1.2 and 1.3 on the server or load balancer.","ticket":null},{"id":"006aafd256d7","t":"Confirm the public login service","host":"sso.northwind-robotics.example","score":11,"status":"open","owner":"","hint":"Identity team","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"minutes","risk":"This address is normally meant to be public, but shows which identity provider you use.","step":"Confirm that the login service is yours and in use.","ticket":null},{"id":"33d69d581103","t":"Restrict the GraphQL schema","host":"api.northwind-robotics.example","score":6,"status":"unseen","owner":"","hint":"App developers","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Anyone can read the full list of queries and changes that this API accepts.","step":"Confirm that every query and change checks who is asking. This matters most.","ticket":null},{"id":"fe07aeb4a76a","t":"Turn off public NTLM login","host":"mail.northwind-robotics.example","score":6,"status":"accepted","owner":"","hint":"Infrastructure team","ex":false,"first":"2026-09-16T09:00:00Z","fixed":null,"acc":"2027-05-21","ret":0,"effort":"days","risk":"The server reveals internal host and domain names, and lets attackers guess Windows passwords.","step":"Check which application needs Windows login from the internet.","ticket":null}],"paths":[{"title":"A leaked secret and a door to try it on","why":"The secret may open one of these logins or tools.","start":"f6f61971b8fa","others":["6d0cc973b470","894c773b86fc","b5d7c762e5d6","2bc2c2ad34ef"]},{"title":"A trusted name in the wrong hands","why":"A page on the taken-over name can imitate your sign-in, and people will trust the address.","start":"4c1eacd614c5","others":["006aafd256d7"]},{"title":"An unlocked page into an admin tool","why":"Whoever completes the setup or uses the default password controls the tool behind it.","start":"848b04bb6f0e","others":["6d0cc973b470"]},{"title":"Fake mail that looks real","why":"The lookalike domain could send mail, and weak mail protection makes your own address easier to fake too.","start":"538c4f935118","others":["22bb95c8bd43"]},{"title":"Fake mail that looks real","why":"The lookalike domain could send mail, and weak mail protection makes your own address easier to fake too.","start":"d575bbd0511c","others":["22bb95c8bd43"]}],"controls":[{"about":"Limit inbound traffic from untrusted networks","accepted":1,"control":"1.4.2","fixed":0,"framework":"PCI DSS 4.0.1","open":4},{"about":"Keep configuration standards","accepted":0,"control":"2.2.1","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Manage vendor default accounts","accepted":0,"control":"2.2.2","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Run only the services that are needed","accepted":1,"control":"2.2.4","fixed":0,"framework":"PCI DSS 4.0.1","open":4},{"about":"Set security parameters to prevent misuse","accepted":0,"control":"2.2.6","fixed":2,"framework":"PCI DSS 4.0.1","open":3},{"about":"Protect card data in transit with strong cryptography","accepted":0,"control":"4.2.1","fixed":0,"framework":"PCI DSS 4.0.1","open":3},{"about":"Protect people against phishing","accepted":0,"control":"5.4.1","fixed":1,"framework":"PCI DSS 4.0.1","open":3},{"about":"Prevent common software attacks","accepted":0,"control":"6.2.4","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Install security updates in time","accepted":0,"control":"6.3.3","fixed":0,"framework":"PCI DSS 4.0.1","open":4},{"about":"Define who may access what","accepted":0,"control":"7.2.1","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Keep passwords out of code and configuration files","accepted":0,"control":"8.6.2","fixed":1,"framework":"PCI DSS 4.0.1","open":1},{"about":"Threat intelligence","accepted":0,"control":"A.5.7","fixed":0,"framework":"ISO/IEC 27001:2022","open":2},{"about":"Inventory of assets","accepted":0,"control":"A.5.9","fixed":0,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Safe transfer of information","accepted":0,"control":"A.5.14","fixed":1,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Protection of passwords and keys","accepted":0,"control":"A.5.17","fixed":1,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Restricted access to information","accepted":0,"control":"A.8.3","fixed":0,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Access to source code","accepted":0,"control":"A.8.4","fixed":1,"framework":"ISO/IEC 27001:2022","open":3},{"about":"Secure sign-in","accepted":0,"control":"A.8.5","fixed":0,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Management of technical vulnerabilities","accepted":0,"control":"A.8.8","fixed":0,"framework":"ISO/IEC 27001:2022","open":4},{"about":"Configuration management","accepted":0,"control":"A.8.9","fixed":3,"framework":"ISO/IEC 27001:2022","open":6},{"about":"Prevention of data leaks","accepted":0,"control":"A.8.12","fixed":2,"framework":"ISO/IEC 27001:2022","open":4},{"about":"Network security","accepted":1,"control":"A.8.20","fixed":0,"framework":"ISO/IEC 27001:2022","open":4},{"about":"Security of network services","accepted":1,"control":"A.8.21","fixed":1,"framework":"ISO/IEC 27001:2022","open":4},{"about":"Use of cryptography","accepted":0,"control":"A.8.24","fixed":0,"framework":"ISO/IEC 27001:2022","open":3},{"about":"Logical access is restricted","accepted":0,"control":"CC6.1","fixed":3,"framework":"SOC 2","open":7},{"about":"Protection against threats from outside","accepted":1,"control":"CC6.6","fixed":2,"framework":"SOC 2","open":6},{"about":"Protection of data in transit","accepted":0,"control":"CC6.7","fixed":0,"framework":"SOC 2","open":3},{"about":"Prevention of unauthorized software","accepted":0,"control":"CC6.8","fixed":0,"framework":"SOC 2","open":1},{"about":"Detection of vulnerabilities and configuration changes","accepted":0,"control":"CC7.1","fixed":0,"framework":"SOC 2","open":5},{"about":"Monitoring for anomalies","accepted":0,"control":"CC7.2","fixed":0,"framework":"SOC 2","open":2}],"retire":[{"host":"shop.tinkerfox.example","reason":"Only shows a parking page."},{"host":"api.tinkerfox.example","reason":"This name points nowhere."},{"host":"events.northwind-robotics.example","reason":"This name points nowhere."},{"host":"promo.northwind-robotics.example","reason":"Points to northwind-promo.launchpages.example, which has no address."},{"host":"legacy.northwind-robotics.example","reason":"Only shows the nginx welcome page."},{"host":"wiki.tinkerfox.example","reason":"Only shows the nginx welcome page."},{"host":"app.tinkerfox.example","reason":"Has shown an error (502) for 97 days."},{"host":"test-api.northwind-robotics.example","reason":"Has shown an error (500) for 97 days."},{"host":"demo2023.northwind-robotics.example","reason":"Looks like a leftover. Nothing changed in 97 days."},{"host":"dev.northwind-robotics.example","reason":"Looks like a leftover. Nothing changed in 97 days."}],"assets":{"total":49,"fresh":["staging-shop.northwind-robotics.example"],"unsure":6},"cloud":{"no_list":["Azure"],"unseen":[{"name":"old-api.northwind-robotics.example","kind":"DNS record"},{"name":"warehouse-vpn.northwind-robotics.example","kind":"DNS record"},{"name":"192.0.2.140","kind":"address"}]}},{"name":"pocket-heron","title":"Pocket Heron","supplier":false,"domains":["pocketheron.example"],"last_scan":"2026-12-22T08:46:00Z","expires":"2027-03-23","intensity":"standard","blind":["Sources that need an API key were not asked"],"failed":[],"skipped":10,"trend":[{"at":"2026-11-18T09:00:00Z","fixed":0,"new":0,"open":1},{"at":"2026-12-02T08:53:00Z","fixed":1,"new":0,"open":0},{"at":"2026-12-22T08:46:00Z","fixed":0,"new":0,"open":0}],"issues":[{"id":"65f708b38f08","t":"Stop publishing source maps","host":"app.pocketheron.example","score":18,"status":"fixed","owner":"","hint":"App developers","ex":false,"first":"2026-11-18T09:00:00Z","fixed":"2026-12-02T08:53:00Z","acc":null,"ret":0,"effort":"hours","risk":"Anyone can read the original front-end source code, with its comments and internal addresses.","step":"Search the exposed source for secrets and rotate any you find.","ticket":null}],"paths":[],"controls":[{"about":"Set security parameters to prevent misuse","accepted":0,"control":"2.2.6","fixed":1,"framework":"PCI DSS 4.0.1","open":0},{"about":"Access to source code","accepted":0,"control":"A.8.4","fixed":1,"framework":"ISO/IEC 27001:2022","open":0},{"about":"Configuration management","accepted":0,"control":"A.8.9","fixed":1,"framework":"ISO/IEC 27001:2022","open":0},{"about":"Prevention of data leaks","accepted":0,"control":"A.8.12","fixed":1,"framework":"ISO/IEC 27001:2022","open":0},{"about":"Logical access is restricted","accepted":0,"control":"CC6.1","fixed":1,"framework":"SOC 2","open":0}],"retire":[],"assets":{"total":5,"fresh":[],"unsure":0},"cloud":null},{"name":"quillfeather-freight","title":"Quillfeather Freight","supplier":true,"domains":["quillfeather.example"],"last_scan":"2026-12-21T08:46:00Z","expires":"2027-10-19","intensity":"passive","blind":["Sources that need an API key were not asked"],"failed":[],"skipped":10,"trend":[{"at":"2026-11-08T09:00:00Z","fixed":0,"new":0,"open":2},{"at":"2026-12-03T08:53:00Z","fixed":0,"new":1,"open":3},{"at":"2026-12-21T08:46:00Z","fixed":0,"new":0,"open":3}],"issues":[{"id":"92ceba8d35bb","t":"Publish a DMARC record","host":"quillfeather.example","score":38,"status":"open","owner":"","hint":"Email team","ex":false,"first":"2026-11-08T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"days","risk":"Receivers have no instruction to reject mail that forges this domain.","step":"Publish \"v=DMARC1; p=none; rua=mailto:...\" on _dmarc under the domain, with a mailbox you read.","ticket":null},{"id":"f56be4ad56c9","t":"Replace the unencrypted login","host":"edi.quillfeather.example","score":34,"status":"open","owner":"","hint":"Infrastructure","ex":false,"first":"2026-11-08T09:00:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"FTP and Telnet usually send passwords in clear text.","step":"Move users to SFTP or SSH.","ticket":null},{"id":"401a6d6dee4c","t":"Confirm the reported CVEs","host":"edi.quillfeather.example","score":10,"status":"open","owner":"","hint":"Infrastructure team","ex":false,"first":"2026-12-03T08:53:00Z","fixed":null,"acc":null,"ret":0,"effort":"hours","risk":"Shodan guessed these weaknesses from version numbers, so some may already be fixed.","step":"Look up the installed version on the server itself.","ticket":null}],"paths":[],"controls":[{"about":"Limit inbound traffic from untrusted networks","accepted":0,"control":"1.4.2","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Run only the services that are needed","accepted":0,"control":"2.2.4","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Protect people against phishing","accepted":0,"control":"5.4.1","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Install security updates in time","accepted":0,"control":"6.3.3","fixed":0,"framework":"PCI DSS 4.0.1","open":1},{"about":"Safe transfer of information","accepted":0,"control":"A.5.14","fixed":0,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Management of technical vulnerabilities","accepted":0,"control":"A.8.8","fixed":0,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Network security","accepted":0,"control":"A.8.20","fixed":0,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Security of network services","accepted":0,"control":"A.8.21","fixed":0,"framework":"ISO/IEC 27001:2022","open":1},{"about":"Protection against threats from outside","accepted":0,"control":"CC6.6","fixed":0,"framework":"SOC 2","open":2},{"about":"Detection of vulnerabilities and configuration changes","accepted":0,"control":"CC7.1","fixed":0,"framework":"SOC 2","open":1}],"retire":[],"assets":{"total":8,"fresh":["test.quillfeather.example"],"unsure":8},"cloud":null}]};
+
+// ---- small tools ----
+const DAY = 864e5;
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ms = (s) => new Date(s).getTime();
+const fmt = (t, year) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+const lower = (s) => (/^[A-Z][a-z ]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const put = (box, ...kids) => box.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+const level = (s) => (s >= 80 ? "critical" : s >= 60 ? "high" : s >= 35 ? "medium" : "low");
+const LIMIT = { critical: 7, high: 30 }; // days until a problem is past its target
+const NS = "http://www.w3.org/2000/svg";
+
+function h(tag, attrs, ...kids) {
+  const el = tag === "svg" || attrs?.ns ? document.createElementNS(NS, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "ns" || v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style" && typeof v === "object") for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  el.append(...kids.flat().filter((k) => k != null && k !== false));
+  return el;
+}
+const s = (tag, attrs, ...kids) => h(tag, { ...attrs, ns: 1 }, ...kids);
+
+const tipBox = document.getElementById("tip");
+function tip(el, make) {
+  const show = (e) => {
+    tipBox.replaceChildren(make());
+    tipBox.hidden = false;
+    const box = el.getBoundingClientRect(), x = (e.pageX ?? box.left + scrollX) + 14, y = (e.pageY ?? box.bottom + scrollY) + 14;
+    tipBox.style.left = `${Math.min(x, document.documentElement.clientWidth - tipBox.offsetWidth - 8)}px`;
+    tipBox.style.top = `${y}px`;
+  };
+  el.addEventListener("pointermove", show);
+  el.addEventListener("focus", show);
+  for (const off of ["pointerleave", "blur"]) el.addEventListener(off, () => (tipBox.hidden = true));
+}
+
+let toastTimer = 0;
+function toast(text) {
+  const box = document.getElementById("toast");
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (box.hidden = true), 3200);
+}
+
+function count(el, from, to, time = 700) {
+  if (calm || from === to) return (el.textContent = to);
+  const start = performance.now();
+  const step = (now) => {
+    const p = Math.min((now - start) / time, 1), eased = 1 - (1 - p) ** 3;
+    el.textContent = Math.round(from + (to - from) * eased);
+    if (p < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// A panel that unfolds under the thing that was pressed. Pressing again folds it away.
+function unfold(host, key, button, make) {
+  const was = host.dataset.key;
+  host.parentElement?.querySelectorAll("[aria-expanded=true]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  host.replaceChildren();
+  delete host.dataset.key;
+  if (was === key) return;
+  host.dataset.key = key;
+  button?.setAttribute("aria-expanded", "true");
+  host.append(h("div", null, make()));
+  if (!calm) host.animate([{ height: 0, opacity: 0 }, { height: `${host.offsetHeight}px`, opacity: 1 }], { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" });
+}
+
+// ---- the data, and what was true on a given day ----
+const ALL = D.targets.flatMap((t) => t.issues.map((i) => ({ ...i, target: t, first: ms(i.first), fixed: i.fixed ? ms(i.fixed) : null, base: i.first.slice(0, 10) === t.trend[0].at.slice(0, 10) })));
+const BY_ID = new Map(ALL.map((i) => [i.id, i]));
+const STOPS = [...new Set(D.targets.flatMap((t) => t.trend.map((p) => p.at.slice(0, 10))))].sort().map((d) => ms(`${d}T23:59:59Z`));
+const LAST = STOPS.length - 1;
+const NOW = ms(D.generated);
+
+function at(T) {
+  const seen = ALL.filter((i) => i.first <= T);
+  const fixed = seen.filter((i) => i.fixed && i.fixed <= T).sort((a, b) => b.fixed - a.fixed);
+  const open = seen.filter((i) => !(i.fixed && i.fixed <= T) && i.status !== "accepted").sort((a, b) => b.score - a.score);
+  const age = (i) => Math.max(0, Math.round((Math.min(T, NOW) - i.first) / DAY));
+  const over = (i) => (LIMIT[level(i.score)] ? age(i) - LIMIT[level(i.score)] : -1);
+  return {
+    T, open, fixed, age, over,
+    urgent: open.filter((i) => i.score >= 80),
+    wild: open.filter((i) => i.ex),
+    late: open.filter((i) => over(i) > 0),
+    recent: fixed.filter((i) => i.fixed > T - 30 * DAY),
+    unowned: open.filter((i) => !i.owner),
+  };
+}
+const SERIES = STOPS.map((T, k) => {
+  const before = k ? STOPS[k - 1] : -Infinity;
+  return {
+    T,
+    open: at(T).open.length,
+    added: ALL.filter((i) => !i.base && i.first > before && i.first <= T).length,
+    fixed: ALL.filter((i) => i.fixed && i.fixed > before && i.fixed <= T).length,
+    who: D.targets.filter((t) => t.trend.some((p) => ms(p.at) > before && ms(p.at) <= T)).map((t) => t.title),
+  };
+});
+
+const S = { cur: LAST, cmp: Math.max(0, STOPS.findIndex((T) => fmt(T) === "2 Dec")), owner: null, playing: 0, shown: {} };
+
+// ---- parts that several sections use ----
+const chip = (i) => h("span", { class: `score ${level(i.score)}` }, i.score);
+
+function issueFacts(i, m) {
+  return h("div", null,
+    h("dl", { class: "facts" },
+      h("dt", null, "Risk"), h("dd", null, i.risk),
+      h("dt", null, "First step"), h("dd", null, i.step),
+      h("dt", null, "Owner"), h("dd", null, i.owner || `Nobody yet. Suggested: ${i.hint}`),
+      h("dt", null, "Effort"), h("dd", null, { minutes: "Minutes", hours: "Hours", days: "Days" }[i.effort] || "Unknown"),
+      h("dt", null, "Open for"), h("dd", null, plural(m.age(i), "day") + (LIMIT[level(i.score)] ? `, target ${LIMIT[level(i.score)]}` : "")),
+      h("dt", null, "Found in"), h("dd", null, i.target.title + (i.target.supplier ? " (supplier)" : "")),
+      i.ticket && h("dt", null, "Ticket"), i.ticket && h("dd", null, i.ticket)),
+    h("p", { class: "app" }, "In the app, this opens the issue with its evidence and steps."));
+}
+
+function issueList(title, issues, m, right, where) {
+  return h("div", null, h("h3", null, title),
+    issues.length ? h("ul", null, issues.slice(0, 8).map((i) => h("li", null, chip(i),
+      h("span", null, i.t, " ", h("span", { class: "soft host" }, "on ", i.host)),
+      h("span", { class: "soft" }, right(i))))) : h("p", { class: "soft" }, "Nothing here."),
+    issues.length > 8 && h("p", { class: "app" }, `And ${issues.length - 8} more.`),
+    h("p", { class: "app" }, where));
+}
+
+// ---- 1. are we exposed right now? ----
+function verdict(m, box) {
+  const worst = m.urgent[0], n = m.urgent.length, today = S.cur === LAST;
+  let state, title, lead;
+  if (n) {
+    state = ["act", "Act now"];
+    title = n === 1 ? "One problem needs attention now" : `${n} problems need attention now`;
+    lead = [`First, ${lower(worst.t)} on `, h("span", { class: "host" }, worst.host), ". ",
+      worst.ex && "Attackers use this today. ",
+      m.over(worst) > 0 ? `It has been open ${plural(m.age(worst), "day")} against a target of ${LIMIT.critical}.` : `It has been open ${plural(m.age(worst), "day")}.`];
+  } else if (m.open.length) {
+    state = m.late.length ? ["watch", "Keep going"] : ["steady", "Steady"];
+    title = `Nothing critical is open. ${plural(m.open.length, "smaller problem remains", "smaller problems remain")}`;
+    lead = m.late.length ? [`${plural(m.late.length, "of them is", "of them are")} past the fix-time target.`] : ["None of them is past its fix-time target."];
+  } else {
+    state = ["steady", "Steady"];
+    title = "No open problems were found";
+    lead = ["Keep the scans running so that this stays true."];
+  }
+  const oldest = Math.max(...D.targets.map((t) => Math.round((NOW - ms(t.last_scan)) / DAY)));
+  const failed = D.targets.reduce((sum, t) => sum + t.failed.length, 0);
+  const blind = new Set(D.targets.flatMap((t) => t.blind)).size;
+  const caveat = today
+    ? [`Based on scans up to ${plural(oldest, "day")} old across ${D.targets.length} targets. `,
+       failed || blind ? `${plural(failed, "check")} failed and ${plural(blind, "kind")} of source ${blind === 1 ? "was" : "were"} not asked. ` : "The latest scans ran without gaps. "]
+    : [`You are looking at ${fmt(m.T, true)}, rebuilt from the evidence kept from that day. `];
+
+  const then = at(STOPS[S.cmp]), on = fmt(STOPS[S.cmp]);
+  const figures = [
+    ["open", "Open problems", m.open, then.open, 1, (i) => i.owner || "Nobody yet", "In the app, this opens Exposure with every open problem."],
+    ["urgent", "Critical", m.urgent, then.urgent, 1, (i) => i.owner || "Nobody yet", "Critical means a score of 80 or more."],
+    ["wild", "Attacked in the wild", m.wild, then.wild, 1, (i) => i.owner || "Nobody yet", "These use a weakness that is on CISA's list of bugs attackers use."],
+    ["late", "Past target", m.late, then.late, 1, (i) => `${m.over(i)} days over`, `The targets are ${LIMIT.critical} days for critical and ${LIMIT.high} days for high.`],
+    ["recent", "Proven fixed, 30 days", m.recent, then.recent, -1, (i) => `${i.owner || "Unknown"}, ${fmt(i.fixed)}`, "Fixed means a later scan looked at the same place and the problem was gone."],
+  ];
+  const detail = h("div", { class: "detail" });
+  const numbers = h("div", { class: "numbers rise", style: { "--n": 3 } }, figures.map(([key, label, list, was, bad, right, where]) => {
+    const value = h("b", null, list.length), diff = list.length - was.length;
+    const from = S.shown[key] ?? was.length;
+    S.shown[key] = list.length;
+    count(value, from, list.length, S.first ? 900 : 350);
+    const words = S.cmp >= S.cur ? "" : diff === 0 ? `Same as on ${on}` : `${Math.abs(diff)} ${diff > 0 ? "more" : "fewer"} than on ${on}`;
+    const button = h("button", { "aria-expanded": "false", class: key !== "open" && key !== "recent" && list.length ? "hot" : null,
+      onclick: () => unfold(detail, key, button, () => issueList(label, list, m, right, where)) },
+      value, h("span", null, label), h("small", { class: diff * bad > 0 ? "bad" : diff * bad < 0 ? "fine" : null }, words));
+    return button;
+  }));
+  const pick = h("select", { "aria-label": "Compare with", onchange: (e) => { S.cmp = +e.target.value; render(); } },
+    STOPS.slice(0, Math.max(S.cur, 1)).map((T, k) => h("option", { value: k, selected: k === Math.min(S.cmp, S.cur - 1) }, fmt(T, true))));
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "1"), "Are we exposed right now?"),
+    h("div", { class: `state ${state[0]} rise` }, h("i"), state[1]),
+    h("h1", { class: "rise", style: { "--n": 1 } }, title),
+    h("p", { class: "lead rise", style: { "--n": 2 } }, lead),
+    h("button", { class: "caveat rise", style: { "--n": 2 }, onclick: () => jump("trust") }, caveat, h("u", null, "How far to trust this")),
+    numbers, detail,
+    h("div", { class: "compare" }, "Compared with", pick, h("span", null, "In the app this starts at your last visit.")));
+}
+
+// ---- 2. what needs you? ----
+function needs(m, box) {
+  const today = S.cur === LAST, items = [];
+  if (m.late.length) {
+    const i = m.late[0];
+    items.push({ key: "late", title: `${plural(m.late.length, "problem is", "problems are")} past the fix-time target`,
+      why: `${i.t} has been open ${plural(m.age(i), "day")}. The target for ${level(i.score)} is ${LIMIT[level(i.score)]}.`, act: "Ask for a date",
+      make: () => issueList("Past target", m.late, m, (x) => `${x.owner || "Nobody yet"}, ${m.over(x)} days over`, "In the app, this sends each owner a request for a date.") });
+  }
+  if (m.unowned.length) {
+    const i = m.unowned[0];
+    items.push({ key: "unowned", title: `${m.unowned.length} of ${plural(m.open.length, "open problem has", "open problems have")} nobody responsible`,
+      why: `The highest is "${i.t}" on ${i.host}. The ${lower(i.hint)} could fix it in ${i.effort}.`, act: "Assign owners",
+      make: () => issueList("Nobody responsible", m.unowned, m, (x) => `Suggested: ${x.hint}`, "In the app, this opens the owner rules, with these suggestions filled in.") });
+  }
+  for (const t of D.targets.filter((t) => t.supplier)) {
+    const theirs = m.open.filter((i) => i.target === t);
+    if (theirs.length) items.push({ key: `sup-${t.name}`, title: `${t.title}, a supplier, has ${plural(theirs.length, "open problem")}`,
+      why: `The highest: ${lower(theirs[0].t)} on ${theirs[0].host}. Only they can fix it.`, act: "Raise it with them",
+      make: () => issueList(t.title, theirs, m, () => "Theirs to fix", "In the app, this makes a page you can send to the supplier.") });
+  }
+  if (today) {
+    const keys = Math.max(...D.targets.map((t) => t.skipped)), clouds = [...new Set(D.targets.flatMap((t) => t.cloud?.no_list || []))];
+    if (keys || clouds.length) items.push({ key: "blind", title: "The scans can't see everything they could",
+      why: [keys && `${plural(keys, "public source needs", "public sources need")} an API key and ${keys === 1 ? "was" : "were"} not asked.`, clouds.length && `${clouds.join(" and ")} is not connected, so systems there can't be matched to your accounts.`].filter(Boolean).join(" "),
+      act: "Decide what to connect",
+      make: () => h("div", null, h("h3", null, "What is missing"), h("ul", null,
+        keys && h("li", { class: "plain" }, h("span", null, `${keys} sources of subdomains that need a paid or free key`), h("span", { class: "soft" }, "All targets")),
+        clouds.map((c) => h("li", { class: "plain" }, h("span", null, `${c}: no list of your systems`), h("span", { class: "soft" }, "Northwind Robotics")))),
+        h("p", { class: "app" }, "In the app, this opens Settings, where keys and cloud accounts are added.")) });
+    const retire = D.targets.flatMap((t) => t.retire);
+    if (retire.length) items.push({ key: "retire", title: `${plural(retire.length, "system looks", "systems look")} unused`,
+      why: `Each one can be attacked and serves nobody. For example ${retire[0].host}: ${lower(retire[0].reason)}`, act: "Review and shut down",
+      make: () => h("div", null, h("h3", null, "Could be shut down"), h("ul", null, retire.slice(0, 8).map((r) => h("li", { class: "plain" }, h("span", { class: "host" }, r.host), h("span", { class: "soft" }, r.reason)))),
+        retire.length > 8 && h("p", { class: "app" }, `And ${retire.length - 8} more.`),
+        h("p", { class: "app" }, "In the app, this opens Assets with a picture of each of them.")) });
+  }
+  const soon = today && (D.targets.some((t) => ms(t.expires) - NOW < 60 * DAY) || ALL.some((i) => i.acc && ms(i.acc) - NOW < 60 * DAY));
+  const detail = h("div", { class: "detail" });
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "2"), "What needs a decision from me?"),
+    h("h2", null, items.length ? `${plural(items.length, "thing")} that only a manager can settle` : "Nothing is waiting for you"),
+    h("ol", { class: "needs" }, items.map((it, n) => {
+      const button = h("button", { class: "need rise", style: { "--n": n }, "aria-expanded": "false", onclick: () => { unfold(detail, it.key, button, it.make); button.closest("li").append(detail); } },
+        h("span", { class: "n" }, n + 1), h("span", null, h("h3", null, it.title), h("p", null, it.why)), h("span", { class: "do" }, it.act));
+      return h("li", null, button);
+    })),
+    today && !soon && h("p", { class: "note" }, "No accepted risk and no permission to scan ends in the next 60 days."),
+    !today && h("p", { class: "note" }, "Blind spots and unused systems are only shown for today."));
+}
+
+// ---- 3. are we getting better? ----
+function direction(m, box) {
+  const upto = SERIES.slice(0, S.cur + 1), added = upto.reduce((n, p) => n + p.added, 0), fixed = upto.reduce((n, p) => n + p.fixed, 0);
+  const since = fmt(STOPS[0]);
+  const title = S.cur === 0 ? `The first scan found ${plural(SERIES[0].open, "problem")}`
+    : added > fixed ? `Problems appear faster than they are closed: ${added} new and ${fixed} fixed since ${since}`
+    : added < fixed ? `Problems are closed faster than they appear: ${fixed} fixed and ${added} new since ${since}`
+    : `As many problems were closed as appeared: ${added} since ${since}`;
+
+  const W = 700, H = 236, L = 26, R = 62, top = 22, base = 136, mid = 186, bar = 30;
+  const span = STOPS[LAST] - STOPS[0], high = Math.max(...SERIES.map((p) => p.open), 1), most = Math.max(...SERIES.map((p) => Math.max(p.added, p.fixed)), 1);
+  const x = (T) => L + ((W - L - R) * (T - STOPS[0])) / span, y = (v) => base - ((base - top) * v) / high;
+  const pts = SERIES.map((p) => [x(p.T), y(p.open)]);
+  const line = (list) => list.map(([a, b], n) => `${n ? "L" : "M"}${a.toFixed(1)} ${b.toFixed(1)}`).join("");
+  const shown = pts.slice(0, S.cur + 1), cx = pts[S.cur][0], cy = pts[S.cur][1];
+  const pic = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Open problems went from ${SERIES[0].open} on ${fmt(STOPS[0])} to ${SERIES[S.cur].open} on ${fmt(STOPS[S.cur])}` });
+  pic.append(
+    s("line", { class: "grid", x1: L, x2: W - R, y1: y(high), y2: y(high), "stroke-dasharray": "2 4" }),
+    s("line", { class: "grid", x1: L, x2: W - R, y1: base, y2: base }),
+    s("line", { class: "grid", x1: L, x2: W - R, y1: mid, y2: mid }),
+    s("text", { x: L - 8, y: y(high) + 4, "text-anchor": "end" }, high), s("text", { x: L - 8, y: base + 4, "text-anchor": "end" }, 0),
+    s("path", { class: "area", d: `${line(shown)}L${cx.toFixed(1)} ${base}L${pts[0][0]} ${base}Z` }),
+    s("path", { class: "ghost", d: line(pts) }),
+    s("path", { class: "stroke", d: line(shown), pathLength: 1 }));
+  SERIES.forEach((p, k) => {
+    const px = x(p.T), dim = k > S.cur ? 0.25 : 1;
+    if (p.added) pic.append(s("rect", { class: "new bar", style: { "--n": k }, x: px - 5, width: 10, y: mid - (bar * p.added) / most, height: (bar * p.added) / most, opacity: dim }));
+    if (p.fixed) pic.append(s("rect", { class: "fixed bar", style: { "--n": k }, x: px - 5, width: 10, y: mid, height: (bar * p.fixed) / most, opacity: dim }));
+  });
+  pic.append(
+    s("line", { class: "cursor", x1: cx, x2: cx, y1: top - 8, y2: mid + bar + 4 }),
+    s("circle", { class: "dot", cx, cy, r: 6 }),
+    s("text", { class: "now", x: cx + 10, y: cy - 8 }, `${SERIES[S.cur].open} open`),
+    s("text", { x: L, y: H - 2 }, fmt(STOPS[0])),
+    S.cur > 1 && s("text", { x: cx, y: H - 2, "text-anchor": S.cur === LAST ? "end" : "middle" }, fmt(STOPS[S.cur])),
+    S.cur < LAST - 1 && s("text", { x: W - R, y: H - 2, "text-anchor": "end" }, fmt(STOPS[LAST])));
+  SERIES.forEach((p, k) => {
+    const left = k ? (x(p.T) + x(SERIES[k - 1].T)) / 2 : 0, right = k < LAST ? (x(p.T) + x(SERIES[k + 1].T)) / 2 : W;
+    const zone = s("rect", { class: "zone", x: left, y: 0, width: right - left, height: H - 14, tabindex: 0, role: "button", "aria-label": `Show ${fmt(p.T, true)}`,
+      onclick: () => seek(k), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), seek(k)) });
+    tip(zone, () => h("div", null, h("b", null, fmt(p.T, true)), `${p.open} open, ${p.added} new, ${p.fixed} fixed`, h("div", null, `Scanned: ${p.who.join(", ")}`)));
+    pic.append(zone);
+  });
+
+  const crit = m.urgent.length ? Math.max(...m.urgent.map(m.age)) : null;
+  const spans = m.fixed.map((i) => (i.fixed - i.first) / DAY).sort((a, b) => a - b);
+  const median = spans.length ? Math.round(spans.length % 2 ? spans[(spans.length - 1) / 2] : (spans[spans.length / 2 - 1] + spans[spans.length / 2]) / 2) : null;
+  const back = m.open.reduce((n, i) => n + (i.ret ? 1 : 0), 0);
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "3"), "Are we getting better or worse?"),
+    h("h2", null, title),
+    h("div", { class: "chartwrap" }, pic),
+    h("div", { class: "scrub" },
+      h("button", { class: "btn", onclick: play }, S.playing ? "Stop" : "Replay from the start"),
+      h("input", { type: "range", min: 0, max: LAST, value: S.cur, "aria-label": "Go to a scan", oninput: (e) => seek(+e.target.value, true) }),
+      h("div", { class: "legend" }, h("span", null, h("i", { style: { background: "var(--ink)" } }), "New"), h("span", null, h("i", { style: { background: "var(--good)" } }), "Proven fixed"))),
+    h("p", { class: "note" }, "Drag to any scan and the whole page shows that day. A rising count can also mean a scan that looked deeper, so read it together with the two bars."),
+    h("div", { class: "three" },
+      h("div", null, h("b", null, crit == null ? "None" : plural(crit, "day")), h("span", null, crit == null ? "No critical problem is open" : `Oldest critical problem, target ${LIMIT.critical}`)),
+      h("div", null, h("b", null, median == null ? "n/a" : plural(median, "day")), h("span", null, median == null ? "Nothing has been fixed yet" : `Typical time to fix, from ${plural(spans.length, "fix", "fixes")}`)),
+      h("div", null, h("b", null, back), h("span", null, "Open again after a fix"))));
+}
+
+// ---- 4. what could hurt us most? ----
+function paths(m, box) {
+  const openIds = new Set(m.open.map((i) => i.id)), seen = new Set(), list = [];
+  for (const t of D.targets) for (const p of t.paths) {
+    if (seen.has(p.title) || !openIds.has(p.start)) continue;
+    const doors = p.others.map((id) => BY_ID.get(id)).filter((i) => i && openIds.has(i.id));
+    if (!doors.length) continue;
+    seen.add(p.title);
+    list.push({ ...p, from: BY_ID.get(p.start), doors });
+  }
+  const detail = h("div", { class: "detail" });
+  const stop = (i, n) => {
+    const button = h("button", { class: "stop", "aria-expanded": "false", onclick: () => { unfold(detail, i.id + n, button, () => issueFacts(i, m)); button.closest(".path").append(detail); } },
+      chip(i), h("span", null, h("b", null, i.t), h("span", { class: "soft host" }, i.host)));
+    return button;
+  };
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "4"), "What could hurt us most?"),
+    h("h2", null, list.length ? `${plural(list.length, "combination is", "combinations are")} worse than the single problems` : "No open problems add up to a path"),
+    h("div", { class: "paths" }, list.slice(0, 3).map((p, k) => h("div", { class: "path" },
+      h("h3", null, p.title), h("p", null, p.why),
+      h("div", { class: "route" }, stop(p.from, "a"),
+        h("div", { class: `doors${p.doors.length === 1 ? " one" : ""}` }, h("i", { class: "rail" }), p.doors.map((i, n) => h("div", { class: "door", style: { "--n": n + k * 2 } }, stop(i, n)))))))),
+    list.length > 0 && h("p", { class: "trace" }, h("button", { class: "link", onclick: () => go(box) }, "Trace the routes again"), list.length > 3 ? ` · ${list.length - 3} more in the app` : ""));
+}
+
+// ---- 5. what do we fix first, and who does it? ----
+function work(m, box) {
+  const owners = new Map();
+  for (const i of m.open) owners.set(i.owner, (owners.get(i.owner) || 0) + 1);
+  const ranked = [...owners].sort((a, b) => (a[0] === "") - (b[0] === "") || b[1] - a[1]).sort((a, b) => (b[0] === "") - (a[0] === ""));
+  const most = Math.max(...owners.values(), 1);
+  if (S.owner != null && !owners.has(S.owner)) S.owner = null;
+  const list = (S.owner == null ? m.open : m.open.filter((i) => i.owner === S.owner)).slice(0, 5);
+  const detail = h("div", { class: "detail" });
+  const quick = m.open.filter((i) => i.effort === "minutes").length;
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "5"), "What do we fix first, and who does it?"),
+    h("h2", null, m.open.length ? `${plural(quick, "of the open problems takes", "of the open problems take")} minutes to fix` : "Nothing is waiting to be fixed"),
+    h("div", { class: "split" },
+      h("div", null,
+        h("ol", { class: "rows" }, list.map((i, n) => {
+          const over = m.over(i);
+          const button = h("button", { class: "row rise", style: { "--n": n }, "aria-expanded": "false", onclick: () => { unfold(detail, i.id, button, () => issueFacts(i, m)); button.closest("li").append(detail); } },
+            chip(i),
+            h("span", null, h("span", { class: "t" }, i.t), h("span", { class: "o" }, h("span", { class: "host" }, " on ", i.host), h("br"),
+              i.owner ? i.owner : [h("span", { class: "nobody" }, "Nobody yet"), `, suggested: ${i.hint}`], i.ex && " · attackers use this today")),
+            h("span", { class: "age" }, over > 0 && h("b", null, `${over} days over`), `open ${plural(m.age(i), "day")}`));
+          return h("li", null, button);
+        })),
+        h("p", { class: "note" }, S.owner == null ? `The top ${list.length} of ${m.open.length}, by score.` : `The top ${list.length} of ${owners.get(S.owner)} for ${S.owner || "nobody"}. `,
+          S.owner != null && h("button", { class: "link", onclick: () => { S.owner = null; fill("work"); } }, "Show everyone"))),
+      h("div", { class: "side" },
+        h("h3", null, "Open work by owner"),
+        ranked.map(([name, n], k) => h("button", { class: `owner${name ? "" : " nobody"}`, "aria-pressed": String(S.owner === name), style: { "--n": k },
+          onclick: () => { S.owner = S.owner === name ? null : name; fill("work"); } },
+          h("span", null, name || "Nobody yet"), h("b", null, n), h("span", { class: "bar" }, h("i", { style: { width: `${(100 * n) / most}%` } })))),
+        h("div", { class: "credit" }, h("h3", null, "Proven fixed lately"),
+          m.fixed.length ? h("ul", null, m.fixed.slice(0, 3).map((i) => h("li", null, h("span", { class: "tick" }, "✓"), i.t, h("div", { class: "soft" }, `${i.owner || "Owner unknown"}, ${fmt(i.fixed)}`))))
+            : h("p", { class: "soft" }, "Nothing has been confirmed as fixed yet.")))));
+}
+
+// ---- 6. do we know what we own? ----
+function estate(m, box) {
+  const sum = (f) => D.targets.reduce((n, t) => n + f(t), 0);
+  const total = sum((t) => t.assets.total), retire = D.targets.flatMap((t) => t.retire), unseen = D.targets.flatMap((t) => t.cloud?.unseen || []);
+  const detail = h("div", { class: "detail" });
+  const lines = (title, rows, where) => () => h("div", null, h("h3", null, title),
+    rows.length ? h("ul", null, rows.slice(0, 8).map(([a, b]) => h("li", { class: "plain" }, h("span", { class: "host" }, a), h("span", { class: "soft" }, b)))) : null,
+    rows.length > 8 && h("p", { class: "app" }, `And ${rows.length - 8} more.`), h("p", { class: "app" }, where));
+  const tiles = [
+    ["all", total, "Systems found", lines("By target", D.targets.map((t) => [t.title + (t.supplier ? " (supplier)" : ""), plural(t.assets.total, "system")]), "In the app, this opens Assets, with a picture of every system.")],
+    ["new", sum((t) => t.assets.fresh.length), "New since the scan before", lines("Appeared lately", D.targets.flatMap((t) => t.assets.fresh.map((a) => [a, t.title])), "In the app, this opens Changes.")],
+    ["unsure", sum((t) => t.assets.unsure), "Not confirmed as yours", lines("Nobody has said whether these are yours", D.targets.filter((t) => t.assets.unsure).map((t) => [t.title, plural(t.assets.unsure, "system")]), "In the app, each one can be confirmed or rejected with one press.")],
+    ["retire", retire.length, "Could be shut down", lines("Look unused", retire.map((r) => [r.host, r.reason]), "In the app, this opens Assets filtered to these.")],
+    ["cloud", unseen.length, "In your cloud, never seen", lines("In the cloud account but not found by a scan", unseen.map((u) => [u.name, u.kind]), "A scan cannot find these from outside, or they are switched off.")],
+  ];
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "6"), "Do we know everything we own?"),
+    h("h2", null, `${total} systems face the internet, and ${plural(retire.length, "of them looks", "of them look")} unused`),
+    h("div", { class: "tiles" }, tiles.map(([key, value, label, make]) => {
+      const number = h("b", null, value);
+      if (S.first) count(number, 0, value, 900);
+      const button = h("button", { "aria-expanded": "false", onclick: () => unfold(detail, key, button, make) }, number, h("span", null, label));
+      return button;
+    })),
+    detail,
+    S.cur !== LAST && h("p", { class: "note" }, "These figures are from the latest scans, not from the day you are looking at."));
+}
+
+// ---- 7. where do the audit controls stand? ----
+function audit(m, box) {
+  const frames = new Map();
+  for (const t of D.targets) for (const c of t.controls) {
+    const controls = frames.get(c.framework) || frames.set(c.framework, new Map()).get(c.framework);
+    const one = controls.get(c.control) || controls.set(c.control, { ...c, open: 0, fixed: 0, accepted: 0 }).get(c.control);
+    for (const k of ["open", "fixed", "accepted"]) one[k] += c[k];
+  }
+  const all = [...frames.values()].flatMap((f) => [...f.values()]), bad = all.filter((c) => c.open).length;
+  const detail = h("div", { class: "detail" });
+  let n = 0;
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "7"), "Where do the audit controls stand?"),
+    h("h2", null, `Outside scans say something about ${all.length} controls, and ${bad} have open findings`),
+    h("div", { class: "frames" }, [...frames].map(([name, controls]) => {
+      const list = [...controls.values()].sort((a, b) => (b.open > 0) - (a.open > 0) || b.open - a.open);
+      return h("div", { class: "frame" }, h("div", { class: "name" }, name),
+        h("div", { class: "cells" }, list.map((c) => {
+          const kind = c.open ? "open" : c.fixed ? "fixed" : "accepted";
+          const cell = h("button", { class: `cell ${kind}`, style: { "--n": n++ }, "aria-label": `${c.control}: ${c.about}`, "aria-pressed": "false", onclick: () => {
+            box.querySelectorAll(".cell[aria-pressed=true]").forEach((b) => b.setAttribute("aria-pressed", "false"));
+            unfold(detail, name + c.control, null, () => h("div", null, h("h3", null, `${name} ${c.control}: ${c.about}`),
+              h("p", null, `${plural(c.open, "open finding")}, ${c.fixed} proven fixed, ${c.accepted} accepted.`),
+              h("p", { class: "app" }, "In the app, this downloads the audit evidence for the control.")));
+            if (detail.dataset.key) cell.setAttribute("aria-pressed", "true");
+          } });
+          tip(cell, () => h("div", null, h("b", null, `${c.control}: ${c.about}`), `${c.open} open, ${c.fixed} fixed, ${c.accepted} accepted`));
+          return cell;
+        })),
+        h("div", { class: "sum" }, `${list.filter((c) => c.open).length} of ${list.length} with open findings`));
+    })),
+    detail,
+    h("div", { class: "legend", style: { "margin-top": "14px" } },
+      h("span", null, h("i", { style: { background: "var(--high)" } }), "Open findings"), h("span", null, h("i", { style: { background: "var(--good)" } }), "Only proven fixes"), h("span", null, h("i", { style: { border: "1px solid var(--soft)" } }), "Only accepted risks")),
+    h("p", { class: "note" }, "This is evidence from outside scans. It covers a small part of each framework and does not show that you comply."));
+}
+
+// ---- 8. how far can we trust this? ----
+function trust(m, box) {
+  const oldest = Math.max(...D.targets.map((t) => Math.round((NOW - ms(t.last_scan)) / DAY)));
+  const gaps = D.targets.filter((t) => t.failed.length).length;
+  const unseen = ALL.filter((i) => i.status === "unseen").length;
+  const depth = { passive: "Public sources only", standard: "Standard scan", full: "Full scan" };
+  put(box, 
+    h("div", { class: "q" }, h("span", null, "8"), "How far can we trust this?"),
+    h("h2", null, `Every target was scanned in the last ${plural(oldest, "day")}. ${gaps ? `${plural(gaps, "scan")} had a failed check` : "No check failed"}`),
+    h("ul", { class: "targets" }, D.targets.map((t, n) => {
+      const days = Math.round((NOW - ms(t.last_scan)) / DAY);
+      return h("li", { class: "rise", style: { "--n": n } },
+        h("div", null, h("b", null, t.title), h("span", { class: "soft" }, t.supplier ? "Supplier" : "Yours", " · ", t.domains.join(", "))),
+        h("div", null, h("div", null, days ? `${plural(days, "day")} ago` : "Today"), h("div", { class: "soft" }, depth[t.intensity] || t.intensity)),
+        h("div", null,
+          t.failed.length ? h("div", { class: "gap" }, `Failed: ${t.failed.join(", ")}`) : h("div", { class: "ok" }, "Every check ran"),
+          h("div", { class: "soft" }, [...t.blind, `Permission until ${fmt(ms(t.expires), true)}`].join(". "))));
+    })),
+    unseen > 0 && h("p", { class: "note" }, `${plural(unseen, "problem was", "problems were")} not checked again in the latest scan. They stay open until a scan proves them gone.`));
+}
+
+// ---- putting it on the page ----
+const PARTS = { verdict, needs, direction, paths, work, estate, audit, trust };
+const main = document.getElementById("main");
+const boxes = Object.fromEntries(Object.keys(PARTS).map((id) => [id, main.appendChild(h("section", { id }))]));
+const order = Object.values(boxes);
+
+const fill = (id) => PARTS[id](at(STOPS[S.cur]), boxes[id]);
+function render() {
+  const m = at(STOPS[S.cur]);
+  for (const id in PARTS) PARTS[id](m, boxes[id]);
+  document.getElementById("asof").replaceChildren(S.cur === LAST ? fmt(NOW, true) : h("span", { class: "replaying" }, `Replaying ${fmt(STOPS[S.cur], true)}`));
+  document.getElementById("today").hidden = S.cur === LAST;
+}
+
+// Run a section's motion once. Everything rests in its final place, so nothing depends on it.
+function go(box) {
+  if (calm) return;
+  box.classList.remove("go");
+  void box.offsetWidth;
+  box.classList.add("go");
+  clearTimeout(box.timer);
+  box.timer = setTimeout(() => box.classList.remove("go"), 2600);
+}
+const jump = (id) => { boxes[id].scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); go(boxes[id]); };
+
+function seek(k, quiet) {
+  if (!quiet) stop();
+  S.cur = k;
+  render();
+}
+function stop() { clearInterval(S.playing); S.playing = 0; }
+function play() {
+  if (S.playing) { stop(); return render(); }
+  S.cur = 0;
+  S.playing = setInterval(() => {
+    if (S.cur >= LAST) { stop(); return render(); }
+    S.cur++;
+    render();
+  }, calm ? 1200 : 850);
+  render();
+}
+document.getElementById("today").onclick = () => seek(LAST);
+
+// ---- presenting: one question at a time ----
+let stage = -1;
+const bar = document.getElementById("stagebar"), dots = document.getElementById("dots");
+dots.append(...order.map(() => h("i")));
+function present(n) {
+  stage = n;
+  document.body.classList.toggle("presenting", n >= 0);
+  order.forEach((box, k) => box.classList.toggle("on", k === n));
+  [...dots.children].forEach((d, k) => d.classList.toggle("on", k <= n));
+  document.getElementById("present").hidden = n >= 0;
+  if (n < 0) return;
+  document.getElementById("step").textContent = `${n + 1} of ${order.length}`;
+  order[n].before(bar);
+  if (order[n].id === "verdict") S.shown = {};
+  S.first = true; fill(order[n].id); S.first = false;
+  bar.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  go(order[n]);
+}
+document.getElementById("present").onclick = () => present(0);
+document.getElementById("exit").onclick = () => present(-1);
+document.getElementById("prev").onclick = () => present(Math.max(stage - 1, 0));
+document.getElementById("next").onclick = () => present(Math.min(stage + 1, order.length - 1));
+addEventListener("keydown", (e) => {
+  if (stage < 0 || e.target.matches("input, select")) return;
+  if (e.key === "ArrowRight" || e.key === "PageDown") present(Math.min(stage + 1, order.length - 1));
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") present(Math.max(stage - 1, 0));
+  else if (e.key === "Escape") present(-1);
+  else return;
+  e.preventDefault();
+});
+
+// ---- start ----
+if (!getComputedStyle(document.documentElement).getPropertyValue("--background").trim()) document.body.classList.add("alone");
+document.getElementById("org").textContent = D.targets[0].title;
+S.first = true;
+render();
+S.first = false;
+const watch = new IntersectionObserver((seen) => seen.forEach((e) => { if (e.isIntersecting) { go(e.target); watch.unobserve(e.target); } }), { threshold: 0.2 });
+order.forEach((box) => watch.observe(box));
+</script>
+</body>
+</html>
