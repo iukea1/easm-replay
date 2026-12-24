@@ -32,6 +32,8 @@ PERMISSION = {"authorization": {"granted_by": "Jo", "expires": "2099-01-01"}, "t
 # Every tenant route: the least role, a valid body, and the answer. In this order each one succeeds on fresh data.
 ROUTES = {
     ("GET", "/targets"): ("viewer", None, 200),
+    ("GET", "/executive"): ("viewer", None, 200),
+    ("POST", "/executive/visit"): ("viewer", {}, 200),
     ("GET", TARGET): ("viewer", None, 200),
     ("GET", TARGET + "/state"): ("viewer", None, 200),
     ("GET", TARGET + "/affected"): ("viewer", None, 200),

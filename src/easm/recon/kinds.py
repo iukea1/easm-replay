@@ -38,7 +38,7 @@ def _below(host, domain):
     return host == domain or host.endswith(f'.{domain}')
 
 
-def paths(issues, assets, domains):
+def paths(issues, assets, domains, most=MOST):
     """[{id, title, why, start, others}] for unresolved issues, the most urgent first. `issues` are sorted by score."""
     addresses = {a['host']: set(a['ips']) for a in assets}
     sorts = {issue['id']: set(of(issue)) for issue in issues}
@@ -48,7 +48,7 @@ def paths(issues, assets, domains):
             if not start['host'] or not sorts[start['id']] & set(rule['from']):
                 continue
             others = [i['id'] for i in issues if i['id'] != start['id'] and sorts[i['id']] & set(rule['to'])
-                      and _near(rule['near'], start, i, addresses, domains)][:MOST]
+                      and _near(rule['near'], start, i, addresses, domains)][:most]
             if others:
                 key = hashlib.sha256(f"{rule['title']}\n{start['id']}".encode()).hexdigest()[:12]
                 found.append({'id': key, 'title': rule['title'], 'why': rule['why'], 'start': start['id'],
@@ -64,6 +64,15 @@ def touched(issue):
         for framework, controls in kinds[name]['controls'].items():
             wanted.setdefault(framework, set()).update(controls)
     return [(f, c) for f in book()['frameworks'] for c in sorted(wanted.get(f, ()), key=_order)]
+
+
+def catalogue():
+    """{"framework control": (name of the framework, control, what it is about)}, in the order of the standards."""
+    names, about, wanted = book()['frameworks'], book()['controls'], {}
+    for kind in book()['kinds'].values():
+        for framework, controls in kind['controls'].items():
+            wanted.setdefault(framework, set()).update(controls)
+    return {f'{f} {c}': (names[f], c, about[c]) for f in names for c in sorted(wanted.get(f, ()), key=_order)}
 
 
 def _order(control):

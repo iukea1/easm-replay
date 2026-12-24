@@ -160,8 +160,14 @@ def _log(issue, at, event, detail='', actor=None):
         del history[1 if oldest is None else oldest]
 
 
-def _settle(issue):
-    issue['status'] = 'accepted' if issue['accepted_until'] else issue['evidence']
+def _settle(issue, at):
+    """Work out the status, and remember in `states` when it changed, for whoever shows an earlier day."""
+    issue['status'] = now = 'accepted' if issue['accepted_until'] else issue['evidence']
+    if now == 'fixed' and issue['judged_at'] == issue['fixed_at']:  # if later, something has proven it since
+        last = next((e for e in reversed(issue['history']) if e['event'] == 'fixed'), {})
+        now = 'closed' if last.get('actor') else 'fixed'
+    if not issue['states'] or issue['states'][-1][1] != now:
+        issue['states'].append([at, now])
 
 
 def _end_acceptance(issue):
@@ -207,6 +213,7 @@ def _new_issue(finding, snap):
         'owner': '',
         'notes': [],
         'history': [],
+        'states': [],
         'last_check': None,
         'evidence': 'open',
         'judged_at': snap.at,
@@ -247,21 +254,24 @@ def _expire(issues, today):
         until = issue['accepted_until']
         if until and until < today:
             _end_acceptance(issue)
+            ended = f'{dt.date.fromisoformat(until) + dt.timedelta(days=1)}T00:00:00Z'
             if issue['evidence'] != 'fixed':
-                ended = dt.date.fromisoformat(until) + dt.timedelta(days=1)
-                _log(issue, f'{ended}T00:00:00Z', 'reopened', f'Acceptance ended on {until}')
-            _settle(issue)
+                _log(issue, ended, 'reopened', f'Acceptance ended on {until}')
+            _settle(issue, ended)
 
 
 # Telling the story
 
 
 def fold(target, runs, decisions, checks, today, rule_versions):
-    """{target, issues: {id: issue}, scans: [row], unreadable: []} from everything that is known, in any order.
+    """{target, issues: {id: issue}, scans: [row], unreadable: [], states} from everything that is known, in any order.
 
     runs: [Run]. decisions: [{id, issue_id, action, fields, actor, at}]. checks: [{issue_id, result, detail, scan, at}].
     today: a date; acceptances that ended before it are over. rule_versions: see rules.versions. Issues of a rule
     that is gone are left out, unless it is None: then nobody knows, and all stay.
+
+    states: {id: [[since when, status]]}, oldest first. It is the status that each scan, check and decision left behind,
+    with "closed" for a fix that somebody only said and nothing has proven yet.
     """
     issues, rows = {}, []
     for kind, at, item in _in_order(target, runs, decisions, checks):
@@ -272,14 +282,15 @@ def fold(target, runs, decisions, checks, today, rule_versions):
             _apply_end(issues, item, at)
         elif issue := issues.get(item['issue_id']):
             (_apply_check if kind == 'check' else _apply_decision)(issue, item, at)
-            _settle(issue)
+            _settle(issue, _iso(at))
     _count(issues, rows)
     _expire(issues, _day(today).isoformat())
     newest = rows[-1]['name'] if len(rows) > 1 else None  # after the first scan ever, nothing is "new"
     for issue in issues.values():
         issue['new'] = issue['first_scan'] == newest
     asked = {key: issue for key, issue in issues.items() if not rules.gone(issue, rule_versions)}
-    return {'target': target, 'issues': asked, 'scans': rows, 'unreadable': []}
+    states = {key: issue.pop('states') for key, issue in asked.items()}
+    return {'target': target, 'issues': asked, 'scans': rows, 'unreadable': [], 'states': states}
 
 
 def _in_order(target, runs, decisions, checks):
@@ -315,7 +326,7 @@ def _apply_run(issues, rows, run):
     for key, issue in issues.items():
         if key not in present:
             _absence(issue, run, places)
-        _settle(issue)
+        _settle(issue, snap.at)
     rows.append({
         'name': snap.name,
         'profile': snap.profile,
@@ -341,7 +352,7 @@ def _apply_end(issues, run, moment):
         if issue['evidence'] == 'fixed' and last and last.get('actor') and _moment(snap.at) <= _moment(last['at']):
             issue.update(evidence='open', fixed_at=None, judged_at=_iso(moment), reason='')
             _log(issue, _iso(moment), 'reopened', f'The {snap.profile} scan that ran when it was closed shows it')
-            _settle(issue)
+            _settle(issue, _iso(moment))
 
 
 def _count(issues, rows):
