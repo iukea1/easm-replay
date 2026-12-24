@@ -280,6 +280,31 @@ class Health(unittest.TestCase):
             'Results from strange may be missing',
         ])
 
+    def test_a_source_that_did_not_answer(self):
+        """The module goes on, but nobody knows what the source would have said. The texts are BBOT 3.1.1's."""
+        for module, text in {
+            'wayback': 'Error connecting to archive.org for query "example.com": request timed out after 70s',
+            'crt': 'Query "example.com" failed (no response)',
+            'rapiddns': 'Error parsing results for query "example.com" (status code 502)',
+            'certspotter': 'Error parsing results for "example.com": bad JSON',
+            'hackertarget': 'Error retrieving results for example.com: boom',
+            'github_org': 'Github is rate-limiting us (HTTP status: 403)',
+        }.items():
+            with self.subTest(module):
+                found = health.report({'scan.log': LOG.format('INFO', f'bbot.modules.{module}', text)}, {})
+                self.assertEqual((found['ok'], found['failed']), (False, {module: text}))
+                self.assertTrue(health.broke(found, module))
+                self.assertEqual(len(found['blind']), 1)
+
+    def test_a_query_that_is_tried_again_has_not_failed_yet(self):
+        text = 'Error connecting to archive.org for query "example.com" (timed out), retrying (1/2)'
+        self.assertEqual(health.report({'scan.log': LOG.format('INFO', 'bbot.modules.wayback', text)}, {}), CLEAN)
+
+    def test_a_source_that_refused_us_at_the_start(self):
+        found = health.report({'console.log': '[INFO] Setup soft-failed for github_org: Error with API ({\n'}, {})
+        self.assertEqual((found['failed'], found['skipped']), ({'github_org': 'Error with API ({'}, {}))
+        self.assertEqual(found['blind'], ['Public code may be missing'])
+
     def test_failed_checks_of_the_kit_count(self):
         found = health.report({'console.log': 'x'}, {'email': 'no DNS answer for example.com'})
         self.assertEqual(found['failed'], {'email': 'no DNS answer for example.com'})

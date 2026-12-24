@@ -14,6 +14,12 @@ ANSI = re.compile(r'\x1b\[[0-9;]*m')
 LINE = re.compile(r'\[[A-Z]{4}\] (?:([a-z0-9_.]+): )?(.*)|\S+ \S+ \[[A-Z]+\] (\S+) \S+:\d+ (.*)')
 SETUP = re.compile(r'Setup (hard|soft)-failed for ([a-z0-9_]+): (.*)')
 BROKEN = re.compile(r'Setting error state(?:: (.*))?|Critical failure in module [a-z0-9_]+: (.*)')
+# One question to a source went unanswered and the module went on. Not while it still tries again.
+UNANSWERED = re.compile(
+    r'Query ".*" failed \(no response\)|Error (?:retrieving|parsing) results for .*'
+    r'|Error connecting to \S+ for query "[^"]*": .*|Github is rate-limiting us .*'
+)
+REFUSED = 'Error with API'  # how a soft failure starts when the source was asked, and no key is missing
 ABSENT = re.compile(r'Failed to (?:install dependencies for|load) [\d,]+ (?:[a-z]+ )?modules: ([a-z0-9_,]+)')
 ERROR = re.compile(r'Error in ([A-Za-z0-9_]+)\.[a-z_]+\(.*')
 # A handler that ran too long, a tool that did not start, and nuclei giving up.
@@ -80,9 +86,12 @@ def report(logs, failures, exit_error='', modules=()):
     failed, skipped = {}, {}
     for module, text in _messages(logs):
         if match := SETUP.fullmatch(text):
-            (failed if match[1] == 'hard' else skipped).setdefault(match[2], _short(match[3]))
+            left_out = match[1] == 'soft' and not match[3].startswith(REFUSED)
+            (skipped if left_out else failed).setdefault(match[2], _short(match[3]))
         elif (match := BROKEN.fullmatch(text)) and module:
             failed.setdefault(module, _short(match[1] or match[2] or 'stopped after an error'))
+        elif module and UNANSWERED.fullmatch(text):
+            failed.setdefault(module, _short(text))
         elif match := ABSENT.match(text):
             failed.update({m: 'could not be loaded' for m in match[1].split(',') if m and m not in failed})
     failed.update({str(check): _short(reason) for check, reason in (failures or {}).items()})
