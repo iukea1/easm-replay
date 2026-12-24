@@ -38,7 +38,7 @@ export function executiveView(answer, since, customer) {
   const root = h("div", { class: "wrap exec" },
     h("div", { class: "exec-top" }, h("div", { class: "grow" }, h("b", null, customer), h("span", { class: "soft" }, " External exposure, "), said, demo ? h("div", { class: "soft" }, "Demo data of a made-up company") : null), back, start, stagebar), order);
 
-  const today = () => cur === end;
+  const today = () => cur === end, scanned = () => trusted.some((t) => t.scan);
   const ask = (id) => h("p", { class: "ask" }, h("b", null, Object.keys(QUESTIONS).indexOf(id) + 1), QUESTIONS[id]);
 
   // ---- parts that several sections use ----
@@ -96,13 +96,13 @@ export function executiveView(answer, since, customer) {
   }
 
   function verdictPart(box) {
-    const state = verdict(m, trusted), worst = m.urgent[0], n = m.urgent.length, left = m.open.length, scanned = trusted.some((t) => t.scan);
+    const state = verdict(m, trusted), worst = m.urgent[0], n = m.urgent.length, left = m.open.length;
     const label = { act: "Act now", watch: "Keep going", unsure: "Not certain", steady: "Steady" }[state];
     const title = n ? (n === 1 ? "One problem needs attention now" : `${n} problems need attention now`)
-      : !scanned ? "Nothing has been scanned yet" : left ? `Nothing critical was found. ${plural(left, "smaller problem remains", "smaller problems remain")}` : "No open problems were found";
+      : !scanned() ? "Nothing has been scanned yet" : left ? `Nothing critical was found. ${plural(left, "smaller problem remains", "smaller problems remain")}` : "No open problems were found";
     const late = m.late.length ? `${plural(m.late.length, "of them is", "of them are")} past the fix-time target.` : left ? "None of them is past its fix-time target." : "Keep the scans running so that this stays true.";
     const lead = n ? [`First, ${lower(worst.title)} on `, h("span", { class: "host" }, worst.host), ". ", worst.exploited ? "Attackers use this today. " : null, `${worst.age ? `It has been open ${plural(worst.age, "day")}` : `It was found ${today() ? "today" : "that day"}`}${worst.over ? ` against a target of ${worst.limit}` : ""}.`]
-      : [scanned ? late : null, state === "unsure" ? " The scans have gaps, so there may be more than this." : null];
+      : [scanned() ? late : null, !scanned() ? "So nobody knows what is exposed. Start a scan to find out." : state === "unsure" ? " The scans have gaps, so there may be more than this." : null];
 
     const than = compared(), open = panel(), who = (i) => ownerOf(i) || "Nobody yet";
     const figures = [
@@ -126,7 +126,7 @@ export function executiveView(answer, since, customer) {
       visit && visit < model.days[cur].at ? h("option", { value: "visit", selected: than?.value === "visit" }, `your last visit, ${on(visit, true)}`) : null,
       model.days.slice(0, cur).map((d, n) => h("option", { value: String(n), selected: than?.value === n }, `the scan of ${on(d.shown, true)}`)).reverse())) : null;
     fill(box, ask("verdict"), h("p", { class: `mood ${state} rise` }, h("i"), label), h("h1", { class: "rise", vars: { "--n": 1 } }, title),
-      h("p", { class: "say rise", vars: { "--n": 2 } }, lead), caveat(), numbers, open.box, than ? pick : h("p", { class: "note" }, "This is the first scan, so there is nothing to compare it with."));
+      h("p", { class: "say rise", vars: { "--n": 2 } }, lead), caveat(), scanned() ? [numbers, open.box, than ? pick : h("p", { class: "note" }, "This is the first scan, so there is nothing to compare it with.")] : null);
   }
 
   // ---- 2. what needs a decision? ----
@@ -189,7 +189,7 @@ export function executiveView(answer, since, customer) {
 
   function coursePart() {
     const upto = line.slice(0, cur + 1), added = upto.reduce((n, p) => n + p.added, 0), fixed = upto.reduce((n, p) => n + p.fixed, 0), from = on(line[0].shown);
-    title3.textContent = !cur ? `${trusted.some((t) => t.scan) ? "The first scan found" : "Without a scan there are"} ${problems(line[0].open)}` : added > fixed ? `Problems appear faster than they are closed: ${added} new and ${fixed} fixed since ${from}`
+    title3.textContent = !scanned() ? "Nothing can be said before the first scan" : !cur ? `The first scan found ${problems(line[0].open)}` : added > fixed ? `Problems appear faster than they are closed: ${added} new and ${fixed} fixed since ${from}`
       : added < fixed ? `Problems are closed faster than they appear: ${fixed} fixed and ${added} new since ${from}` : added ? `As many problems were closed as appeared: ${added} since ${from}` : `Nothing appeared and nothing was fixed since ${from}`;
     slider.value = String(cur);
     slider.setAttribute("aria-valuetext", on(line[cur].shown, true));
@@ -197,9 +197,9 @@ export function executiveView(answer, since, customer) {
     fill(chartBox, end > 0 ? chart() : h("p", { class: "soft" }, "Two scans are needed to draw a trend."));
     const oldest = m.urgent.length ? Math.max(...m.urgent.map((i) => i.age)) : null, typical = median(m.fixed);
     const cell = (value, text) => h("div", null, h("b", null, value), h("span", { class: "soft" }, text));
-    fill(three, cell(oldest === null ? "None" : plural(oldest, "day"), oldest === null ? "No critical problem is open" : `Oldest critical problem, target ${TARGET_DAYS.critical}`),
+    fill(three, scanned() ? [cell(oldest === null ? "None" : plural(oldest, "day"), oldest === null ? "No critical problem is open" : `Oldest critical problem, target ${TARGET_DAYS.critical}`),
       cell(typical === null ? "–" : plural(typical, "day"), typical === null ? "Nothing has been proven fixed yet" : `Typical time to fix, from ${plural(m.fixed.length, "fix", "fixes")}`),
-      cell(m.back.length, "Open again after a fix"));
+      cell(m.back.length, "Open again after a fix")] : null);
   }
 
   function chart() {
@@ -243,7 +243,7 @@ export function executiveView(answer, since, customer) {
       const button = h("button", { class: "port", "aria-expanded": "false", onclick: () => open.press(button, () => [h("h3", null, i.title), facts(i)], button.closest(".path")) }, scoreMark(i.score), h("span", null, h("b", null, i.title), h("span", { class: "host soft" }, i.host)));
       return button;
     };
-    fill(box, ask("paths"), h("h2", null, list.length ? `${plural(list.length, "combination is", "combinations are")} worse than the single problems` : "No open problems add up to a path"),
+    fill(box, ask("paths"), h("h2", null, list.length ? `${plural(list.length, "combination is", "combinations are")} worse than the single problems` : scanned() ? "No open problems add up to a path" : "Nothing can be said before the first scan"),
       list.slice(0, 3).map((p, k) => h("div", { class: "path" }, h("h3", null, p.title), h("p", { class: "soft" }, p.why),
         h("div", { class: "way" }, stopAt(p.from), h("ul", { class: p.doors.length > 1 ? "doors" : "doors one" }, h("i", { class: "rail", "aria-hidden": "true" }), p.doors.map((i, n) => h("li", { vars: { "--n": n + k * 2 } }, stopAt(i))))))),
       list.length ? h("div", { class: "acts" }, calm() ? null : h("button", { class: "link", onclick: () => go(box) }, "Trace the routes again"), list.length > 3 ? h("span", { class: "soft" }, `${list.length - 3} more in Exposure, under Worse together`) : null) : null,
@@ -261,7 +261,7 @@ export function executiveView(answer, since, customer) {
       draw(["work"]);
       box.querySelector(owner === null ? ".owner" : '.owner[aria-pressed="true"]')?.focus({ preventScroll: true });
     };
-    fill(box, ask("work"), h("h2", null, !m.open.length ? "Nothing is waiting to be fixed" : quick ? `${quick} of ${plural(m.open.length, "open problem")} ${quick === 1 ? "takes" : "take"} only minutes to fix` : `${plural(m.open.length, "problem is", "problems are")} waiting to be fixed`),
+    fill(box, ask("work"), h("h2", null, !scanned() ? "Nothing can be said before the first scan" : !m.open.length ? "Nothing is waiting to be fixed" : quick ? `${quick} of ${plural(m.open.length, "open problem")} ${quick === 1 ? "takes" : "take"} only minutes to fix` : `${plural(m.open.length, "problem is", "problems are")} waiting to be fixed`),
       h("div", { class: "split" },
         h("div", { class: "stack" }, h("ol", { class: "first" }, list.map((i, n) => {
           const name = ownerOf(i);
@@ -290,6 +290,7 @@ export function executiveView(answer, since, customer) {
       ["In your cloud, never seen", known.some((t) => t.cloud) ? sum((t) => t.cloud?.unseen.count || 0) : null, () => [h("h3", null, "In a cloud account, but not found by a scan"), known.some((t) => t.cloud) ? null : h("p", { class: "soft" }, "No cloud account has been compared yet."),
         plainRows(having("unseen").flatMap((t) => t.cloud.unseen.some.map((x) => [x.name, x.kind]))), targetLinks("See them in Assets", having("unseen"), "assets", "unseen")]],
     ];
+    if (!known.length) return fill(box, ask("estate"), h("h2", null, "No scan has looked for your systems yet"));
     fill(box, ask("estate"), h("h2", null, `${plural(total, "system faces", "systems face")} the internet${idle ? `, and ${plural(idle, "of them looks", "of them look")} unused` : ""}`),
       h("div", { class: "numbers small" }, tiles.map(([text, value, make]) => {
         const button = h("button", { "aria-expanded": "false", onclick: () => open.press(button, make) }, h("b", null, value === null ? "–" : first ? counter(`exec-${text}`, value, 0) : value), h("span", null, text));
@@ -302,7 +303,7 @@ export function executiveView(answer, since, customer) {
   function auditPart(box) {
     const frames = audits(model, m), all = [...frames.values()].flat(), bad = all.filter((c) => c.open).length, open = panel();
     let n = 0;
-    fill(box, ask("audit"), h("h2", null, all.length ? `The scans say something about ${plural(all.length, "control")}, and ${plural(bad, "has", "have")} open findings` : "No finding touches an audit control"),
+    fill(box, ask("audit"), h("h2", null, all.length ? `The scans say something about ${plural(all.length, "control")}, and ${plural(bad, "has", "have")} open findings` : scanned() ? "No finding touches an audit control" : "Nothing can be said before the first scan"),
       [...frames].map(([name, list]) => h("div", { class: "frame" }, h("h3", null, name), h("div", { class: "cells" }, list.map((c) => {
         const kind = c.open ? "open" : c.fixed ? "fixed" : "other", counts = [`${c.open} open`, `${c.fixed} proven fixed`, `${c.accepted} accepted`, ...(c.closed ? [`${c.closed} closed by hand`] : [])].join(", ");
         const cell = h("button", { class: kind, vars: { "--n": n++ }, "aria-expanded": "false", "aria-label": `${c.control}, ${c.about}: ${counts}`, tip: () => h("div", null, h("strong", null, `${c.control}: ${c.about}`), h("div", null, counts)),
@@ -318,7 +319,7 @@ export function executiveView(answer, since, customer) {
 
   function trustPart(box) {
     const gaps = trusted.filter((t) => t.scan && t.gaps.length), n = trusted.length, unseen = m.unseen.length, ages = trusted.filter((t) => t.scan).map((t) => t.days), oldest = Math.max(...ages);
-    fill(box, ask("trust"), h("h2", null, !n ? "There is nothing to judge yet" : `${ages.length === n ? `Every target was scanned ${oldest ? `in the last ${plural(oldest, "day")}` : "on that day"}` : `${n - ages.length} of ${plural(n, "target")} ${n - ages.length === 1 ? "has" : "have"} no scan to go by`}. ${gaps.length ? `${plural(gaps.length, "scan has", "scans have")} a gap` : ages.length ? "No check failed" : ""}`),
+    fill(box, ask("trust"), h("h2", null, !n ? "There is nothing to judge yet" : `${ages.length === n ? `Every target was scanned ${oldest ? `in the last ${oldest === 1 ? "day" : `${oldest} days`}` : "on that day"}` : `${n - ages.length} of ${plural(n, "target")} ${n - ages.length === 1 ? "has" : "have"} no scan to go by`}. ${gaps.length ? `${plural(gaps.length, "scan has", "scans have")} a gap` : ages.length ? "No check failed" : ""}`),
       h("ul", { class: "targets" }, trusted.map(({ target: t, scan, days, gaps: why }, k) => h("li", { class: "rise", vars: { "--n": k } },
         h("div", null, h("a", { class: "strong", href: link(t.name, "map") }, t.title), h("div", { class: "soft" }, t.supplier ? "Supplier. " : null, h("span", { class: "host" }, t.domains.join(", ")))),
         h("div", null, !scan ? "Never" : days ? `${plural(days, "day")} ago` : today() ? "Today" : "That day", scan ? h("div", { class: "soft" }, DEPTH[scan.profile] || scan.profile) : null),
