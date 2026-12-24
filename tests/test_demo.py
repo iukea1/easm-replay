@@ -48,12 +48,13 @@ def expected(reference, tenant, found, made):
             if step["module"] == "SEED":
                 reword(step, "label", "Listed in the scope file", "Listed in the permission")
     for asset in want["assets"]:
-        why = asset["mine"]["why"]
-        for i, reason in enumerate(why):
-            if reason.startswith("In your scope file"):
-                reword(why, i, "In your scope file", "In your permission")
         for site in asset["sites"]:
             picture(site, "screenshot")
+    # Whose an asset is, is judged by other rules here. test_whose_the_assets_are checks the answers.
+    for asset, ours in zip(want["assets"], found["assets"]):
+        if asset["mine"]["state"] in ("verified", "unsure"):
+            asset["mine"]["state"] = ours["mine"]["state"]
+        asset["mine"] |= {key: ours["mine"][key] for key in ("score", "why", "name", "server")}
     for row in want["retire"]:
         picture(row, "src")
     for row in want["visual"]:
@@ -218,6 +219,21 @@ class Demo(unittest.TestCase):
         self.assertEqual(self.issue("NTLM Authentication", "mail")["status"], "accepted")
         self.assertEqual(self.issue("Vulnerable JavaScript Library", "forms")["status"], "unseen")
         self.assertEqual({i["status"] for i in self.states[SMALL]["issues"]}, {"fixed"})
+
+    def test_whose_the_assets_are(self):
+        found = {a["host"].split(".")[0]: a["mine"] for a in self.states[MAIN]["assets"]
+                 if a["host"].endswith(".northwind-robotics.example")}
+        for host, state in (("www", "verified"),  # its address is in the cloud account
+                            ("status", "vendor"),  # behind Cloudflare
+                            ("staging-shop", "unsure"),  # in none of the accounts
+                            ("promo", "unsure"),  # somebody else may take it over
+                            ("shop", "confirmed")):
+            with self.subTest(host):
+                self.assertEqual((found[host]["state"], found[host]["name"]), (state, "yours"))
+        # No cloud export and no approved network, so a person has to say it. Scans still start there.
+        self.assertEqual({(a["mine"]["state"], a["mine"]["seed"]) for a in self.states[SMALL]["assets"]},
+                         {("unsure", True)})
+        self.assertEqual({a["mine"]["state"] for a in self.states[SUPPLIER]["assets"]}, {"unsure"})
 
     def test_the_leaked_key_is_masked(self):
         self.assertIn("ppk…7Q", self.issue("TruffleHog - PartsPay", "careers")["description"])

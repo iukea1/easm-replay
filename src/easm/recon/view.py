@@ -85,7 +85,7 @@ def build(ws):
 
 
 def finish(ws, shown):
-    """The State from its `body`. Only this part depends on the time of day, stops, proofs and integrations."""
+    """The State from its `body`. Only this part depends on the time of day, stops and integrations."""
     return {"target": info(ws, summary(shown)), "generated": iso(ws.now), **shown, "demo": ws.demo}
 
 
@@ -164,7 +164,7 @@ def _hosts(snap):
 
 
 def body(ws):
-    """The part of the State that follows from the scans, the decisions, the records and the date alone."""
+    """The part of the State that follows from the scans, the decisions, the records, the proofs and the date alone."""
     allowed, issues = ws.scope or NO_PERMISSION, ws.register
     known, records, today = ws.intel, ws.records, ws.now.date()
     summaries, snaps = _history(ws.runs)
@@ -186,7 +186,13 @@ def body(ws):
     related = family.build(records.get("family") or {}, allowed, certificates, ws.others, now=midnight)
     discovered = tree(ws.target, allowed, assets, rated)
     unresolved = [i for i in rated if i["status"] in UNRESOLVED]
-    assets = owned.judge(allowed, assets, unresolved, related["domains"], records.get("assets") or {}, midnight)
+    marks = records.get("assets") or {}
+    assets = owned.gather(
+        assets, marks, certificates=certificates, companies=related["companies"], others=ws.others,
+        ranges=cloud.with_own(records.get("cloud") or {}, ws.ranges),
+        unproven=() if ws.demo else ws.unproven,  # the companies of a demo do not exist
+    )  # fmt: skip
+    assets = owned.judge(allowed, assets, unresolved, related["domains"], marks, midnight)
     answers = {a["host"]: a["mine"]["state"] for a in assets if a["mine"]["tracked"]}
     related["domains"] = [d for d in related["domains"] if answers.get(d["domain"]) != "rejected"]
     for domain in related["domains"]:

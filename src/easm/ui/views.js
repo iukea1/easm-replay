@@ -53,7 +53,7 @@ export function assetsView(s, { openIssue, refresh }) {
       return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue, refresh }) },
         h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, a.last_seen ? "No website" : "Not scanned yet"), a.open_issues ? scoreMark(a.top_score) : null),
         h("div", { class: "host cut" }, a.host),
-        h("div", { class: "soft cut" }, [...a.mine.tags, a.mine.state === "rejected" && "Not yours", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
+        h("div", { class: "soft cut" }, [...a.mine.tags, a.mine.state === "rejected" && "Not yours", a.mine.state === "vendor" && "Vendor's server", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
     };
     grid.classList.toggle("lines", !!only);
     if (only) return fill(more), rearrange(grid, () => fill(grid, onlyInCloud(unseen)));
@@ -73,7 +73,7 @@ function onlyInCloud(unseen) {
     h("span", { class: "soft" }, u.kind === "address" ? "Address" : u.kind))) : h("div", { class: "empty" }, "No match"));
 }
 
-const SURE = { confirmed: "Confirmed as yours", verified: "Verified as yours", rejected: "Not yours", unsure: "Is this yours?" };
+const SURE = { confirmed: "Confirmed as yours", verified: "Verified as yours", vendor: "Your name, a vendor's server", rejected: "Not yours", unsure: "Is this yours?" };
 
 // Whether an asset is ours, and its tags. Answers are saved at once.
 function ownership(s, a, refresh) {
@@ -93,9 +93,9 @@ function ownership(s, a, refresh) {
     const input = h("input", { type: "text", placeholder: "Add tag", "aria-label": "Add tag", maxlength: 40, autocomplete: "off" });
     fill(box,
       supplier ? null : h("div", { class: "tools" },
-        h("h3", { class: "grow" }, SURE[m.state], said ? null : h("span", { class: "soft", tabindex: 0, tip: () => h("div", { class: "hops" }, m.why.length ? m.why.map((w) => h("div", null, w)) : "Nothing points to you") }, ` ${m.score}% sure`)),
+        h("h3", { class: "grow" }, SURE[m.state], said ? null : h("span", { class: "soft", tabindex: 0, tip: () => h("div", { class: "hops" }, m.why.length ? m.why.map((w) => h("div", null, w)) : "Nothing points to you") }, ` ${m.state === "vendor" ? "Why?" : `${m.score}% sure`}`)),
         !may ? null : said ? h("button", { class: "btn small", onclick: () => save({ mine: "" }) }, "Undo")
-          : [m.state === "unsure" ? h("button", { class: "btn small main", onclick: () => save({ mine: "yes" }) }, "Yes, ours") : null, h("button", { class: "btn small", onclick: () => save({ mine: "no" }) }, "Not ours")]),
+          : [m.state === "unsure" || m.state === "vendor" ? h("button", { class: `btn small${m.state === "unsure" ? " main" : ""}`, onclick: () => save({ mine: "yes" }) }, "Yes, ours") : null, h("button", { class: "btn small", onclick: () => save({ mine: "no" }) }, "Not ours")]),
       m.seed ? h("p", { class: "soft" }, "The next scan starts here too")
         : m.scope === "outside" && m.state !== "rejected" ? h("div", { class: "tools" }, h("p", { class: "soft grow" }, "Never scanned, because no permission covers it"), can("admin") ? h("button", { class: "btn small", tip: "Say that it may be scanned", onclick: () => permissionSheet(s.target.name, { add: a.host, kind: s.target.kind, done: refresh }) }, "Add to permission") : null)
           : m.scope === "excluded" ? h("p", { class: "soft" }, "Never scanned, because it is off limits") : null,

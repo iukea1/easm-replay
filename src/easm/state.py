@@ -203,7 +203,10 @@ def _signature(conn, t, target, now, known):
     if not row:
         raise LookupError(f"no tenant '{t}'")
     grants = [(name, about[0], about[3]) for name, about in known.items()]  # another target may cover a domain
-    parts = [_code(), now.date().isoformat(), t, target, grants, row]
+    # Which names are ours hangs on what is proven, but not on when that was checked last.
+    proven = conn.execute('SELECT value, method, token FROM scan_proofs WHERE tenant=%s AND verified_at IS NOT NULL '
+                          'ORDER BY value', (t,)).fetchall()
+    parts = [_code(), now.date().isoformat(), t, target, grants, row, proven]
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
 
 
