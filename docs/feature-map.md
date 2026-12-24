@@ -41,6 +41,7 @@ This page shows how each feature moved here, and in which order. All stages are 
 | Cloud match | `cloud.py`, `ranges.py` | Adapt | Exports become evidence. One tenant's upload must not replace the address lists of all | 5 |
 | Browser app | `ui/` | Adapt | Keeps its look and helpers. New: sign-in, tenant switcher, members, and actions hidden by role | 4 |
 | Reports, CSV, JSON, audit evidence | `report.py`, `exports.py` | Reuse | Needs issues | 5 |
+| Executive view | Not there: its report covers one target on one sheet | New | One page over all targets of a customer, with every earlier scan day (below) | after 5 |
 | Slack, Splunk, Elastic, Jira, ServiceNow, GitHub | `alerts.py`, `feeds.py`, `tickets.py` | Adapt | Settings and secrets per tenant, and protection against addresses that point into our own network | 5 |
 | Ask your results | `analyst.py` | Adapt | A model on the user's own computer doesn't work for a hosted service, so this needs a decision about the model | 5 |
 | GitHub Action | `action.yml` | Rewrite | Fetches results with an API token | 5 |
@@ -65,6 +66,19 @@ A replay rebuilds results. It must never touch what a person decided. In recon-r
 | Returned, fixed at | Closed or reopened by hand |
 
 Status, "new" and open counts are worked out when read. Promotion has to stop if a decision would lose its issue, for example because a new version names a finding differently. Findings also belong to a *target*, or a scan of one domain would judge the issues of another.
+
+## The executive view
+
+`#/<customer>/~executive`, the first tab. It is for the person who reads the results once a month or shows them to a board, so the Report tab stays as it is for analysts. The [design](superpowers/specs/2026-12-24-executive-dashboard-design.md) says what it must never do.
+
+| Question | Decision |
+|---|---|
+| Where the roll-up is worked out | `recon/executive.py` trims each target's State and keeps the result with it. `GET /executive` puts the targets together. The browser counts (`ui/figures.js`), so that dragging needs no request |
+| Where an earlier day comes from | The register notes every change of a status while it tells the story (`states` in `register.fold`), so the open, new and fixed numbers are those it recorded. Scores, owners and the estate are today's, and the page says so |
+| What "proven fixed" counts | Fixes that a scan or check proved. What somebody closed by hand is named apart until a scan has looked |
+| What a good verdict needs | Every target scanned in the last 30 days, without a failed check, source or scan. Otherwise it reads "Not certain" |
+| Fix-time targets | 7 days for a score of 80 or more, 30 days from 60. They can't be changed yet. When a problem comes back, the time starts again |
+| The last visit | One row per member and customer in the table `visits`, because browsers may forget what a page stores within a week. Who comes back within 8 hours is still on the same visit |
 
 ## How the open questions were settled
 

@@ -17,7 +17,7 @@ docker compose run --rm admin demo northwind
 docker compose run --rm admin invite northwind you@example.com       # prints the link to open
 ```
 
-Open the link to create your account. Every name in the demo is fictional, and nothing gets scanned.
+Open the link to create your account. Every name in the demo is fictional, and nothing gets scanned. The **Executive** tab shows all of its companies on one page.
 
 If port 8080 or 55432 is taken, choose others in `.env` before you start:
 
@@ -172,6 +172,7 @@ make start
 │   ├── scan/                 runs BBOT inside the scanner: gate, checks, presets
 │   ├── targets.py, jobs.py   permission to scan, proofs, the queue
 │   ├── runs.py, state.py     a scan as evidence; everything about one target
+│   ├── executive.py          all targets of a customer for the executive view, and each member's last visit
 │   ├── recon/                issues, priorities, rules, companies, cloud, reports (from recon-recursion)
 │   ├── integrations.py, outbound.py  customers' services, and the only way out to them
 │   ├── ui/                   the browser app, plain JavaScript without a build step

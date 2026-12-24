@@ -48,6 +48,22 @@ After `easm-admin accuracy` was added, on the same Linux machine:
 
 **Not verified:** everything in the guide that needs a real domain, which is the DNS proof and the `passive` and `standard` scans, and zone files as real DNS providers write them.
 
+## Executive view (2026-12-24)
+
+On x86_64 Linux with Python 3.12, PostgreSQL 16, Node 24 and Chrome, with the made-up company.
+
+| Check | Result |
+|---|---|
+| Test suite, each file in a process of its own | 1,101 tests: no failures, 44 skipped. The test files that need BBOT were not run |
+| Open, new and fixed on every scan day, as the page counts them, compared with the register's trend | the same for all three targets |
+| Roll-up and last visit asked for by another customer, whose targets have the same names | nothing read or changed. Members can't see each other's visits either |
+| In a browser: every figure, decision, path, control and owner opened; the time line dragged and replayed; all eight questions presented with the arrow keys | no script errors. The slider stays under the pointer |
+| Light and dark, at 1280, 1100 and 390 pixels | nothing wider than the screen |
+| With reduced motion | nothing moves, and dragging works |
+| A customer without problems, one that was never scanned, and a viewer | the page says what it knows, and that it knows nothing without a scan |
+
+**Not verified:** real scan results, a customer with hundreds of targets or thousands of issues, Firefox and Safari, a screen reader, and full screen on a projector.
+
 ## Before accounts (2026-12-06, version 0.2.0)
 
 Verified from a clean slate (`make clean build test demo scan`; BBOT image `stable-full` = 3.1.0, digest `sha256:2816772ec3d9`).

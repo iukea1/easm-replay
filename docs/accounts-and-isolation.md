@@ -23,7 +23,7 @@ Each role can do everything the one before it can.
 
 | Role | Can |
 |---|---|
-| `viewer` | Read inventory, projections and quarantine |
+| `viewer` | Read results, the executive view, inventory, projections and quarantine |
 | `analyst` | Say what is yours and what is not, which narrows scans but never widens them. Work on issues, assets, companies, owners and tickets, recheck a fix, stop scans |
 | `admin` | Targets, proofs, adding confirmed assets to a permission, `passive` and `standard` scans, schedules, rules, integrations, promote projections, read the audit log, invite, change and remove members up to `admin` |
 | `owner` | The same for owners, and `full` scans. A tenant always keeps at least one owner |
@@ -31,6 +31,8 @@ Each role can do everything the one before it can.
 ## Database
 
 `easm.tenant`, `easm.user` and `easm.invitation` are settings that last for one transaction. Policies compare each row with them. Always go through `easm.db`: `db.scope(pool, tenant=..., user=...)` in the service, `db.connect(dsn, tenant)` on the command line. Both refuse to run as a superuser or the owner of the tables, who are not bound by the policies.
+
+One table is stricter. `visits` holds when each member last looked at the executive view. Its policy compares the person as well, so members can't see each other's visits. The row goes when the membership ends.
 
 | Variable | Role | Used by |
 |---|---|---|
@@ -63,6 +65,8 @@ All bodies and answers are JSON. Errors are `{"error": "<code>", "message": "<on
 | `POST /api/auth/password` | signed in | `{current, new}`; ends all other sessions |
 | `POST /api/auth/invitations/accept` | – | `{token}` when signed in, `{token, name, password}` to create the account → `{user, tenants}` |
 | `GET /api/tenants/{t}` | viewer | `{id, name, role, active_projection}` |
+| `GET /api/tenants/{t}/executive` | viewer | `{generated, controls, targets}`: a trimmed part of every target for the executive view. A target that is still being worked out has `waiting: true`; ask again |
+| `POST /api/tenants/{t}/executive/visit` | viewer | `{since}`: when you looked at the executive view the last time, or null. Remembers this visit |
 | `GET /api/tenants/{t}/members` | viewer | `{members: [{id, email, name, role, since}]}` |
 | `PATCH /api/tenants/{t}/members/{user}` | admin | `{role}` |
 | `DELETE /api/tenants/{t}/members/{user}` | admin, or yourself | Remove |
