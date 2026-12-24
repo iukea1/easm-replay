@@ -8,6 +8,9 @@ dist/
 evidence/
 .env
 
+# labels and accuracy reports name customers' hosts
+/private/
+
 # local collector config
 config/targets.txt
 config/secrets.yml

@@ -128,6 +128,7 @@ More limits are listed for [scanning](docs/scanning.md#known-limits) and [accoun
 | [Setup](docs/setup.md) | How to install, configure, operate, upgrade and develop it |
 | [Replayable pipeline](docs/replayable-pipeline.md) | Why evidence and interpretation are kept apart, and where this is going |
 | [Scanning](docs/scanning.md) | Who may scan what, how a scan runs, what ends it |
+| [Ownership accuracy](docs/ownership-accuracy.md) | How to measure the automatic "is this yours?" answers, and what the numbers can't tell |
 | [Accounts and isolation](docs/accounts-and-isolation.md) | Roles, sessions, the API, and what isolation does not cover |
 | [Architecture](docs/architecture.md) | The intended production design and the data model |
 | [Feature map](docs/feature-map.md) | What came from recon-recursion, and what had to change |

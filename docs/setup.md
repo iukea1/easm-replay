@@ -49,6 +49,7 @@ Open the link in a browser to create the account. `make web` starts only the app
 | `invite TENANT EMAIL [--role owner]` | Prints a one-time link |
 | `target approve TENANT VALUE [--supplier]`, `target withdraw TENANT VALUE` | Vouches for a network or supplier that a DNS record can't prove, or takes it back |
 | `stop`, `resume` | Ends the scans of all customers and refuses new ones, until resumed |
+| `accuracy TENANT TARGET [--labels FILE] [--json] [--baseline FILE]` | Measures the automatic ownership answers and reads only, see [ownership-accuracy.md](ownership-accuracy.md) |
 | `demo TENANT` | Fills a tenant with made-up companies |
 | `lists refresh` | Downloads the public lists now; the worker does it by itself |
 | `secret-key` | Prints a new `EASM_SECRET_KEY` |
@@ -188,6 +189,7 @@ make start
 │   ├── test_bbot.py          native BBOT 3.x normalization
 │   ├── support.py            a migrated database of its own for the tests below
 │   ├── test_replay_postgres.py  lifecycle guarantees against real PostgreSQL
+│   ├── ownership_corpus.py   made-up hosts with the truth, to notice a worse ownership scoring
 │   ├── lab.sh                real scans in a network without a way out
 │   └── test_*.py             isolation, accounts, permission, scans, issues, API, pages
 ├── scripts/demo.sh           guided walkthrough used by `docker compose run --rm demo`
@@ -195,6 +197,7 @@ make start
 │   ├── setup.md              install, settings, operating, replay from the command line
 │   ├── accounts-and-isolation.md  tenants, roles, sessions and the API
 │   ├── scanning.md           permission, profiles, scanner and worker
+│   ├── ownership-accuracy.md  measuring the automatic ownership answers
 │   ├── feature-map.md        what came from recon-recursion, and how
 │   ├── replayable-pipeline.md  target design, replay modes, roadmap
 │   ├── architecture.md       intended production design and data model

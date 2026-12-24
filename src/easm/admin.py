@@ -3,7 +3,7 @@
 It connects as the owner of the tables, whom tenant isolation does not bind, so it stays with the operator:
 the service, the scanner and customers never get EASM_ADMIN_DATABASE_URL.
 """
-import argparse, base64, os, sys
+import argparse, base64, contextlib, json, os, sys
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
@@ -124,6 +124,48 @@ def demo(conn, a):
     print(f"made up {', '.join(names)}. Let someone in with: easm-admin invite {a.tenant} EMAIL")
 
 
+@contextlib.contextmanager
+def as_tenant(conn, tenant):
+    """One transaction that cannot write, as the role of the service, so that PostgreSQL shows this tenant alone."""
+    from . import db
+    with conn.transaction():
+        conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        conn.execute("SELECT set_config('easm.tenant',%s,true)", (tenant_id(tenant),))
+        conn.execute('SET LOCAL ROLE easm_app')
+        try:
+            db.restricted(conn)
+        except db.Misconfigured as exc:
+            raise Refused(str(exc)) from None
+        yield conn
+
+
+def _read(path):
+    """The text of a file, or of what is piped in."""
+    if path == '-':
+        return sys.stdin.buffer.read().decode('utf-8')
+    with open(path, encoding='utf-8') as file:
+        return file.read()
+
+
+def accuracy(conn, a):
+    from . import state
+    from .recon import accuracy as measured
+    if a.labels == a.baseline == '-':
+        raise Refused('only one file can be piped in')
+    labels = measured.read_labels(_read(a.labels)) if a.labels else []
+    baseline = measured.load(_read(a.baseline)) if a.baseline else None
+    require_tenant(conn, a.tenant)
+    with as_tenant(conn, a.tenant) as scoped:
+        found = measured.report(state.workspace(scoped, None, a.tenant, a.target), labels)
+    change = measured.compare(baseline, found) if baseline else None
+    if a.json:
+        print(json.dumps(found | ({'comparison': change} if change else {}), indent=1))
+    else:
+        print(measured.text(found) + ('\n' + measured.compared(change) if change else ''), end='')
+    if change and change['worse']:
+        raise Refused(f"the scoring got worse: {change['after'] - change['before']} more wrong than in the baseline")
+
+
 def lists_refresh(conn, a):
     from psycopg.types.json import Jsonb
 
@@ -217,6 +259,15 @@ def parser():
     s = sub.add_parser('demo', help='fill a tenant with made-up companies; creates it if needed')
     s.add_argument('tenant')
     s.set_defaults(do=demo)
+    s = sub.add_parser('accuracy', help='how good the automatic answers to "is this yours?" are, for one target; '
+                                        'reads only')
+    s.add_argument('tenant')
+    s.add_argument('target')
+    s.add_argument('--labels', metavar='FILE', help='what is true, one {"host", "answer", "source"} in each line; '
+                                                    '- reads what is piped in')
+    s.add_argument('--json', action='store_true', help='for programs, and to save it as a baseline')
+    s.add_argument('--baseline', metavar='FILE', help='an earlier --json report; fails if more answers are wrong now')
+    s.set_defaults(do=accuracy)
     lists = sub.add_parser('lists', help='public lists of exploited problems and cloud addresses')
     lists.add_subparsers(dest='what', required=True).add_parser(
         'refresh', help='download them now').set_defaults(do=lists_refresh)
@@ -254,7 +305,7 @@ def main(argv=None):
         a.do(None, a)
         return 0
     expected = (Refused, KitError, LookupError, ValueError, OSError, psycopg.Error)
-    if a.command in ('invite', 'user'):
+    if a.command in ('invite', 'user', 'accuracy'):
         try:
             from .accounts import AccountError
         except ModuleNotFoundError as exc:
