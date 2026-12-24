@@ -16,6 +16,7 @@ const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Default pa
 const STRAY = ["missing", "dangling"];
 const keep = { query: "", filter: "all" };
 onLeave(() => Object.assign(keep, { query: "", filter: "all" }));
+export const showOnly = (filter) => Object.assign(keep, { query: "", filter }); // for links that lead here
 
 const unsure = (s) => (a) => s.target.kind !== "supplier" && a.mine.state === "unsure" && a.mine.scope !== "excluded";
 const mark = (s, hosts, body) => post(`${X(s.target.name)}/assets`, { hosts, ...body });
