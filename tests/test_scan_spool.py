@@ -249,12 +249,14 @@ class Supervisor(Case):
 
         def state():
             if Path("/proc/self").exists():  # an image may have no `ps`
-                about = Path(f"/proc/{pid}/stat")
-                return about.read_text().rpartition(")")[2].strip() if about.exists() else ""
+                try:
+                    return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].strip()
+                except (FileNotFoundError, ProcessLookupError):  # it may end between the open and the read
+                    return ""
             return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
 
         for _ in range(50):
-            if not state() or state().startswith("Z"):
+            if state()[:1] in ("", "Z"):
                 return
             time.sleep(0.05)
         self.fail("a tool is still running")
