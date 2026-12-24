@@ -38,7 +38,7 @@ GRANTS = {
         "targets": ADD | {("UPDATE", "description"), ("UPDATE", "archived_at")},
         "scan_stops": ADD | {"DELETE"},
         **dict.fromkeys(("target_records", "target_states", "scan_jobs"), KEEP),
-        "scan_proofs": KEEP,
+        **dict.fromkeys(("scan_proofs", "visits"), KEEP),
         **dict.fromkeys(("integrations", "schedules"), KEEP | {"DELETE"}),
     },
     "easm_worker": {
@@ -69,6 +69,7 @@ DEFINERS = {
     "due_proofs()": "TABLE(tenant text, value text)",
     "member_role(uuid)": "text",  # and this one only tells about the current tenant
 }
+PERSONAL = {"visits"}  # a row is seen by one member only, and not by the others of the tenant
 EVENTS = [
     {"type": "DNS_RESOLUTION", "data": {"name": "example.test", "ip": "192.0.2.1"}, "timestamp": 0},
     {"type": "OPEN_TCP_PORT", "data": "example.test:443", "timestamp": 0},
@@ -130,6 +131,7 @@ class Isolation(unittest.TestCase):
             "INSERT INTO users(email, password_hash) VALUES(%s,'x') RETURNING id", (f"{t}@example.test",)
         ).fetchone()[0]
         cls.admin.execute("INSERT INTO memberships(tenant, user_id, role) VALUES(%s,%s,'owner')", (t, cls.user[t]))
+        cls.admin.execute("INSERT INTO visits(tenant, user_id) VALUES(%s,%s)", (t, cls.user[t]))
         cls.token[t] = secrets.token_bytes(32)
         cls.admin.execute(
             "INSERT INTO invitations(tenant, email, role, token_hash, invited_by, expires_at) "
@@ -164,6 +166,10 @@ class Isolation(unittest.TestCase):
 
     def scope(self, role, tenant=None, **settings):
         return db.scope(self.pools[role], tenant=tenant, **settings)
+
+    def member(self, table, t):
+        """What a scope must also say for a table whose rows belong to one member."""
+        return {"user": self.user[t]} if table in PERSONAL else {}
 
     def may(self, role, table, privilege):
         """The columns this role may use the privilege on."""
@@ -389,7 +395,8 @@ class Isolation(unittest.TestCase):
     def test_a_scope_sees_its_own_tenant_only(self):
         seen = set()
         for role, table, column in self.readable():
-            with self.subTest(role=role, table=table), self.scope(role, self.a) as conn:
+            with self.subTest(role=role, table=table), \
+                    self.scope(role, self.a, **self.member(table, self.a)) as conn:
                 self.assertEqual(conn.execute(f"SELECT DISTINCT {column} FROM {table}").fetchall(), [(self.a,)])
                 self.assertEqual(
                     conn.execute(f"SELECT count({column}) FROM {table} WHERE {column}=%s", (self.b,)).fetchone(), (0,))
@@ -445,7 +452,8 @@ class Isolation(unittest.TestCase):
                                      "row-level security" if allowed else "permission denied")
                 if allowed:  # the same statement works for the tenant itself, up to the row that is there already
                     with self.subTest(**name, does="insert, as its own tenant"):
-                        self.refused(self.pg.errors.UniqueViolation, self.scope(role, self.b), insert, (row,))
+                        self.refused(self.pg.errors.UniqueViolation,
+                                     self.scope(role, self.b, **self.member(table, self.b)), insert, (row,))
                 with self.subTest(**name, does="update"):
                     changeable = self.may(role, table, "UPDATE")
                     if changeable:
@@ -457,8 +465,8 @@ class Isolation(unittest.TestCase):
                         self.refused(denied, self.scope(role, self.a), f"UPDATE {table} SET {column}={column}")
                 if column in changeable:
                     with self.subTest(**name, does="give away"):
-                        self.refused(denied, self.scope(role, self.a), f"UPDATE {table} SET {column}=%s", (self.b,),
-                                     "row-level security")
+                        self.refused(denied, self.scope(role, self.a, **self.member(table, self.a)),
+                                     f"UPDATE {table} SET {column}=%s", (self.b,), "row-level security")
                 with self.subTest(**name, does="delete"):
                     if self.admin.execute("SELECT has_table_privilege(%s,%s::regclass,'DELETE')",
                                           (f"easm_{role}", table)).fetchone()[0]:

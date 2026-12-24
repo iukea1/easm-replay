@@ -148,4 +148,6 @@ erDiagram
     }
 ```
 
+`visits` (`migrations/004_visits.sql`) belongs to a membership and not to a projection: it holds when a member last looked at the executive view.
+
 Projection status moves `building → ready → active → retired`; see the [lifecycle diagram](images/lifecycle.svg).

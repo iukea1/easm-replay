@@ -2,6 +2,7 @@ import { get, onSignedOut, post } from "./api.js";
 import { invited, nobody, passwordSheet, signIn } from "./account.js";
 import { askSheet } from "./ask.js";
 import { companiesView } from "./companies.js";
+import { executiveView } from "./executive.js";
 import { issueCard } from "./issue.js";
 import { ExposureMap } from "./map.js";
 import { FALL, calm, land, move, refuse, underline } from "./motion.js";
@@ -13,13 +14,14 @@ import { assetSheet, assetsView, changesView, exportLinks, reportView } from "./
 import { ago, counter, day, dialog, fill, h, hideTip, icon, plural, sheetHead, strip, toast } from "./ui.js";
 
 const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["report", "Report"]];
+const ALL = "~executive"; // the view over all targets, which lies left of the others
 const main = document.getElementById("main"), bar = document.getElementById("bar");
 
 // ---- what we know. All of it but the person belongs to one customer, and is dropped when we leave it ----
 
 const S = { user: null, tenants: [] };
 let map = null, live = null, back = null, watching = 0, turns = 0;
-const nothing = () => ({ tenant: null, ready: null, targets: null, profiles: [], job: null, name: null, state: null, read: 0, view: "map", filter: "open", open: null, proven: null, section: null, detail: null });
+const nothing = () => ({ tenant: null, ready: null, targets: null, profiles: [], job: null, name: null, state: null, read: 0, view: "map", filter: "open", open: null, proven: null, section: null, detail: null, whole: null });
 onLeave(() => {
   clearTimeout(watching);
   map?.destroy();
@@ -31,7 +33,8 @@ onLeave(() => {
 });
 Object.assign(S, nothing());
 
-// ---- where we are lives in the address: #/customer/target/view/issue or #/customer/~settings/section/target ----
+// ---- where we are lives in the address: #/customer/target/view/issue, #/customer/~executive or
+// #/customer/~settings/section/target ----
 
 export const go = (name, view = S.view, issue = null) => {
   location.hash = link(name, view, issue);
@@ -76,11 +79,12 @@ async function route() {
   if (turn !== turns) return;
   if (tenant.id !== id) return location.replace(link());
   if (name === "~settings") return settings(view, issue);
+  if (name === ALL && S.targets.length) return executive();
   const known = S.targets.find((t) => t.name === name);
   if (!known) return S.targets.length ? location.replace(link(S.targets[0].name, "map")) : welcome();
 
   const changed = S.name !== name || S.view !== (view || "map") || S.section;
-  const before = VIEWS.findIndex(([v]) => v === S.view);
+  const before = S.section === ALL ? -1 : VIEWS.findIndex(([v]) => v === S.view);
   S.section = null;
   S.view = VIEWS.some(([v]) => v === view) ? view : "map";
   // Views lie side by side in the order of the tabs.
@@ -225,14 +229,15 @@ function header() {
   if (!S.tenant) return fill(bar, brand, h("strong", { class: "grow" }, "easm-replay"), S.user && accountMenu());
   const changes = S.state ? S.state.changes : null;
   const fresh = changes ? Object.values(changes.new || {}).reduce((n, l) => n + l.length, 0) : 0;
-  const tabs = S.section ? SECTIONS.filter((s) => can(s.role)).map((s) => [s.id, s.label, link("~settings", s.id), S.section === s.id])
-    : t ? VIEWS.map(([v, label]) => [v, label, link(S.name, v), S.view === v]) : [];
+  const settled = S.section && S.section !== ALL, at = S.name || S.targets?.[0]?.name;
+  const tabs = settled ? SECTIONS.filter((s) => can(s.role)).map((s) => [s.id, s.label, link("~settings", s.id), S.section === s.id])
+    : at ? [[ALL, "Executive", link(ALL), S.section === ALL], ...VIEWS.map(([v, label]) => [v, label, link(at, v), !S.section && S.view === v])] : [];
   fill(bar,
     brand,
     placeMenu(t),
-    h("nav", { class: "tabs", "aria-label": S.section ? "Settings" : "Views" }, tabs.map(([v, label, href, on]) =>
-      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh ? h("sup", null, fresh) : null))),
-    S.section ? h("a", { class: "btn main", href: S.targets?.length ? link(S.name || S.targets[0].name, S.view) : link() }, S.targets?.length ? "Back to results" : "Done") : t ? [
+    h("nav", { class: "tabs", "aria-label": settled ? "Settings" : "Views" }, tabs.map(([v, label, href, on]) =>
+      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : null))),
+    S.section === ALL ? null : S.section ? h("a", { class: "btn main", href: S.targets?.length ? link(S.name || S.targets[0].name, S.view) : link() }, S.targets?.length ? "Back to results" : "Done") : t ? [
       h("button", { class: "find", onclick: palette, "aria-label": "Search or check a CVE" }, icon("search"), h("span", null, "Find a host or CVE"), h("kbd", null, "/")),
       canAsk() ? h("button", { class: "link", onclick: () => askSheet(S.state, null, openIssue) }, "Ask") : null,
       jobPill() || (can("admin") ? h("button", { class: "btn main", onclick: () => scan() }, "Scan") : null)] : null,
@@ -247,8 +252,9 @@ const canAsk = () => can("analyst") && S.state?.target.analyst;
 function placeMenu(t) {
   const elsewhere = S.tenants.filter((x) => x.id !== S.tenant.id);
   return menu(h("button", { class: "switcher", "aria-haspopup": "true" },
-    h("span", { class: "place" }, h("small", { class: "cut" }, S.tenant.name), h("span", { class: "cut" }, S.section ? "Settings" : t ? t.name : "No targets")), icon("chevron")),
+    h("span", { class: "place" }, h("small", { class: "cut" }, S.tenant.name), h("span", { class: "cut" }, S.section === ALL ? "All targets" : S.section ? "Settings" : t ? t.name : "No targets")), icon("chevron")),
     () => [
+      S.targets?.length ? h("a", { href: link(ALL), "aria-current": S.section === ALL ? "true" : null }, "All targets") : null,
       (S.targets || []).map((x) => h("button", { "aria-current": x.name === S.name && !S.section ? "true" : null, onclick: () => go(x.name) },
         h("span", { class: "grow" }, x.name, h("div", { class: "soft" }, x.kind === "supplier" ? "Supplier, watched passively" : plural(x.open, "open exposure"))),
         x.new ? h("span", { class: "mark" }, `${x.new} new`) : null)),
@@ -441,6 +447,7 @@ function palette() {
     const commands = [
       ...(can("admin") ? [{ text: "Start a scan", go: () => scan() }] : []),
       ...(canAsk() ? [{ text: "Ask about the results", go: () => askSheet(S.state, null, openIssue) }] : []),
+      { text: "Go to the executive view", go: () => (location.hash = link(ALL)) },
       ...VIEWS.map(([v, label]) => ({ text: `Go to ${label.toLowerCase()}`, go: () => go(S.name, v) })),
       ...S.targets.filter((t) => t.name !== S.name).map((t) => ({ text: `Switch to ${t.name}`, go: () => go(t.name) })),
       ...S.tenants.filter((t) => t.id !== S.tenant.id).map((t) => ({ text: `Switch to ${t.name}`, hint: "customer", go: () => (location.hash = `#/${encodeURIComponent(t.id)}`) })),
@@ -553,6 +560,7 @@ function onJob(job) {
 async function finished(job) {
   await refreshTargets();
   if (job.target !== S.name) return;
+  if (S.section === ALL && S.whole && !S.whole.busy()) readWhole(true);
   await load(true);
   if (job.status === "failed") return toast(job.error || "The scan failed", "bad");
   if (job.status === "stopped") return;
@@ -612,6 +620,52 @@ async function poll() {
     if (e.status === 404 && name === S.name) return missing(name);
   } // otherwise the next look may work
   watch();
+}
+
+// ---- the executive view ----
+
+function executive() {
+  if (S.section === ALL) return;
+  closeSheets();
+  document.documentElement.style.setProperty("--way", S.section ? 1 : -1);
+  Object.assign(S, { section: ALL, whole: null });
+  document.title = `Executive view – ${S.tenant.name}`;
+  waiting();
+  if (S.name) poll();
+  readWhole();
+}
+
+// The service works out a few targets at a time, so it is asked again until all are there. Half of them would give a
+// wrong verdict, so nothing is shown before that.
+async function readWhole(quiet = false) {
+  const here = () => S.section === ALL;
+  try {
+    const visit = quiet ? null : post(`${T()}/executive/visit`).catch(() => ({ since: null })); // it works without, too
+    let answer, left = Infinity;
+    for (;;) {
+      answer = await get(`${T()}/executive`);
+      const now = answer.targets.filter((t) => t.waiting).length;
+      if (!here()) return;
+      if (!now || now >= left) break; // done, or it gets no further: those left are named as not readable
+      left = now;
+      main.querySelector(".empty span")?.append(h("div", null, `${answer.targets.length - now} of ${answer.targets.length} targets are ready`));
+    }
+    for (const t of answer.targets) if (t.waiting) t.error = "It could not be worked out in time";
+    if (visit) S.since = (await visit).since;
+    if (!here() || (quiet && S.whole?.busy())) return;
+    const show = () => {
+      header();
+      S.whole = executiveView(answer, S.since, S.tenant.name);
+      const at = quiet ? main.firstChild.scrollTop : 0;
+      fill(main, h("div", { class: `page${quiet ? " still" : ""}` }, S.whole));
+      main.firstChild.scrollTop = at;
+      S.read = Date.now();
+    };
+    quiet ? show() : swap(show);
+  } catch (e) {
+    if (!here() || S.whole) return;
+    fill(main, h("div", { class: "empty" }, h("p", null, e.message), h("button", { class: "btn", onclick: () => (waiting(), readWhole()) }, "Try again")));
+  }
 }
 
 // ---- settings, and the first visit ----
@@ -680,7 +734,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return clearTimeout(watching);
   map?.wake();
   poll();
-  if (S.state && Date.now() - S.read > 60000 && !document.querySelector("dialog, .mini")) load(true); // others work here too
+  if (S.section === ALL && S.whole && !S.whole.busy() && Date.now() - S.read > 60000) readWhole(true);
+  else if (S.state && Date.now() - S.read > 60000 && !document.querySelector("dialog, .mini")) load(true); // others work here too
 });
 addEventListener("hashchange", route);
 

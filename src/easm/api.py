@@ -16,7 +16,7 @@ from fastapi import Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import db, integrations, jobs, runs, state, targets
+from . import db, executive, integrations, jobs, runs, state, targets
 from .accounts import allows
 from .evidence import for_tenant
 from .recon import KitError, affected, analyst, assets, cloud, exports, family, owners, report, rules
@@ -204,6 +204,18 @@ def list_targets(member: Viewer, request: Request):
         job = jobs.latest(conn, member.tenant)
     return _send(request, {'targets': found, 'profiles': jobs.profiles(), 'job': job, 'demo': False,
                            'role': member.role})
+
+
+@tenant_routes.get('/executive')
+def show_executive(member: Viewer, request: Request):
+    return _send(request, executive.shown(_scoped(request, member), request.app.state.store, member.tenant))
+
+
+@tenant_routes.post('/executive/visit')
+def visit_executive(member: Viewer, request: Request):
+    """Remember that this member looked at it now. A bookmark of their own, so it isn't in the audit log."""
+    with db.scope(request.app.state.app_pool, tenant=member.tenant, user=member.user.id) as conn:
+        return {'since': executive.visit(conn, member.tenant, member.user.id)}
 
 
 @tenant_routes.get('/targets/{target}')

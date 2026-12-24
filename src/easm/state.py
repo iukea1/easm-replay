@@ -22,7 +22,7 @@ from psycopg.types.json import Jsonb
 
 from . import integrations, runs, targets
 from .inventory import audit
-from .recon import KitError, analyst, family, intel, model, ranges, register, rules, scope, view
+from .recon import KitError, analyst, executive, family, intel, model, ranges, register, rules, scope, view
 
 RECORDS = ('family', 'cloud', 'assets', 'owners', 'tickets', 'rules', 'feed')
 MAX_SNAPSHOTS = 256  # runs in memory, of all tenants together
@@ -346,7 +346,7 @@ def fresh_workspace(connection, store, t, target, now=None):
 # The State
 
 def _kept(conn, t, target, signature, part):
-    """`part` ("state" or "summary") of what was built last: (it is up to date, it or None)."""
+    """`part` ("state", "summary" or "executive") of what was built last: (it is up to date, it or None)."""
     row = conn.execute('SELECT signature, body->%s FROM target_states WHERE tenant=%s AND target=%s',
                        (part, t, target)).fetchone()
     return (row[0] == signature, row[1]) if row else (False, None)
@@ -381,7 +381,8 @@ def _build(connection, store, t, target, now):
     with connection() as conn:
         conn.execute('INSERT INTO target_states(tenant, target, signature, body) VALUES(%s,%s,%s,%s) '
                      'ON CONFLICT (tenant, target) DO UPDATE SET signature=excluded.signature, body=excluded.body, '
-                     'built_at=now()', (t, target, signature, Jsonb({'summary': view.summary(body), 'state': body})))
+                     'built_at=now()', (t, target, signature, Jsonb({
+                         'summary': view.summary(body), 'state': body, 'executive': executive.part(ws, body)})))
     return ws, body
 
 
@@ -401,6 +402,15 @@ def fresh(connection, store, t, target, now=None):
         return ready
     with _lock(t, target):  # the others wait for the first one's work, without a connection
         return _ready(connection, t, target, now) or view.finish(*_build(connection, store, t, target, now))
+
+
+def fresh_part(connection, store, t, target, now):
+    """What the executive view needs of a target, made anew unless somebody else just did."""
+    with _lock(t, target):
+        known = _known(connection, t)
+        with connection() as conn:
+            current, part = _kept(conn, t, target, _signature(conn, t, target, now, known), 'executive')
+        return part if current else executive.part(*_build(connection, store, t, target, now))
 
 
 def state(conn, store, t, target, now=None):

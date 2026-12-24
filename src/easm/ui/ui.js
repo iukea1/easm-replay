@@ -233,12 +233,12 @@ export function scoreMark(score, reasons) {
   return el;
 }
 
-// Counts up or down to a number, so a change is noticed.
+// Counts up or down to a number, so a change is noticed: from what was shown last, or from `first`.
 const shown = new Map();
 onLeave(() => shown.clear());
-export function counter(key, value) {
+export function counter(key, value, first) {
   const el = h("span", { class: "num" }, value);
-  const known = shown.has(key), from = known ? shown.get(key) : 0;
+  const known = shown.has(key) && first === undefined, from = known ? shown.get(key) : first || 0;
   shown.set(key, value);
   if (calm() || from === value || typeof value !== "number") return el;
   const start = performance.now();
