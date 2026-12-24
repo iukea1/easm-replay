@@ -1,24 +1,27 @@
 <p align="center">
-  <img src="docs/images/hero.svg" alt="easm-replay: scan once, keep the evidence, and re-read it whenever your tools improve" width="100%">
+  <img src="docs/images/gifs/hype.gif" alt="A 30-second tour of easm-replay: the exposure map, the worst issue first, a CVE search, every system as a picture, before and after, replay and dark mode" width="100%">
 </p>
 
-# easm-replay
+<h1 align="center">easm-replay</h1>
 
-**Find what you expose to the internet, fix the worst of it first, and prove it is gone.**
+<p align="center">
+  <b>Find what you expose to the internet. Fix the worst of it first. Prove it is gone.</b><br>
+  Open source. On your own server. Many customers from one installation.
+</p>
 
-An exposure you saw last month is missing from today's scan. Did somebody fix it, or did the check that finds it crash?
+<p align="center">
+  <a href="#run-it-in-a-few-minutes"><b>Run it</b></a> ·
+  <a href="#fix-the-worst-first">See it work</a> ·
+  <a href="#scan-your-own-domains">Scan your domains</a> ·
+  <a href="#know-before-you-rely-on-it">Known limits</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-You upgrade your scanner's parser, and 23 exposures become 41. Did 18 new holes open overnight, or were they there all along?
+Every recording on this page shows the real app or its real output, with a made-up company. Some are sped up. You can have the same one on your screen in a few minutes.
 
-You can only answer those questions if you kept what the scanner saw, and kept it apart from what your tools made of it. easm-replay does both. Every scan becomes evidence that is never overwritten. The map, the issues and the priorities are worked out from that evidence, and you can work them out again at any time without sending a single request to the target.
+## Run it in a few minutes
 
-![The exposure map, with what to fix first](docs/images/app-exposure.png)
-
-It is open source, runs on your own server, and serves many customers from one installation.
-
-## See it in a few minutes
-
-You need Docker with Compose. This opens a made-up company with a history of scans, so nothing real gets scanned:
+You need Docker with Compose. Nothing real gets scanned:
 
 ```bash
 make web                                                             # http://127.0.0.1:8080
@@ -26,50 +29,65 @@ docker compose run --rm admin demo northwind
 docker compose run --rm admin invite northwind you@example.com       # prints the link to open
 ```
 
-Open the link, create your account, and start with the issue at the top of **Fix first**. Port taken, on a Mac, or ready for real domains? See [docs/setup.md](docs/setup.md).
+Open the link, create your account, and press the issue at the top of **Fix first**. Port taken, on a Mac, or ready for real domains? See [docs/setup.md](docs/setup.md).
 
-## What it does for you
+## Fix the worst first
 
-### It tells you where to start
+**One press, and the map draws the way an attacker would take.** Then you get the steps to close it.
 
-A long list of findings is homework. Each issue here gets a score from 0 to 100, with the points that make it up. Confirmed bugs that attackers are known to use, according to CISA's list, go to the top. The rest depends on severity, the published likelihood of an attack (EPSS), the kind of problem and where it was found. Issues that are worse together are shown as a path.
+![Opening the top issue: the map draws the route to it, and its steps are ticked off](docs/images/gifs/triage.gif)
 
-### It won't call something fixed until it has looked
+Every issue has a score from 0 to 100, with the points that make it up. Confirmed bugs that attackers are known to use, according to CISA's list, go to the top. The rest depends on severity, the published likelihood of an attack (EPSS), the kind of problem and where it was found. Issues that are worse together are shown as a path.
 
-![An issue with its steps](docs/images/app-issue.png)
+## A new CVE is in the news. Does it affect you?
 
-Every issue says how it was found, what to do and who does it. A scan marks it fixed only when the same module looks at the same place again and the problem is gone. If the module crashed, a log is missing or the server didn't answer, the issue stays open, and what the scan could not see is listed as a blind spot.
+**Press `/`, type it, and see the hosts light up.** The answer comes from scans you already have.
 
-### It lets you improve your tools without rescanning anyone
+![Typing a CVE, reading which hosts are affected, and showing them on the map](docs/images/gifs/cve.gif)
+
+## See everything you own
+
+**Every system as a picture.** Spot the forgotten trade fair page, the login nobody remembers and the server that is in none of your clouds. Then confirm it, tag it or shut it down.
+
+![Scrolling through screenshots of every system and filtering those that could be shut down](docs/images/gifs/assets.gif)
+
+## Catch what changed
+
+**Drag to compare.** Last week a blog about robots, today somebody else's message. You also see each host, port and exposure that appeared or vanished since the last scan.
+
+![Dragging a slider between the pictures of a website before and after it was defaced](docs/images/gifs/changes.gif)
+
+## Replay: better tools, same evidence, zero new requests
+
+You upgrade your scanner's parser, and 23 exposures become 41. Did 18 new holes open overnight, or were they there all along?
+
+You can only tell if you kept what the scanner saw. easm-replay keeps every scan as evidence that is never overwritten. Replay the old evidence through the new version, compare the two results side by side, and switch when you are happy. **The target never gets a single request.**
+
+![The demo in a terminal: evidence is replayed with the same result, and two unsafe switches are refused](docs/images/gifs/replay.gif)
+
+The same evidence and the same version always give the same result. Outdated results, and results with records nobody has reviewed, are refused. Watch it yourself with `docker compose run --rm demo`, or read [how the replayable pipeline works](docs/replayable-pipeline.md).
 
 <img src="docs/images/pipeline.svg" alt="Evidence chunks are verified, normalized by a versioned pipeline and written to projection tables, one transaction per chunk, with unsupported records quarantined" width="100%">
 
-When the interpretation gets better, replay the old evidence through it. The new version of the inventory is built beside the one people are using, and you compare the two before you switch. Built from the same evidence, the two can only differ because your tools did. The same evidence and the same version always give the same result.
+## Fixed means proven
 
-Watch it happen in a terminal, with synthetic data:
+An exposure from last month is missing today. Did somebody fix it, or did the check that finds it crash?
 
-```bash
-docker compose run --rm demo
-```
+A scan marks an issue fixed only when the same module looks at the same place again and the problem is gone. If the module crashed, a log is missing or the server didn't answer, **the issue stays open**, and what the scan could not see is listed as a blind spot.
 
-The demo tries to switch to an outdated version, then to one with records nobody has reviewed. Both are refused. [How the replayable pipeline works](docs/replayable-pipeline.md)
-
-### It keeps customers apart, and scans inside their permission
-
-PostgreSQL itself refuses to show one customer's rows to another, so a forgotten filter returns nothing instead of somebody else's data. Customers prove that they control a domain with a DNS record before they can scan it. Scans stop when that permission expires or is withdrawn, or when somebody presses stop. The scanner runs in a container of its own, without the database, the evidence or any database password.
-
-[How isolation works](docs/accounts-and-isolation.md) · [How scanning works](docs/scanning.md)
-
-## A look around
+## And there is more
 
 | | |
 |---|---|
-| ![Assets as screenshots](docs/images/app-assets.png)<br>**Assets.** Every system as a picture. Confirm and tag what is yours, and see what you could shut down or what is in none of your clouds | ![Before and after pictures](docs/images/app-changes.png)<br>**Changes.** What appeared, vanished or looks different since the last scan |
-| ![Companies and domains](docs/images/app-companies.png)<br>**Companies.** What a customer owns, and domains they may have missed | ![Trend and key figures](docs/images/app-report.png)<br>**Report.** The trend, a page for management, and CSV, JSON or SARIF |
-| ![Permission and proof of a domain](docs/images/app-permission.png)<br>**Targets.** What may be scanned, until when, and the DNS record that proves the domain. Schedules and the emergency stop are here, too | ![Members and roles](docs/images/app-members.png)<br>**Members.** One-time links, four roles, and an audit log that can't be edited |
-| ![Integrations](docs/images/app-integrations.png)<br>**Integrations.** Jira, ServiceNow, GitHub, Slack, Splunk and Elastic. Keys are stored encrypted | ![Dark mode](docs/images/app-dark.png)<br>**Dark mode** follows the system. Everything works with the keyboard and [on a phone](docs/images/app-phone.png), too |
+| ![Asking what to fix first and getting an answer with links to the issues](docs/images/gifs/ask.gif)<br>**Ask your results.** In plain words, with links to the issues. Real answers need a model that you run; the demo's are written by rules | ![The trend draws itself above the key figures](docs/images/gifs/report.gif)<br>**Report.** The trend, a page for management, and CSV, JSON or SARIF |
+| ![Switching to dark mode and stepping through issues](docs/images/gifs/dark.gif)<br>**Dark mode.** Step through the issues with `j` and `k`. It works [on a phone](docs/images/app-phone.png), too | ![Companies and domains](docs/images/app-companies.png)<br>**Companies.** What a customer owns, and domains they may have missed |
+| ![Permission and proof of a domain](docs/images/app-permission.png)<br>**Targets.** What may be scanned, until when, and the DNS record that proves the domain. Schedules and the emergency stop are here, too | ![Integrations](docs/images/app-integrations.png)<br>**Integrations.** Jira, ServiceNow, GitHub, Slack, Splunk and Elastic. Keys are stored encrypted |
 
-Press `/` to find a host or to ask whether a CVE affects you. **Ask** answers questions about the results, if you run a model for it. In Settings you can also write your own rules for what must never be on the internet.
+**Built for many customers.** PostgreSQL itself refuses to show one customer's rows to another, so a forgotten filter returns nothing instead of somebody else's data. There are four [roles](docs/images/app-members.png), one-time invitation links and an audit log that can't be edited. [How isolation works](docs/accounts-and-isolation.md)
+
+**Scans stay inside their permission.** Customers prove that they control a domain before they can scan it. Scans stop when that permission expires or is withdrawn, or when somebody presses stop. The scanner runs in a container of its own, without the database, the evidence or any database password. [How scanning works](docs/scanning.md)
+
+**Your rules.** In Settings you can write down what must never be on the internet.
 
 The browser app comes from [recon-recursion](https://github.com/iukea1/recon-recursion), the single-user project this one grew out of. [What moved here, and how](docs/feature-map.md)
 
