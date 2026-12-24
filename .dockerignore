@@ -9,3 +9,4 @@ docs
 !README.md
 .env
 config
+private

@@ -15,3 +15,6 @@ evidence/
 config/targets.txt
 config/secrets.yml
 config/blacklist.txt
+
+# real hosts and answers about them (docs/first-real-scan.md). This repository is public
+/private/

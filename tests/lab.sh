@@ -20,6 +20,7 @@ services:
   migrate: *app
   web: *app
   admin: *app
+  easm: *app
   worker:
     image: $project:app
     environment: { EASM_LAB: "\${LAB_NETWORK:-}" }
@@ -244,6 +245,17 @@ api GET "$at/shots/$run/$shot" >"$work/shot"
 expect "a screenshot can be opened" python3 -c "
 import sys
 assert open(sys.argv[1], 'rb').read(4).startswith((b'\xff\xd8\xff', b'\x89PNG'))" "$work/shot"
+
+echo "== against a list of known hosts =="
+# www.lab.test answers, but nothing leads to it. A person named vpn.lab.test, so finding it is no merit.
+for host in lab.test www.lab.test dev.lab.test staging.lab.test vpn.lab.test; do
+    echo "{\"host\": \"$host\", \"answer\": \"yes\", \"source\": \"lab.sh\"}"
+done >"$work/known.jsonl"
+coverage() { compose run --rm -T --entrypoint python easm /app/scripts/coverage.py --tenant labcorp --target lab "$@" - <"$work/known.jsonl"; }
+coverage 2>"$work/coverage.txt" || { cat "$work/coverage.txt"; exit 1; }
+coverage --json >"$work/coverage.json" 2>/dev/null
+expect "found, given and missed hosts are told apart" holds "$work/coverage.json" \
+    "[[row['host'] for row in it[part]] for part in ('found', 'given', 'missed', 'not_allowed', 'review')] == [['dev.lab.test', 'staging.lab.test'], ['lab.test', 'vpn.lab.test'], ['www.lab.test'], [], []]"
 
 echo "== closing the finding =="
 issue_of() { python3 -c "import json, sys; print(next(i['id'] for i in json.load(open(sys.argv[1]))['issues'] if $1))" "$work/state.json"; }

@@ -34,6 +34,20 @@ After `easm-admin accuracy` was added, on the same Linux machine:
 
 **Not verified:** `standard` and `full` scans against public sources from start to finish, proof of a real domain, S3, real Jira, ServiceNow, GitHub, Slack, Splunk or Elastic accounts, a real Ollama model, and the service behind an HTTPS proxy.
 
+## Scans against a list of known hosts (2026-12-23)
+
+`make coverage` and [the guide to a first real scan](first-real-scan.md), on x86_64 Linux. No real domain was scanned or looked up.
+
+| Check | Result |
+|---|---|
+| Test suite, in three parts | 979 tests: no failures, 42 skipped. The three test files that need BBOT ran in the next check instead |
+| Gate, scanner and checks inside the BBOT image | 164 tests: all pass, 8 skipped |
+| Real BBOT scans in a network without a way out (`make lab`) | 37 of 37 checks |
+| The lab's five known hosts | 2 found, 2 given to the scan, 1 missed: a website that nothing links to |
+| The guide's commands that turn a zone file and a list of hosts into the known list | work with a made-up zone |
+
+**Not verified:** everything in the guide that needs a real domain, which is the DNS proof and the `passive` and `standard` scans, and zone files as real DNS providers write them.
+
 ## Before accounts (2026-12-06, version 0.2.0)
 
 Verified from a clean slate (`make clean build test demo scan`; BBOT image `stable-full` = 3.1.0, digest `sha256:2816772ec3d9`).
