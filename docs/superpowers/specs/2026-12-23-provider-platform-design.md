@@ -1,6 +1,6 @@
 # Provider platform: design
 
-Status: draft for review. Nothing here is built yet.
+Status: approved on 2026-12-24. Phase 0 is built. Nothing of phases 1 to 5 is built yet.
 
 ## Why
 
@@ -152,7 +152,7 @@ Each phase gets its own plan, tests and pull requests, and is useful alone.
 
 | Phase | Builds | Done when |
 |---|---|---|
-| 0 | Ownership scoring, seed loop, accuracy, coverage tool (running now) | Combined and tested |
+| 0 | Ownership scoring, seed loop, accuracy, coverage tool (done) | Combined and tested |
 | 1 | Providers, teams, one access check, second factor, creating clients | Every table and route is attacked from another client and another provider, and a removed person loses access everywhere |
 | 2 | Questions, answers, the `contact` role, provider overview | One question reaches the right person, and the client's answer wins |
 | 3 | API tokens and `/api/v1`, then the Slack app | The same answer through all three doors leaves the same record, and no message reaches another client's channel |
