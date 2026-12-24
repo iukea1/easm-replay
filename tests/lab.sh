@@ -278,7 +278,24 @@ expect "the admin tool still breaks the rule" answer still-there open
 echo '<title>Lab dev</title><h1>Development server</h1>' >"$work/dev/index.html"
 expect "without it, the rule is proven kept" answer gone fixed
 
+echo "== an asset that is not ours =="
+echo '<title>Lab staging</title><h1>Staging, do not index</h1>' >"$work/staging/index.html"
+mkdir -p "$work/staging/.git"
+printf '[core]\n\trepositoryformatversion = 0\n' >"$work/staging/.git/config"
+scan
+expect "the folder is back" holds "$work/state.json" "any('staging.lab.test:8081/.git' in i['place'] and i['status'] == 'open' for i in it['issues'])"
+api POST $at/assets '{"hosts": ["staging.lab.test"], "mine": "no"}' >/dev/null
+asked="$(docker logs $project-staging 2>&1 | wc -l)"
+scan
+expect "the next scan is done" holds "$work/job.json" "it['status'] == 'done'"
+expect "it never asked a server that is not ours" test "$(docker logs $project-staging 2>&1 | wc -l)" = "$asked"
+expect "it says what it left out" holds "$work/state.json" "it['scans'][0]['left_out'] == {'count': 1, 'hosts': ['staging.lab.test']}"
+expect "the issue there is neither gone nor fixed" holds "$work/state.json" \
+    "any('staging.lab.test:8081/.git' in i['place'] and i['status'] == 'unseen' for i in it['issues'])"
+api POST $at/assets '{"hosts": ["staging.lab.test"], "mine": ""}' >/dev/null
+
 echo "== the emergency stop =="
+kept="$(psql "SELECT count(*) FROM scan_runs WHERE purpose='scan'")"
 api POST $at/scan '{"profile": "standard"}' >/dev/null
 for _ in $(seq 120); do compose exec -T scanner pgrep -f 'easm.scan.bounded' >/dev/null 2>&1 && break; sleep 1; done
 expect "BBOT runs without any capability" compose exec -T scanner sh -c \
@@ -314,7 +331,7 @@ expect "a stop ends the scan (after $((SECONDS - began)) s)" test $((SECONDS - b
 expect "and says who did it" holds "$work/job.json" "it['status'] == 'stopped' and 'owner@lab.test' in it['error']"
 sleep 2
 expect "no BBOT is left" refute compose exec -T scanner pgrep -f 'easm.scan.bounded'
-expect "the stopped scan left nothing" test "$(psql "SELECT count(*) FROM scan_runs WHERE purpose='scan'")" = 2
+expect "the stopped scan left nothing" test "$(psql "SELECT count(*) FROM scan_runs WHERE purpose='scan'")" = "$kept"
 
 echo "== the page =="
 api GET $at/export/report.html >"$work/report.html"

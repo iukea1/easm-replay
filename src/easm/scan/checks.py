@@ -97,10 +97,12 @@ def _split(host):
     return (parts.domain, parts.suffix) if parts.domain and parts.suffix and not parts.subdomain else None
 
 
-def _bbot_target(scope):
+def _bbot_target(scope, excluded=True):
+    """`excluded=False` keeps what people marked as not theirs, for questions that contact nobody there."""
     from bbot.scanner.target import BBOTTarget
 
-    return BBOTTarget(target=scope.targets, blacklist=scope.blacklist, strict_scope=scope.strict)
+    blacklist = scope.off_limits if excluded else scope.blacklist
+    return BBOTTarget(target=scope.targets, blacklist=blacklist, strict_scope=scope.strict)
 
 
 def domains(scope):
@@ -258,7 +260,8 @@ def _same_owner(own_ns, own_ips, ns, ips):
 
 async def _lookalike(job):
     ours = domains(job.scope)
-    allowed = _bbot_target(job.scope)
+    # A lookalike that somebody marked as not ours is still a lookalike. Without a lookup it would seem to be gone.
+    allowed = _bbot_target(job.scope, excluded=False)
     problems = []
 
     async def one(domain):

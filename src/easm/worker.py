@@ -187,7 +187,7 @@ class Worker:
     def _scan(self, conn, job):
         """(name of the run, warning or None)."""
         t, target = job['tenant'], job['target']
-        order, secrets = self._order(conn, job)
+        order, secrets, held = self._order(conn, job)
         # That can take a while, in which somebody may have stopped the scan or changed the permission.
         if jobs.heartbeat(conn, t, job['id'], job['attempt']) != 'go':
             raise Failed('The scan was stopped.')
@@ -218,6 +218,8 @@ class Worker:
                 (kept / 'output.json').touch()
             elif not all((kept / name).is_file() for name in ('output.json', 'kit.json')):
                 raise spool.Hostile('output.json or kit.json is missing')
+            if not verify:  # as it was in force. What people answered since then counts from the next scan on
+                (kept / runs.LEFT_OUT).write_text(json.dumps({'excluded': order['excluded'], 'held': held}))
             with self._alive(job):
                 run = runs.store_run(conn, self.store, t, target, kept, manifest,
                                      lambda c: jobs.held(c, t, job['id'], job['attempt']))
@@ -231,7 +233,7 @@ class Worker:
         return run, None
 
     def _order(self, conn, job):
-        """(what the scanner is told, values that must never appear in what it writes)."""
+        """(what the scanner is told, values that must never appear in what it writes, "not yours" that isn't followed)."""
         from . import integrations, state
         from .recon import assets, register, rules
 
@@ -252,6 +254,7 @@ class Worker:
             issue = issues.get(job['issue_id'])
             if not issue:
                 raise Failed('The issue no longer exists.')
+            jobs.may_look(found['excluded'], issue['host'])
             profile = f'{runs.VERIFY}{profile}'
         seeds = assets.seeds(found['assets']) if job['kind'] == 'scan' else []
         listed = {entry.lower() for entry in job['scope'].targets}
@@ -264,13 +267,15 @@ class Worker:
             'profile': LAB if self.lab else job['profile'], 'lab': bool(self.lab),
             'interactive': job['confirmed'] is True,
             'scope': {**grant[0], 'authorization': most}, 'owned': grant[1], 'seeds': seeds, 'keys': keys,
+            'excluded': [{'host': row['host'], 'keeps': row['keeps']} for row in found['excluded'] if not row['held']],
             'rules': own, 'issue': issue, 'networks': networks,
             'origins': assets.origins(snaps, [host for host in seeds if host not in listed]),
             'known': [{key: i.get(key) for key in ('module', 'name', 'host', 'status')}
                       for i in issues.values() if i['module'] in MODULES_WITH_KNOWN]}
         values = [v for options in keys.values() for v in options.values()]
         flat = {str(v) for value in values for v in (value if isinstance(value, list) else [value])}
-        return order, sorted((v.encode() for v in flat if len(v) >= 6), key=len, reverse=True)
+        held = [{'host': row['host'], 'held': row['held']} for row in found['excluded'] if row['held']]
+        return order, sorted((v.encode() for v in flat if len(v) >= 6), key=len, reverse=True), held
 
     def _name(self, conn, t, target, profile):
         """The name of the run. It carries its time, and two runs of one name would mix their results."""

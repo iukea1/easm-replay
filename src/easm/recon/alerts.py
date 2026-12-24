@@ -7,21 +7,25 @@ import json
 import logging
 
 from .. import outbound
-from . import model, score
+from . import assets, model, score
 
 log = logging.getLogger("easm.alerts")
 MAX_LINES = 15
 MIN_SEVERITY = "MEDIUM"
 
 
-def news(register, scan_name, intel):
-    """[(score, issue, came back?)] for unresolved issues that this scan brought, the worst first."""
+def news(register, scan_name, intel, not_ours=lambda host: False):
+    """[(score, issue, came back?)] for unresolved issues that this scan brought, the worst first.
+
+    `not_ours(host)`: did a person say that? Such issues stay on the page, but nobody needs a message about them.
+    """
     at = next((row["at"] for row in register["scans"] if row["name"] == scan_name), None)
     found = []
     for issue in register["issues"].values():
         back = any(e["event"] == "returned" and e["at"] == at for e in issue["history"])
         loud = model.SEVERITIES.index(issue["severity"]) >= model.SEVERITIES.index(MIN_SEVERITY)
-        if loud and issue["status"] == "open" and (back or issue["first_scan"] == scan_name):
+        fresh = issue["status"] == "open" and (back or issue["first_scan"] == scan_name)
+        if loud and fresh and not not_ours(issue["host"]):
             found.append((score.rate(issue, intel)["value"], issue, back))
     return sorted(found, key=lambda row: (-row[0], row[1]["name"], row[1]["host"]))
 
@@ -40,9 +44,9 @@ def _plain(text):
     return outbound.plain(text)[:150].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def send(register, scan_name, intel, url, post, emit):
+def send(register, scan_name, intel, url, post, emit, not_ours=lambda host: False):
     """Post the news of one scan. A failure is a warning: the scan itself is complete."""
-    found = news(register, scan_name, intel)
+    found = news(register, scan_name, intel, not_ours)
     if not found:
         return
     body = json.dumps({"text": message(register["target"], found), "unfurl_links": False}).encode()
@@ -66,6 +70,7 @@ def after_scan(conn, store, t, target, run, post=outbound.request, emit=log.info
                 return
             ws = state.workspace(conn, store, t, target)
         if not ws.demo:
-            send(ws.register, run, ws.intel, settings["webhook_url"], post, emit)
+            not_ours = assets.not_ours(ws.scope.targets if ws.scope else (), ws.records.get("assets") or {})
+            send(ws.register, run, ws.intel, settings["webhook_url"], post, emit, not_ours)
     except Exception as e:  # whatever it is, the scan was stored and the job is done
         emit(f"Warning: the Slack message failed ({type(e).__name__}). The scan is complete.")

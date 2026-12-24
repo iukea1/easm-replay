@@ -29,8 +29,9 @@ VERIFY = 'verify-'  # profile prefix of proof-of-fix scans
 RESULTS = ('gone', 'still-there', 'unreachable', 'inconclusive')
 
 EVENTS, KIT, ORIGINS = 'output.json', 'kit.json', 'origins.json'
+LEFT_OUT = 'excluded.json'  # what the scan was told to stay away from as not yours. Only the worker writes it
 LOG = re.compile(r'(console|scan|error)\.log[A-Za-z0-9._-]{0,40}')
-PLAIN = re.compile(r'kit\.json|origins\.json|preset\.yml')
+PLAIN = re.compile(r'kit\.json|excluded\.json|origins\.json|preset\.yml')
 SHOTS = 'gowitness/screenshots'
 SHOT = re.compile(r'(?!\.)[A-Za-z0-9._%=+,@~:()\[\]-]{1,200}\.(jpe?g|png)', re.I)
 PICTURES = (b'\xff\xd8\xff', b'\x89PNG\r\n\x1a\n')
@@ -425,7 +426,10 @@ def snapshot(conn, store, t, run, manifest):
     failures = (kit or {}).get('failed')
     report = health.report(_logs(files, manifest), failures if isinstance(failures, dict) else {},
                            str(manifest.get('error') or ''), snap.modules)
-    return {'snapshot': snap.to_json(), 'health': report, 'complete': kit is not None}
+    # Runs from before there was such a record left nothing out.
+    excluded = [{'host': row['host'], 'keeps': row['keeps']}
+                for row in (_parsed(files.get(LEFT_OUT)) or {}).get('excluded') or ()]
+    return {'snapshot': snap.to_json(), 'health': report, 'complete': kit is not None, 'excluded': excluded}
 
 
 def write_snapshot(conn, store, t, p, limit):

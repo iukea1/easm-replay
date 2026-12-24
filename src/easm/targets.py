@@ -4,6 +4,7 @@ Every function takes a connection scoped to the tenant `t` (db.scope). People's 
 reads the same rows as easm_worker, and `approve` runs as the owner, because only an operator may approve a network
 or a supplier. Problems a person can fix are KitErrors; an unknown target is a LookupError.
 """
+import dataclasses
 import ipaddress
 import re
 import secrets
@@ -126,6 +127,57 @@ def grant(conn, t, target, body, actor, actor_id):
                                               'expires': allowed.expires.isoformat(),
                                               'max_intensity': allowed.max_intensity}, actor, actor_id)
     return allowed
+
+
+def proposed(conn, t, target):
+    """[{host, domain, proven, problem}]: what people confirmed as theirs and the permission does not cover yet.
+
+    Being ours is no permission. `domain` is what a DNS record has to prove, or "" for an address, which only the
+    operator can approve. `problem` says why it can never be added as it is.
+    """
+    now = current(conn, t, target)
+    if not now or now[1].kind == 'supplier':
+        return []
+    border, found = now[1].border, []
+    marks = conn.execute("SELECT body FROM target_records WHERE tenant=%s AND target=%s AND kind='assets'",
+                         (t, target)).fetchone()
+    for host, said in sorted(marks[0].items() if marks else ()):
+        if said.get('mine') != 'yes' or border.covering(host) or border.blacklisted(host):
+            continue
+        try:
+            scope.parse(target, {'authorization': {'granted_by': 'x', 'expires': '9999-12-31'}, 'targets': [host]},
+                        'permission')
+            problem = ''
+        except KitError as exc:
+            problem = str(exc).removeprefix('permission: ')
+        found.append({'host': host, 'domain': scope.registrable(host), 'problem': problem})
+    missing = set(unproven(conn, t, dataclasses.replace(now[1], targets=[row['host'] for row in found])))
+    return [{**row, 'proven': row['host'] not in missing} for row in found]
+
+
+def extend(conn, t, target, host, actor, actor_id):
+    """Add one confirmed and proven asset to the permission, and nothing else. Returns the new Scope.
+
+    With the proof first, because a permission with an entry that nobody proved stops the scans of all the others. It
+    is a new version of the permission like any other, so a scan that runs under the old one ends.
+    """
+    with conn.transaction():
+        lock(conn, t)
+        row = next((row for row in proposed(conn, t, target) if row['host'] == host), None)
+        if not row:
+            get(conn, t, target)
+            raise KitError(f"'{host}' is covered already, off limits, or nobody confirmed that it is yours")
+        if row['problem']:
+            raise KitError(row['problem'])
+        if not row['proven']:
+            raise KitError(f'there is no proof yet for {host}')
+        if (now := current(conn, t, target)[1]).expired():
+            raise KitError(f"the permission for '{target}' expired on {now.expires}. Renew it first")
+        body = history(conn, t, target, limit=1)[0]['permission']
+        # The operator may allow less today than when it was given. That is in force already, so it is what counts.
+        auth = {**body['authorization'], 'max_intensity': now.max_intensity}
+        return grant(conn, t, target, {**body, 'authorization': auth, 'targets': [*body['targets'], host]},
+                     actor, actor_id)
 
 
 def _most(conn, t):

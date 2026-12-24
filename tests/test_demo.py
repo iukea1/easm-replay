@@ -66,6 +66,12 @@ def expected(reference, tenant, found, made):
             row["actor"] = demo.PERSON
     # A scan needs proof of control, and the UI has to know whether it may offer one. A demo is never scanned.
     want["target"] |= {"can_scan": False, "unproven": found["target"]["unproven"]}
+    # What people said is not theirs is left out of scans here. Nobody in the story said so about anything.
+    want["excluded"], want["target"]["left_out"] = [], 0
+    for asset in want["assets"]:
+        asset["mine"] |= {"left_out": "", "held": ""}
+    for row in want["scans"]:
+        row["left_out"] = {"count": 0, "hosts": []}
     # The story's public lists are as old as the target.
     want["intel_updated"] = made
     return want

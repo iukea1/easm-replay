@@ -74,6 +74,10 @@ class Marks(Body):
     forget: bool = False
 
 
+class Addition(Body):
+    host: text(300)
+
+
 class Domain(Body):
     domain: text(253)
     ours: bool
@@ -188,7 +192,8 @@ def _about(conn, member, target):
     if not allows(member.role, 'admin'):  # as in GET /proofs: only they need what to publish
         proofs = [{**proof, 'token': None, 'record': None} for proof in proofs]
     return {'permission': history[0]['permission'] if history else None, 'history': history,
-            'proofs': proofs, 'unproven': targets.unproven(conn, t, now[1]) if now else [],
+            'proposed': targets.proposed(conn, t, target), 'proofs': proofs,
+            'unproven': targets.unproven(conn, t, now[1]) if now else [],
             'schedule': next((s for s in jobs.schedules(conn, t) if s['target'] == target), None)}
 
 
@@ -501,6 +506,14 @@ def create_target(member: Admin, body: NewTarget, request: Request):
 def grant_permission(member: Admin, target: Target, body: Permission, request: Request):
     with _inventory(request, member) as conn:
         targets.grant(conn, member.tenant, target, body.permission, *_who(member))
+        return _about(conn, member, target)
+
+
+@tenant_routes.post('/targets/{target}/additions')
+def extend_permission(member: Admin, target: Target, body: Addition, request: Request):
+    """The last step of a confirmed asset on its way to a scan. `targets` wants the answer and the proof first."""
+    with _inventory(request, member) as conn:
+        targets.extend(conn, member.tenant, target, assets._host(body.host), *_who(member))
         return _about(conn, member, target)
 
 

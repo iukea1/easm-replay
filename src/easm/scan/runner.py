@@ -230,12 +230,13 @@ def read(order, box):
     """The worker's order as a Job for the scanner."""
     allowed = scope.parse(order["target"], {**order["scope"], "kind": order["owned"]}, lab=order.get("lab") is True)
     lab = order.get("lab") is True
+    allowed = gate.without(allowed if lab else gate.guarded(allowed), order.get("excluded") or [])
     secrets = {v for options in (order.get("keys") or {}).values() for v in _values(options) if len(v) >= 6}
     out = box / spool.OUT
     out.mkdir(exist_ok=True)
     return scanner.Job(
         name=order["name"],
-        scope=allowed if lab else gate.guarded(allowed),
+        scope=allowed,
         profile=order["profile"],
         out=out,
         interactive=order.get("interactive") is True,

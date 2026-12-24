@@ -60,7 +60,7 @@ export function scanDialog({ target, demo }, profiles, preset, start) {
       loud ? [h("p", null, "This scan sends requests that look like an attack. Tell the people who watch these systems first."), typed] : null,
       closed ? h("div", { class: "state warn" }, closed) : null,
       wrong,
-      h("div", { class: "tools" }, h("span", { class: "grow soft", tip: () => h("div", null, target.targets.join(", ")) }, target.granted_by ? `Allowed by ${target.granted_by.split(",")[0]} until ${day(target.expires)}${target.seeds ? `. Starts at ${plural(target.seeds, "known asset")}` : ""}` : null), button));
+      h("div", { class: "tools" }, h("span", { class: "grow soft", tip: () => h("div", null, target.targets.join(", ")) }, target.granted_by ? `Allowed by ${target.granted_by.split(",")[0]} until ${day(target.expires)}${target.seeds ? `. Starts at ${plural(target.seeds, "known asset")}` : ""}${target.left_out ? `. Leaves out ${plural(target.left_out, "asset")} that ${target.left_out === 1 ? "is" : "are"} not yours` : ""}` : null), button));
     loud ? typed.focus() : body.querySelector('[aria-pressed="true"]')?.focus();
   };
   paint();

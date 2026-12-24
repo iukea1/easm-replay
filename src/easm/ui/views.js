@@ -5,7 +5,7 @@ import { trail } from "./issue.js";
 import { post } from "./api.js";
 import { land, rearrange, refuse, underline } from "./motion.js";
 import { X, can, onLeave } from "./place.js";
-import { permissionSheet } from "./targets.js";
+import { additionSheet } from "./targets.js";
 import { ago, choice, counter, day, dialog, field, fill, form, h, plural, scoreMark, sheetHead, svg, tip, toast } from "./ui.js";
 
 const shot = (src, alt = "") => h("img", { src, alt, loading: "lazy", decoding: "async" });
@@ -22,7 +22,7 @@ const mark = (s, hosts, body) => post(`${X(s.target.name)}/assets`, { hosts, ...
 
 export function assetsView(s, { openIssue, refresh }) {
   const retire = new Map(s.retire.map((r) => [r.host, r]));
-  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)], ["unsure", "To confirm", unsure(s)], ["tracked", "Tracked", (a) => a.mine.tracked], ["cloud", "Not in your cloud", (a) => STRAY.includes(a.cloud?.verdict)]];
+  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)], ["unsure", "To confirm", unsure(s)], ["tracked", "Tracked", (a) => a.mine.tracked], ["rejected", "Not yours", (a) => a.mine.state === "rejected"], ["cloud", "Not in your cloud", (a) => STRAY.includes(a.cloud?.verdict)]];
   const unseen = s.cloud?.unseen || [], may = can("analyst"), supplier = s.target.kind === "supplier";
   const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div"), bulk = h("div");
   const made = new Map(); // kept, so that pictures don't load again and cards can slide
@@ -53,7 +53,7 @@ export function assetsView(s, { openIssue, refresh }) {
       return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue, refresh }) },
         h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, a.last_seen ? "No website" : "Not scanned yet"), a.open_issues ? scoreMark(a.top_score) : null),
         h("div", { class: "host cut" }, a.host),
-        h("div", { class: "soft cut" }, [...a.mine.tags, a.mine.state === "rejected" && "Not yours", a.mine.state === "vendor" && "Vendor's server", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
+        h("div", { class: "soft cut" }, [...a.mine.tags, a.mine.state === "rejected" && (a.mine.held ? "Not yours, still scanned" : "Not yours"), a.mine.state === "vendor" && "Vendor's server", a.mine.state !== "rejected" && a.mine.left_out && "Left out of scans", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
     };
     grid.classList.toggle("lines", !!only);
     if (only) return fill(more), rearrange(grid, () => fill(grid, onlyInCloud(unseen)));
@@ -96,8 +96,10 @@ function ownership(s, a, refresh) {
         h("h3", { class: "grow" }, SURE[m.state], said ? null : h("span", { class: "soft", tabindex: 0, tip: () => h("div", { class: "hops" }, m.why.length ? m.why.map((w) => h("div", null, w)) : "Nothing points to you") }, ` ${m.state === "vendor" ? "Why?" : `${m.score}% sure`}`)),
         !may ? null : said ? h("button", { class: "btn small", onclick: () => save({ mine: "" }) }, "Undo")
           : [m.state === "unsure" || m.state === "vendor" ? h("button", { class: `btn small${m.state === "unsure" ? " main" : ""}`, onclick: () => save({ mine: "yes" }) }, "Yes, ours") : null, h("button", { class: "btn small", onclick: () => save({ mine: "no" }) }, "Not ours")]),
-      m.seed ? h("p", { class: "soft" }, "The next scan starts here too")
-        : m.scope === "outside" && m.state !== "rejected" ? h("div", { class: "tools" }, h("p", { class: "soft grow" }, "Never scanned, because no permission covers it"), can("admin") ? h("button", { class: "btn small", tip: "Say that it may be scanned", onclick: () => permissionSheet(s.target.name, { add: a.host, kind: s.target.kind, done: refresh }) }, "Add to permission") : null)
+      m.held ? h("p", { class: "warn" }, `Scans still go there. ${m.held}.`)
+        : m.left_out ? h("p", { class: "soft" }, m.state === "rejected" ? "The next scan leaves it out, with everything below it that nobody confirmed. No new alerts are sent. Open exposures stay open." : `The next scan leaves it out. ${m.left_out}.`)
+        : m.seed ? h("p", { class: "soft" }, "The next scan starts here too")
+        : m.scope === "outside" && m.state !== "rejected" ? h("div", { class: "tools" }, h("p", { class: "soft grow" }, "Never scanned, because no permission covers it"), supplier ? null : can("admin") ? h("button", { class: "btn small", tip: "Prove it, then say that it may be scanned", onclick: () => additionSheet(s.target.name, a.host, refresh) }, "Add to permission") : h("span", { class: "soft" }, "An admin can add it"))
           : m.scope === "excluded" ? h("p", { class: "soft" }, "Never scanned, because it is off limits") : null,
       !may ? (m.tags.length ? h("p", { class: "soft" }, m.tags.join(", ")) : null) : h("form", { class: "tags", onsubmit: (e) => {
         e.preventDefault();
@@ -165,6 +167,7 @@ export function changesView(s, { openIssue }) {
     h("div", { class: "duo" }, side(c.new || {}, "appeared", "add"), side(c.gone || {}, "no longer seen", "gone")),
     h("section", { class: "stack" }, h("h2", null, "Scans"), h("div", { class: "rows" }, s.scans.slice(0, 30).map((x) => h("div", { class: "row" },
       h("span", { class: "grow" }, day(x.at), h("span", { class: "soft" }, `  ${x.profile}`)),
+      x.left_out?.count ? h("span", { class: "soft", tabindex: 0, tip: `Not yours: ${x.left_out.hosts.join(", ")}${x.left_out.count > x.left_out.hosts.length ? ` and ${x.left_out.count - x.left_out.hosts.length} more` : ""}` }, `${x.left_out.count} left out`) : null,
       x.health.ok ? null : h("span", { class: "warn", tabindex: 0, tip: () => h("div", null, x.health.blind.map((b) => h("div", null, b))) }, "Blind spot"),
       h("span", { class: "soft num" }, plural(x.hosts, "host")), h("span", { class: "soft num" }, `${x.issues_open} open`))))));
 }

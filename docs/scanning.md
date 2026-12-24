@@ -64,9 +64,41 @@ A name in your domain can point at anybody's server: a forgotten one often does.
 
 The evidence never rejects an asset, only a person does. Verified assets have 80 points or more, and those that no person answered and that aren't verified stay below. The points show how much is known, but they don't decide. A certificate is only a hint because the check doesn't test who signed it, and vendors hold certificates of their customers.
 
-**Where the next scan starts.** Besides your targets, a scan starts at the assets you confirmed and at every name that is yours and was seen in the last 60 days, also when a vendor runs the server or nobody knows whose it is. Asking DNS about your own name is safe, and a name that is dropped is a name nobody watches. It doesn't start at names that somebody else may control, that lead to an address missing from your cloud accounts, or that you rejected. This adds nothing to what a scan may touch: a `standard` scan visits the website behind any name it finds in the permission, on a vendor's server too. To keep it away from one, put the name on the blacklist.
+**Where the next scan starts.** Besides your targets, a scan starts at the assets you confirmed and at every name that is yours and was seen in the last 60 days, also when a vendor runs the server or nobody knows whose it is. Asking DNS about your own name is safe, and a name that is dropped is a name nobody watches. It doesn't start at names that somebody else may control, that lead to an address missing from your cloud accounts, or that you rejected. This adds nothing to what a scan may touch: a `standard` scan visits the website behind any name it finds in the permission, on a vendor's server too. To keep it away from one, answer "Not ours" or put the name on the blacklist.
 
 The answers are worked out from kept evidence, so nothing is looked up for them, and the same evidence gives the same answer.
+
+## What your answer changes
+
+Under *Assets*, an analyst says whether something is yours. The next scan follows the answer.
+
+| Answer | Next scan | Messages |
+|---|---|---|
+| **Yes, ours**, and the permission covers it | Starts there too | As usual |
+| **Yes, ours**, but the permission does not cover it | Stays away until an admin adds it, see below | – |
+| **Not ours** | Stays away from it and from everything below it | No Slack messages about new issues there |
+
+A "not ours" only ever takes away from a permission. These are the finer points:
+
+- **The nearest answer counts.** If `shop.example.com` is not yours but `api.shop.example.com` is confirmed, or listed in the permission, the scan leaves out the first and visits the second.
+- **BBOT also drops every name that points at something it must avoid**, by address or alias. So an answer is not followed if it would take away a target of the permission, or an asset that somebody confirmed. It is not followed either if a host outside the permission is rejected and a name inside points at it. The asset then says that it is still scanned, and why. Names that nobody confirmed are left out, and say so.
+- **An entry of the permission itself** can't be taken away by an analyst. An admin has to change the permission.
+- **Issues stay.** What was found there before remains on the page as not seen lately. A scan that left a host out never marks its issues fixed, and they can't be rechecked until somebody takes the answer back.
+- **Taking an answer back** is enough: the next scan looks there again.
+- **During a scan**, a new answer changes nothing about that scan, except that no message is sent. It counts from the next one. If the scan must not go on, stop it.
+- **Every run keeps** the list of what it left out, and which answers were not followed (`excluded.json`, with the evidence).
+
+Only answers of people count. An asset that merely scores low is still scanned.
+
+### From "this is ours" to a scan
+
+Confirming a domain gives no permission to scan it. *Add to permission*, at the asset, under *Companies* or in *Settings → Targets*, leads an admin through the rest:
+
+1. Somebody confirms that it is theirs.
+2. The page shows the DNS record that proves the domain, and checks it.
+3. The admin adds it. Only what was confirmed is added, not the whole domain it belongs to, and it is a new version of the permission. A scan that is running ends.
+
+The proof comes first because a permission with one unproven entry stops the scans of all its other entries. Addresses can't be proven by DNS, so the operator approves them.
 
 ## What ends a scan
 
@@ -99,6 +131,8 @@ API keys, Jira, ServiceNow, GitHub, Slack, Splunk and Elastic are encrypted with
 
 ## Known limits
 
+- What points where is known from earlier scans. If a target of the permission starts to point at something you marked as not yours, the next scan leaves that target out and finds little. Its issues stay open.
+- A lookalike domain that the *permission* lists as off limits is no longer looked up, and an issue about it is then marked fixed. Mark it as not yours instead.
 - The scanner blocks private addresses with a packet filter, which needs Linux 5.16 or newer (Docker Desktop has it). On older kernels it prints a warning, and a tool that a hostile server took over during a `full` scan could get past the block. Either way, run the scanner where nothing private is in reach.
 - If BBOT itself were taken over during a scan, it could fake the results of that one scan and read the API keys given to it. Rechecks get no keys, and no scan can reach other customers' jobs.
 - A scan may bring up to 500,000 events. Storing takes roughly 15 minutes for one that large, and the worker does nothing else meanwhile.

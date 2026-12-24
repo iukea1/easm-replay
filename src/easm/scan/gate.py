@@ -32,6 +32,36 @@ def guarded(scope):
     return dataclasses.replace(scope, blacklist=list(dict.fromkeys([*scope.blacklist, *NOT_PUBLIC])))
 
 
+def without(scope, rows):
+    """The same permission, without what people said is not theirs: [{host, keeps}], see recon/assets.leave_out.
+
+    This can only take away. BBOT then drops each host with everything below it but `keeps`, and every name that
+    points at one. A target of the permission is not for an analyst to take away, so that is refused.
+    """
+    excluded = []
+    for row in rows:
+        try:
+            host, keeps = str(row["host"]).lower(), [str(name).lower() for name in row["keeps"]]
+        except (KeyError, TypeError):
+            raise KitError("the list of what is not yours is damaged") from None
+        if not _is_host(host) or not all(HOST.fullmatch(name) and name.endswith(f".{host}") for name in keeps):
+            raise KitError("the list of what is not yours is damaged")
+        excluded.append({"host": host, "keeps": keeps})
+    changed = dataclasses.replace(scope, excluded=excluded)
+    before, after = _target(dataclasses.replace(scope, excluded=[])), _target(changed)
+    for entry in scope.targets:
+        if after.blacklisted(entry) and not before.blacklisted(entry):
+            raise KitError(f"{entry} is in the permission, so it can't be left out as not yours")
+    return changed
+
+
+def _target(scope):
+    """The same class that keeps BBOT in scope, so both agree on subdomains, networks and patterns."""
+    from bbot.scanner.target import BBOTTarget
+
+    return BBOTTarget(target=scope.targets, blacklist=scope.off_limits, strict_scope=scope.strict)
+
+
 def intensity(flags_by_module):
     """Classify a set of modules, given {module: flags}."""
     flags = set().union(*flags_by_module.values()) if flags_by_module else set()
@@ -120,12 +150,10 @@ def authorize(scope, baked, scan_name, interactive, now=None, known=(), *, stopp
 
 def _inside(scope, hosts):
     """Raise KitError unless the permission covers every one of these hosts."""
-    from bbot.scanner.target import BBOTTarget
-
-    allowed = BBOTTarget(target=scope.targets, blacklist=scope.blacklist, strict_scope=scope.strict)
+    allowed = _target(scope)
     for host in sorted(hosts):
         if not _is_host(host) or not allowed.in_scope(host):
-            raise KitError(f"the scan would start at {host}, which is outside the permission")
+            raise KitError(f"the scan would start at {host}, which is outside the permission or not yours")
 
 
 def may_recheck(scope, host, now=None, active=False, addresses=(), *, stopped=None):
@@ -133,8 +161,6 @@ def may_recheck(scope, host, now=None, active=False, addresses=(), *, stopped=No
 
     `active` is for checks that connect without BBOT, and `addresses` are the ones they will use.
     """
-    from bbot.scanner.target import BBOTTarget
-
     if scope.kind == "supplier":
         raise KitError(
             f"'{scope.name}' is a supplier. Its systems may only be watched, so ask them to confirm the fix."
@@ -144,13 +170,17 @@ def may_recheck(scope, host, now=None, active=False, addresses=(), *, stopped=No
         raise KitError(f"'{scope.name}' only allows passive scans, and this check has to connect to {host}")
     if not _is_host(host):
         raise KitError("this issue has no single host that could be checked again")
-    # The same class that keeps BBOT in scope, so both agree on subdomains, networks and patterns.
-    allowed = BBOTTarget(target=scope.targets, blacklist=scope.blacklist, strict_scope=scope.strict)
+    allowed, permitted = _target(scope), _target(dataclasses.replace(scope, excluded=[]))
+
+    def why(place):
+        listed = permitted.blacklisted(place)
+        return f"on the blacklist of '{scope.name}'" if listed else "marked as not yours"
+
     if allowed.blacklisted(host):
-        raise KitError(f"{host} is on the blacklist of '{scope.name}', so it can't be checked again")
+        raise KitError(f"{host} is {why(host)}, so it can't be checked again")
     for address in addresses:
         if allowed.blacklisted(address):
-            raise KitError(f"{host} now points to {address}, which is on the blacklist of '{scope.name}'")
+            raise KitError(f"{host} now points to {address}, which is {why(address)}")
     if not allowed.in_target(host):
         raise KitError(f"{host} is outside the permission for '{scope.name}', so it can't be checked again")
 
@@ -195,6 +225,10 @@ def _within(scope, baked, scan_name, interactive, lab=False):
     """The rules that every scan must meet, whatever it targets."""
     if _normal(scope.blacklist) - _normal(baked.target.blacklist.inputs):
         raise KitError("the scan drops blacklist entries from the permission")
+    if _normal(scope.off_limits) - _normal(baked.target.blacklist.inputs) or not all(
+        baked.blacklisted(row["host"]) for row in scope.excluded
+    ):
+        raise KitError("the scan does not leave out everything that is marked as not yours")
     if not lab and _normal(NOT_PUBLIC) - _normal(baked.target.blacklist.inputs):
         raise KitError("the scan does not exclude private addresses")
 

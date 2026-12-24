@@ -247,7 +247,7 @@ class AlertsTest(unittest.TestCase):
     def test_after_a_scan(self):
         conn = Connection()
         for demo, load, count in ((True, {"webhook_url": URL}, 0), (False, None, 0), (False, {"webhook_url": URL}, 1)):
-            ws = mock.Mock(demo=demo, register=register(issue()), intel=None)
+            ws = mock.Mock(demo=demo, register=register(issue()), intel=None, scope=None, records={})
             with mock.patch.object(integrations, "load", return_value=load), stand_in(workspace=lambda *_: ws):
                 alerts.after_scan(conn, None, "t", "a", NOW, self.server, self.said.append)
             self.assertEqual((len(self.server.sent), self.said), (count, []))

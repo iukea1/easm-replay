@@ -81,6 +81,9 @@ def scan(job):
         )
         job.emit(f"Target:     {', '.join(allowed.targets)}")
         job.emit(f"Excluded:   {', '.join(b for b in allowed.blacklist if b not in gate.NOT_PUBLIC) or 'nothing'}")
+        if allowed.excluded:
+            hosts, more = [row["host"] for row in allowed.excluded], len(allowed.excluded) - 20
+            job.emit(f"Not yours:  {', '.join(hosts[:20])}{f' and {more} more' if more > 0 else ''}")
         job.emit(f"Authorized: {allowed.granted_by}, until {allowed.expires} {allowed.reference}".rstrip())
         if allowed.limits:
             job.emit(f"Limits:     {allowed.limits.summary}")

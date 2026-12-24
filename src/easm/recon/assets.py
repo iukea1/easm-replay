@@ -16,6 +16,7 @@ stranger may have it.
 
 Being ours is no permission. Only assets that the permission covers become seeds, and the gate checks
 that again on its own. Others are tracked, and wait until somebody adds them to a permission.
+What a person rejected is left out of the next scan, see `leave_out`.
 
 The record is {host: {mine: "yes", "no" or "", tags, at}}, only for assets that somebody touched.
 """
@@ -351,3 +352,110 @@ def origins(snaps, hosts):
         missing -= found.keys()
     step = {"type": "DNS_NAME", "module": "confirmed", "text": ""}
     return found | {host: [{**step, "value": host}] for host in missing}
+
+
+# What the next scan leaves out
+
+
+def _above(host):
+    """The host, then every name it is below. Nothing is above an address."""
+    try:
+        yield str(ipaddress.ip_address(host))
+        return
+    except ValueError:
+        name = str(host).strip().rstrip(".").lower()
+    while name:
+        yield name
+        name = name.partition(".")[2]
+
+
+class LeftOut:
+    """Answers whether exclusions, as `leave_out` lists them, cover a host. The scanner tells BBOT the same."""
+
+    def __init__(self, excluded):
+        self.keeps = {row["host"]: set(row["keeps"]) for row in excluded or () if not row.get("held")}
+
+    def by(self, host):
+        """The asset whose "not ours" covers this host, or "". The nearest answer counts."""
+        passed = set()
+        for name in _above(host) if self.keeps else ():
+            passed.add(name)
+            if name in self.keeps and not passed & self.keeps[name]:
+                return name
+        return ""
+
+
+def leave_out(allowed, rows):
+    """[{host, keeps, held}]: what people said is not theirs, for the next scan to stay away from.
+
+    Such an answer covers the host and everything below it, but not `keeps`: names below it that the permission lists
+    or a person confirmed. `held` says why an answer is not followed. BBOT also drops every name that points at an
+    excluded host or address, so one answer could end the scan of a target, or of an asset that somebody confirmed.
+
+    This only takes away. Each row's `mine` gets `left_out`, why the next scan stays away from it, and `held`; what is
+    left out is no seed. `rows` come from `judge`. An automatic verdict is no answer of a person and excludes nothing.
+    """
+    said = {row["host"] for row in rows if row["mine"]["state"] == "rejected" and row["mine"]["scope"] != "excluded"}
+    inside = [row for row in rows if row["mine"]["scope"] == "inside" and row["host"] not in said]
+    listed = set(allowed.targets)
+    keep = listed | {row["host"] for row in inside if row["mine"]["state"] == "confirmed"}
+    covered = {row["host"] for row in rows if row["mine"]["scope"] == "inside"}
+    # No scan contacts an address outside the permission. A name there can lead to a network of ours, or be a storage.
+    said = {host for host in said if host in covered or not _is_address(host)}
+    keeps, held = {host: set() for host in said}, {}
+    for kept in keep:
+        for name in list(_above(kept))[1:]:
+            if name in keep:
+                break  # that one is kept with everything below it
+            if name in said:
+                keeps[name].add(kept)
+    for host in said & listed:
+        held[host] = "Your permission lists it, so only an admin can take it out, by changing the permission"
+    for row in sorted(inside, key=lambda row: row["host"]):
+        for place in row["ips"]:
+            for name in _above(place):
+                if name in keep:
+                    break
+                # Nobody's "no" to a stranger's host is meant to take away what the permission covers.
+                if name in said and (row["host"] in keep or name not in covered):
+                    held.setdefault(name, f"{row['host']} points at it, and would be left out too")
+    found = [{"host": host, "keeps": sorted(keeps[host]), "held": held.get(host, "")} for host in sorted(said)]
+    _explain(rows, LeftOut(found), held)
+    return found
+
+
+def _explain(rows, left, held):
+    for row in rows:
+        mine, host = row["mine"], row["host"]
+        mine["left_out"], mine["held"] = "", held.get(host, "")
+        if by := left.by(host):
+            mine["left_out"] = "It is not yours" if by == host else f"It is below {by}, which is not yours"
+        elif by := next(filter(None, map(left.by, row["ips"])), ""):
+            mine["left_out"] = f"It points at {by}, which is not yours"
+        mine["seed"] = mine["seed"] and not mine["left_out"]
+
+
+def _is_address(host):
+    try:
+        return bool(ipaddress.ip_address(host))
+    except ValueError:
+        return False
+
+
+def not_ours(targets, marks):
+    """A function that says whether a person's nearest answer about a host is "no". For messages: `marks` is the record.
+
+    A "no" to a target of the permission is about that name alone, because scans go on below it.
+    """
+    listed = set(targets)
+
+    def refused(host):
+        for number, name in enumerate(_above(host)):
+            answer = marks.get(name, {}).get("mine")
+            if answer == "no" and (not number or name not in listed):
+                return True
+            if answer == "yes" or name in listed:
+                return False
+        return False
+
+    return refused
