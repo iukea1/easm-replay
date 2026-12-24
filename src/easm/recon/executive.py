@@ -23,8 +23,11 @@ def part(ws, body):
     assets, states = body['assets'], ws.register['states']
     domains = ws.scope.targets if ws.scope else []
     ended = {run.snapshot.name: run.ended for run in ws.runs}
+    whose = {a['host']: a['mine']['state'] for a in assets}
+    ours = [a for a in assets if a['last_seen'] and a['mine']['state'] != 'rejected']
     unsure = [a for a in assets if ws.kind != 'supplier' and a['mine']['state'] == 'unsure'
               and a['mine']['scope'] != 'excluded']  # as the filter "To confirm" in Assets
+    idle = [row for row in body['retire'] if whose.get(row['host']) != 'rejected']
     return {
         'issues': [_issue(issue, states[issue['id']]) for issue in body['issues']],
         'scans': [_scan(row, ended.get(row['name'])) for row in reversed(body['scans'])],
@@ -32,10 +35,12 @@ def part(ws, body):
         'paths': [_path(path) for path in body['paths'][:MOST_PATHS]],
         'earlier_paths': [_path(path) for path in
                           kinds.paths(body['issues'], assets, domains, MOST_OTHERS)[:MOST_PATHS]],
-        'systems': sum(bool(a['last_seen']) for a in assets),
-        'fresh': _some([a['host'] for a in assets if a['new']]),
+        'systems': len(ours),
+        'rejected': sum(state == 'rejected' for state in whose.values()),
+        'fresh': _some([a['host'] for a in ours if a['new']]),
+        'vendor': _some([a['host'] for a in ours if a['mine']['state'] == 'vendor']),
         'unsure': _some([a['host'] for a in unsure]),
-        'retire': _some([{'host': row['host'], 'reason': row['reason']} for row in body['retire']]),
+        'retire': _some([{'host': row['host'], 'reason': row['reason']} for row in idle]),
         'cloud': body['cloud'] and {
             'no_list': body['cloud']['no_list'],
             'unseen': _some([{'name': row['name'], 'kind': row['kind']} for row in body['cloud']['unseen']])},
@@ -81,4 +86,5 @@ def _scan(row, ended):
         'failed': sorted(set(failed) - {health.ALL}),
         'no_key': sum('key' in reason.lower() for reason in skipped.values()),
         'blind': row['health']['blind'],
+        'left_out': row['left_out']['count'],
     }

@@ -7,13 +7,13 @@ import time
 from . import state
 from .recon import KitError, executive, kinds, view
 
-SECONDS = 5  # after that, the targets that are still to be worked out are marked as waiting, and the page asks again
+SECONDS = 5  # of building; after that, the targets that are still to be worked out are marked as waiting, and the page asks again
 AWAY = '8 hours'  # who comes back sooner is still on the same visit
 
 
 def shown(connection, store, t, now=None, seconds=SECONDS):
     """{generated, controls, targets}: owned targets first, then suppliers."""
-    now, until, rows = state._utc(now), time.monotonic() + seconds, []
+    now, until, rows, made = state._utc(now), time.monotonic() + seconds, [], 0
     known = state._known(connection, t)
     for target in known:
         with connection() as conn:
@@ -26,7 +26,8 @@ def shown(connection, store, t, now=None, seconds=SECONDS):
             current, part = state._kept(conn, t, target, state._signature(conn, t, target, now, known), 'executive')
         row = {**_target(about), 'failed_scan': failed}
         try:
-            if not current and time.monotonic() < until:
+            if not current and (not made or time.monotonic() < until):  # at least one, so that every look gets further
+                made += 1
                 current, part = True, state.fresh_part(connection, store, t, target, now)
             rows.append({**row, **part} if current else {**row, 'waiting': True})
         except KitError as e:
