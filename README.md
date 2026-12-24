@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/gifs/hype.gif" alt="A 30-second tour of easm-replay: the exposure map, the worst issue first, a CVE search, every system as a picture, before and after, replay and dark mode" width="100%">
+  <img src="docs/images/gifs/hype.gif" alt="A 40-second tour of easm-replay: the exposure map, the worst issue first, a CVE search, every system as a picture, before and after, one page for the board, replay and dark mode" width="100%">
 </p>
 
 <h1 align="center">easm-replay</h1>
@@ -56,6 +56,14 @@ Every issue has a score from 0 to 100, with the points that make it up. Confirme
 **Drag to compare.** Last week a blog about robots, today somebody else's message. You also see each host, port and exposure that appeared or vanished since the last scan.
 
 ![Dragging a slider between the pictures of a website before and after it was defaced](docs/images/gifs/changes.gif)
+
+## One page for the board
+
+**Are we exposed right now? What needs a decision from me?** The Executive view answers eight questions like these in plain sentences, over all your targets and suppliers. Press a number to see what is behind it, or drag the time line and the whole page shows that day.
+
+![The executive view: the verdict, the problems past their target, dragging back to an earlier scan, and the routes that make problems worse together](docs/images/gifs/executive.gif)
+
+It has no score to argue about, and it says what the scans could not see. **Present** shows one question at a time, for a meeting.
 
 ## Replay: better tools, same evidence, zero new requests
 
