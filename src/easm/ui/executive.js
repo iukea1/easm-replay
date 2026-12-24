@@ -337,7 +337,10 @@ export function executiveView(answer, since, customer) {
     const day = model.days[cur];
     m = moment(model, day.at);
     trusted = trust(model, day.at, today());
-    for (const id of which) PARTS[id](boxes[id]);
+    for (const id of which) {
+      boxes[id].classList.remove("go"); // or its motion would start over with every step of the slider
+      PARTS[id](boxes[id]);
+    }
     fill(said, today() ? on(model.now, true) : h("span", { class: "mark" }, `replaying ${on(day.shown, true)}`));
     back.hidden = today();
     root.classList.toggle("replaying", !today());
@@ -361,7 +364,12 @@ export function executiveView(answer, since, customer) {
   function goTo(n) {
     cur = Math.max(0, Math.min(end, n));
     cancelAnimationFrame(waiting);
-    waiting = requestAnimationFrame(() => draw());
+    waiting = requestAnimationFrame(() => {
+      // What is above gets longer or shorter with the day. The slider has to stay under the pointer.
+      const was = slider.getBoundingClientRect().top;
+      draw();
+      if (was > 0 && was < innerHeight) root.parentNode.scrollTop += slider.getBoundingClientRect().top - was;
+    });
   }
   function seek(n) {
     stop();
