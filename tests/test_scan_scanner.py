@@ -18,7 +18,7 @@ if not importlib.util.find_spec("bbot"):
     raise unittest.SkipTest("needs BBOT: runs in the scanner image")
 
 from easm.recon import KitError, health, limits, model, scope
-from easm.scan import checks, gate, runner, scanner, spool
+from easm.scan import checks, gate, runner, scanner, spool, tools
 
 FAKE = """#!{python}
 import json, os, pathlib, signal, sys, time
@@ -87,6 +87,7 @@ class Case(unittest.TestCase):
         script.chmod(0o755)
         self.patch(scanner, "BBOT", [str(script)])
         self.patch(checks, "run", lambda *a, **k: {"findings": [], "failed": {}, "ran": ["email"]})
+        self.patch(tools, "run", lambda *a, **k: {"events": [], "facts": {}, "ran": [], "failed": {}})
         self.patch(checks, "_resolver", lambda: self.fail("a test must not ask DNS"))
         self.why, self.said, self.number = None, [], 0
         self.plan()
@@ -222,6 +223,80 @@ class Scans(Case):
         found = {"findings": [], "failed": {}, "ran": [], "silent": ["dev.example.com:443"]}
         with mock.patch.object(checks, "run", lambda *a, **k: found):
             self.assertEqual(self.kit(self.scan())["silent"], ["dev.example.com:443"])
+
+
+class Tools(Case):
+    def test_what_the_tools_find_belongs_to_the_scan(self):
+        site = {**SITE, "host": "new.example.com", "port": 443, "module": "httpx",
+                "data_json": {"url": "https://new.example.com/"}}
+        asked, checked = [], []
+
+        def run(allowed, events, name, profile, **options):
+            asked.append((events, name, profile, options["networks"], options["may_continue"]()))
+            return {"events": [site], "facts": {"web": ["x"]}, "ran": ["httpx"], "failed": {"tlsx": "exit code 1"}}
+
+        self.patch(tools, "run", run)
+        self.patch(checks, "run", lambda s, snap, active, **_: checked.extend(snap.sites) or
+                   {"findings": [], "failed": {}, "ran": ["email"], "tls": [{"host": "new.example.com"}]})
+        self.plan(events=[SITE])
+        job = self.scan()
+        (events, name, profile, networks, why), = asked
+        self.assertIn(SITE, events)
+        self.assertEqual((name, profile, networks, why), (job.name, "lab", ["192.0.2.0/24"], None))
+        self.assertIn("https://new.example.com:443", checked)  # so its certificate is read too
+        snap, kit = self.snapshot(job), self.kit(job)
+        self.assertTrue(snap.finished)
+        self.assertEqual(len(snap.sites), 2)
+        self.assertLessEqual({"http", "httpx", "email"}, set(kit["modules"]))
+        self.assertEqual((kit["failed"], kit["tools"], kit["tls"]),
+                         ({"tlsx": "exit code 1"}, {"web": ["x"]}, [{"host": "new.example.com"}]))
+        model.read(job.name, [], extra=kit)  # today's reader has no problem with the new parts
+
+    def test_a_rule_about_what_they_found_can_be_checked_again(self):
+        issue = {**self.issue(), "module": "rule-x", "rule": "1", "needs": ["httpx", "subfinder"]}
+        self.patch(scanner, "_rules", lambda job: {"rule-x": {"mark": "1"}})
+        self.patch(scanner.rules, "findings", lambda *_: [])
+        self.plan(events=[SITE])
+        self.assertEqual(self.verify(issue), "gone")
+
+    def test_a_recheck_uses_none_of_them(self):
+        issue = self.issue()
+        self.patch(tools, "run", lambda *a, **k: self.fail("a recheck looks at one place only"))
+        self.plan(events=[SITE])
+        self.verify(issue)
+
+
+class NameGuessing(Case):
+    """BBOT asks thousands of DNS questions for it, one after the other when the agreed speed is low."""
+
+    def guessed(self, profile, rate):
+        """(the guessing modules that ran, what the scan's health says)"""
+        allowed = make_scope(limits=limits.Limits(max_rate=rate))
+        job = self.scan(profile, allowed, interactive=True)
+        kit = self.kit(job)
+        excluded = set(self.preset().get("exclude_modules", []))
+        ran = scanner.GUESSING & set(kit["modules"])
+        self.assertFalse(ran & excluded)
+        return ran, excluded, health.report(scanner._logs(job), kit["failed"])
+
+    def test_a_slow_scan_leaves_it_out_and_says_so(self):
+        for profile, modules in (("standard", {"dnscommonsrv"}), ("full", scanner.GUESSING)):
+            with self.subTest(profile=profile):
+                ran, excluded, report = self.guessed(profile, 1)
+                self.assertEqual((ran, excluded), (set(), modules))
+                self.assertEqual(set(report["failed"]), modules)
+                self.assertIn("1 requests/s", report["failed"]["dnscommonsrv"])
+                self.assertEqual(report["blind"], ["Subdomains found by guessing may be missing"])
+
+    def test_a_faster_scan_keeps_it(self):
+        for rate in (scanner.GUESSING_RATE, None):
+            with self.subTest(rate=rate):
+                self.assertEqual(self.guessed("standard", rate)[:2], ({"dnscommonsrv"}, set()))
+        self.assertEqual(self.guessed("standard", scanner.GUESSING_RATE - 1)[0], set())
+
+    def test_nothing_is_missing_from_a_profile_that_never_guesses(self):
+        ran, excluded, report = self.guessed("passive", 1)
+        self.assertEqual((ran, excluded, report["blind"]), (set(), set(), []))
 
 
 class PortProbes(Case):

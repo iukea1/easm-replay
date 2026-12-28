@@ -298,6 +298,16 @@ class Home(Case):
         self.assertFalse((home / ".bbot/cache").is_symlink())
         self.assertFalse((home / ".bbot/scans").exists())
 
+    def test_a_file_that_bbot_writes_again_is_no_link(self):
+        """The port scan of `full` does. Through a link it would write into the image, which is read-only."""
+        image, home = self.root / "image", self.root / "home"
+        (image / "tools").mkdir(parents=True)
+        (image / "tools" / "sudo_askpass.py").write_text("of the image")
+        home.mkdir()
+        runner.prepare_home(home, image)
+        (home / ".bbot/tools/sudo_askpass.py").write_text("new")
+        self.assertEqual((image / "tools" / "sudo_askpass.py").read_text(), "of the image")
+
 
 class Fence(Case):
     """What it asks the kernel for. tests/lab.sh tries the real one."""

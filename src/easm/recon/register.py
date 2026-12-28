@@ -30,6 +30,8 @@ from .assets import LeftOut, finding_denied
 FINDING = ('name', 'module', 'severity', 'confidence', 'host', 'port', 'url', 'place', 'description', 'cves', 'path')
 UNRESOLVED = ('open', 'unseen')
 ALWAYS_ON = {'dnsresolve', 'excavate', 'speculate'}  # BBOT runs these in every scan and does not list them
+# They run after BBOT, see scan/tools.py. Of BBOT's modules, none has looked at a place that only these found.
+LATE = {'subfinder', 'naabu', 'httpx'}
 LOCKED = (401, 403, 407)
 MAX_HISTORY = 100
 ROUTINE = ('seen', 'unseen', 'checked')  # dropped first when a history gets too long
@@ -95,31 +97,45 @@ def turned_away(status, url):
 
 def _places(snap):
     """What `_probed` looks up, prepared once per scan: a long story has many issues times many scans."""
-    hosts, sites = {host.lower() for host in snap.hosts}, list(snap.sites.values())
+    def reached(late):
+        def rows(found):
+            return [row for row in found.values() if late or not _late(row)]
 
-    def known(rows):
-        pairs = {(row['host'].lower(), row['port']) for row in rows}
-        return pairs, hosts | {host for host, _ in pairs}
+        hosts = {host.lower() for host, row in snap.hosts.items() if late or not _late(row)}
+        sites = rows(snap.sites)
 
-    return known([*snap.ports.values(), *sites]), known([s for s in sites if s['url'].startswith('https://')])
+        def known(found):
+            pairs = {(row['host'].lower(), row['port']) for row in found}
+            return pairs, hosts | {host for host, _ in pairs}
+
+        return known([*rows(snap.ports), *sites]), known([s for s in sites if s['url'].startswith('https://')])
+
+    return {late: reached(late) for late in (False, True)}
+
+
+def _late(row):
+    path = row.get('path')
+    return bool(path) and path[-1]['module'] in LATE
 
 
 def _probed(issue, snap, places):
     """Did this scan reach the place where the issue was?"""
     host, port = issue['host'].lower(), issue['port']
+    # Who also looks at what the late tools found: our own check, and a rule about something they brought.
+    late = issue['module'] == 'certificate' or 'rule' in issue and bool(LATE & set(issue['needs']))
     if issue['url']:
         try:
             site = snap.sites.get(model.origin(issue['url']))
         except ValueError:
             return False
-        if not site or turned_away(site['status'], site['url']):
+        if not site or _late(site) and not late or turned_away(site['status'], site['url']):
             return False
         # Without an answer from the front page, a locked page says something about itself only.
         return site['status'] not in LOCKED or site['url'].split('?')[0] == issue['place']
     if issue['module'] == 'certificate' and issue['place'] in snap.silent:
         return False
     # The certificate check skips other ports unless they answered to HTTPS.
-    pairs, hosts = places[issue['module'] == 'certificate' and port != 443]
+    pairs, hosts = places[late][issue['module'] == 'certificate' and port != 443]
     return (host, port) in pairs if port else host in hosts
 
 

@@ -21,7 +21,7 @@ docker compose run --rm admin target approve acme vendor.com --supplier # watche
 |---|---|---|
 | `passive` | Public sources and DNS | admin |
 | `standard` | Also visits websites and takes pictures | admin |
-| `full` | Also guesses names, probes ports and tests for vulnerabilities | owner, who types the target's name, after the operator allowed it with `tenant limit acme full` |
+| `full` | Also guesses names, probes ports, reads the pages of websites and tests for vulnerabilities | owner, who types the target's name, after the operator allowed it with `tenant limit acme full` |
 
 A recheck of one issue needs an analyst, or an owner if it is as loud as a full scan.
 
@@ -110,11 +110,33 @@ flowchart LR
     web["web<br/>API and pages"] --> db[("PostgreSQL")]
     worker["worker<br/>queue, evidence, alerts"] --> db
     worker --> evidence[("Evidence")]
-    worker <-- "job, results<br/>(spool volume)" --> scanner["scanner<br/>BBOT 3.1.1"]
+    worker <-- "job, results<br/>(spool volume)" --> scanner["scanner<br/>BBOT 3.1.1 and<br/>ProjectDiscovery's tools"]
     scanner --> internet((Internet))
 ```
 
 The scanner talks to servers that may be hostile, so it gets nothing but its job: no database, evidence, passwords or Docker, and private addresses are blocked. It exits after every job and starts again with empty temporary folders. The worker treats what comes back as hostile too.
+
+### ProjectDiscovery's tools
+
+After BBOT, the scanner runs these open source tools (MIT) in the same container. They add what BBOT doesn't say.
+
+| Tool | Adds | Runs in |
+|---|---|---|
+| [subfinder](https://github.com/projectdiscovery/subfinder) | More names, from public sources | all profiles, unless the permission is strict |
+| [dnsx](https://github.com/projectdiscovery/dnsx) | Where names point, with every alias | all |
+| [cdncheck](https://github.com/projectdiscovery/cdncheck) | Whose network an address is in | all |
+| [httpx](https://github.com/projectdiscovery/httpx) | Websites on new names and ports, and the server's name | `standard`, `full` |
+| [tlsx](https://github.com/projectdiscovery/tlsx) | Which versions of TLS are accepted | `standard`, `full` |
+| [naabu](https://github.com/projectdiscovery/naabu) | The 1,000 most common ports, on approved networks only | `full` |
+| [katana](https://github.com/projectdiscovery/katana) | Pages of websites, and which ask for a password | `full` |
+
+[nuclei](https://github.com/projectdiscovery/nuclei) runs in `full` too, as part of BBOT.
+
+They know nothing about permissions, so the scanner decides what each one gets: only hosts in the permission that lead to no place that is off limits, at the agreed speed. Those that visit hosts connect through a small proxy in the scanner. It opens only to the approved hosts and ports, at the addresses that were checked. They check for no updates, and send nothing to ProjectDiscovery.
+
+New names, ports and websites count like BBOT's. The rest, and what every certificate says, is kept in `kit.json` for a later service inventory and not shown yet. A place that only these tools found proves no fix, because BBOT's modules never looked there. The first scan with these tools can report hosts as new that were there before.
+
+To raise a version, change it in `collector/scanner.Dockerfile` (with the checksum of the release) and in `src/easm/scan/tools.py`, then run `make test-scanner`.
 
 A run keeps BBOT's events, its logs, the pictures, what our own checks found and which modules really ran. An issue is `fixed` only if the same module looked at the same place again and it was gone. If a module crashed, a log is missing or a server didn't answer, it stays open. The same goes for a public source that didn't answer a question, and the scan shows it as a blind spot.
 
@@ -141,6 +163,7 @@ API keys, Jira, ServiceNow, GitHub, Slack, Splunk and Elastic are encrypted with
 - The scanner's network must stay IPv4-only; its block covers nothing else.
 - `make lab` proves the whole way with its own offline profile. `standard` and `full` contact public sources, so they were not run end to end as part of this repository. [Your first real scan](first-real-scan.md) says how to do it, and how to count what it missed.
 - One worker runs one scan at a time. For more, add another worker and scanner pair with a spool volume of its own.
+- With a limit below 5 requests per second, a scan doesn't guess names in DNS, because that can take from several minutes to hours for each domain. The scan shows it as a blind spot. Names from public sources are still found.
 - On Apple Silicon the scanner runs under emulation, which is slower.
 - Leaked passwords that a scan finds are hidden in pages, exports and messages. The stored evidence still has them in full, so protect that volume or bucket.
 - Every new version of the inventory reads all evidence again, which takes longer as it grows.

@@ -26,7 +26,7 @@ NO_PERMISSION = Scope(name="", granted_by="", expires=dt.date.min, targets=[], m
 SOURCES = {
     "certificate logs": "crt crt_db certspotter myssl censys_dns",
     "public name lists": "otx anubisdb bufferoverrun subdomainradar fullhunt trickest c99 leakix builtwith otilabs "
-    "virustotal securitytrails rapiddns subdomaincenter dnsdumpster bevigil hackertarget chaos hunterio",
+    "virustotal securitytrails rapiddns subdomaincenter dnsdumpster bevigil hackertarget chaos hunterio subfinder",
     "internet scan data": "shodan_dns shodan_idb ipneighbor",
     "web archive": "wayback urlscan",
     "public code": "github_codesearch github_org postman postman_download trufflehog",
@@ -34,7 +34,7 @@ SOURCES = {
     "name guessing": "dnsbrute dnsbrute_mutations dnscommonsrv",
     "zone transfer": "baddns_zone",
     "Microsoft tenant": "azure_tenant",
-    "port scan": "portscan",
+    "port scan": "portscan naabu",
     "similar name": "lookalike",
     "confirmed by you": "confirmed",
 }

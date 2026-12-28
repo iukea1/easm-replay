@@ -29,7 +29,7 @@ import yaml
 
 from ..recon import KitError, health, model, rules
 from ..recon.scope import Scope
-from . import PRESETS, bounded, gate, spool
+from . import PRESETS, bounded, gate, spool, tools
 
 LOOK_EVERY = 0.5  # seconds between looks at the stop file and the clock
 KNOCK_SECONDS = 6
@@ -38,6 +38,10 @@ CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]")
 BBOT = [sys.executable, "-m", "easm.scan.bounded"]  # the bbot that belongs to the library the gate asks
 MESSAGE = re.compile(r"\[[A-Z]{4}\] ")  # BBOT's own messages; events look like "[FINDING]  ..."
 MAX_FOLDERS = 8  # of one address, that a recheck visits
+# These guess names in DNS, all with BBOT's one slow helper. It asks public resolvers, tries again up to 20
+# times, and keeps the agreed speed. At 1/s, the shortest list took 27 minutes for one domain.
+GUESSING = frozenset({"dnsbrute", "dnsbrute_mutations", "dnscommonsrv"})
+GUESSING_RATE = 5  # requests per second; slower scans leave them out
 CONSOLE, OUTPUT, ORIGINS = "console.log", "output.json", "origins.json"
 
 
@@ -76,6 +80,10 @@ def scan(job):
     with tempfile.TemporaryDirectory() as tmp:
         args = _arguments(tmp, job, preset)
         baked = gate.resolve(args)
+        unguessed = _too_slow_to_guess(allowed, baked)
+        if unguessed:
+            args = _arguments(tmp, job, {**preset, "exclude_modules": sorted(unguessed)})
+            baked = gate.resolve(args)
         modules = gate.authorize(
             allowed, baked, job.name, job.interactive is True, known=job.seeds, stopped=job.stopped(), lab=job.lab
         )
@@ -90,12 +98,25 @@ def scan(job):
         job.emit(f"Profile:    {job.profile} ({len(modules)} modules, {gate.intensity(modules)} intensity)")
         if "seeds" in preset:
             job.emit(f"Starts at:  your targets and {len(job.seeds)} known assets")
-        left_out = _bbot(job, args)
+        if unguessed:
+            job.emit(f"Left out:   guessing names in DNS, too slow at {allowed.limits.max_rate} requests/s")
+        left_out = unguessed | _bbot(job, args)
     if job.origins:
         spool.write(job.folder / ORIGINS, json.dumps(job.origins))
     active = gate.intensity(modules) != "passive" and allowed.kind != "supplier"
-    job.emit("Scan finished. Running our own checks.")
-    _add_checks(job, _ran(baked), active, own_rules, left_out)
+    job.emit("BBOT is done. Running ProjectDiscovery's tools.")
+    extra = _add_tools(job)
+    job.emit("Running our own checks.")
+    _add_checks(job, _ran(baked), active, own_rules, left_out, extra)
+
+
+def _too_slow_to_guess(allowed, baked):
+    """{module: why its results have a gap} for the modules that would hold up this scan for hours."""
+    rate = allowed.limits.max_rate if allowed.limits else None
+    if not rate or rate >= GUESSING_RATE:
+        return {}
+    why = f"left out: too slow at the agreed {rate} requests/s"
+    return dict.fromkeys(GUESSING & set(baked.scan_modules), why)
 
 
 def _rules(job):
@@ -271,16 +292,33 @@ def _discard(job):
 # After a scan
 
 
-def _add_checks(job, modules, active, own_rules, left_out):
+def _add_tools(job):
+    """Run the tools that BBOT does not have. What they found that is new goes behind BBOT's events."""
+    with (job.folder / OUTPUT).open(encoding="utf-8", errors="replace") as lines:
+        events = [event for event in model.events(lines) if event]
+    found = tools.run(
+        job.scope, events, job.name, job.profile, networks=job.networks, emit=job.emit,
+        may_continue=functools.partial(_reason_to_stop, job),
+    )  # fmt: skip
+    with (job.folder / OUTPUT).open("a", encoding="utf-8") as out:
+        out.writelines(json.dumps(event) + "\n" for event in found["events"])
+    return found
+
+
+def _add_checks(job, modules, active, own_rules, left_out, extra):
     from . import checks
 
     may_continue = functools.partial(_reason_to_stop, job)
     snap = _read(job)
     found = checks.run(job.scope, snap, active, known=job.known, may_continue=may_continue)
-    kit = {"modules": sorted(modules | set(found["ran"]) | set(own_rules)), "failed": left_out | found["failed"]}
+    ran = modules | set(extra["ran"]) | set(found["ran"]) | set(own_rules)
+    kit = {"modules": sorted(ran), "failed": left_out | extra["failed"] | found["failed"]}
     kit["findings"] = found["findings"] + rules.findings(own_rules, snap)
     kit["silent"] = found.get("silent", [])
     kit["certificates"] = found.get("certificates", [])
+    # Not read yet: kept now, because no later scan can bring them back.
+    kit["tls"] = found.get("tls", [])
+    kit["tools"] = extra["facts"]
     kit["rules"] = rules.versions(own_rules)
     spool.write(job.folder / model.EXTRA, json.dumps(kit, indent=1))
 
@@ -418,7 +456,7 @@ def _verify_scan(job, issue):
         raise KitError(
             f"the profile '{profile}' no longer uses {finder}, which found this issue. Run a normal scan instead."
         )
-    if own_rules and (lost := set(issue["needs"]) - _ran(original)):
+    if own_rules and (lost := set(issue["needs"]) - _ran(original) - set(tools.TOOLS)):  # BBOT visits the place itself
         raise KitError(f"the profile '{profile}' no longer uses {', '.join(sorted(lost))}. Run a normal scan instead.")
     trail = {step.get("module") for step in issue["path"]}
     preset = dataclasses.replace(allowed, targets=[host], strict=True).as_preset() | {
