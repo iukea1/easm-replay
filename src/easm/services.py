@@ -73,12 +73,14 @@ def save(conn, t, target, rows):
     return changed
 
 
-# Filters. Each is a function: values in, (SQL, parameters) out. The value "none" finds what has none.
+# Filters. Each is a function: values in, (SQL, parameters) out. The empty text finds what has none,
+# because no value is ever empty, while "none" may well be somebody's tag.
 
 # One text for each service, or NULL
 TEXTS = {
     "host": "host", "port": "port::text", "domain": "nullif(domain, '')", "title": "nullif(title, '')",
-    "network": "nullif(network, '')", "issuer": "nullif(tls_issuer, '')", "cloud": "cloud", "mine": "ownership",
+    "network": "nullif(network, '')", "issuer": "nullif(tls_issuer, '')", "cloud": "nullif(cloud, '')",
+    "mine": "nullif(ownership, '')",
 }  # fmt: skip
 # Any number of texts
 LISTS = {"tech": "tech", "category": "categories", "label": "labels", "tag": "tags", "cname": "cname"}
@@ -87,30 +89,29 @@ STATUS_CLASS = "status / 100 || 'xx'"
 SAME = "= ANY(ARRAY(SELECT lower(v) FROM unnest(%s::text[]) v))"
 
 
-def _exactly(*texts):
-    """One of the values is one of these texts. The first is NULL where a service has none."""
-    def sql(values):
-        parts = [f"lower({text}) {SAME}" for text in texts] + [f"%s AND {texts[0]} IS NULL"]
-        return " OR ".join(parts), [_some(values)] * len(texts) + ["none" in values]
-    return sql
+def _exactly(text):
+    """One of the values is this text."""
+    return lambda values: (f"lower({text}) {SAME} OR %s AND {text} IS NULL", [values, "" in values])
+
+
+def _status(values):
+    """A code, a class such as 4xx, or "none"."""
+    return (f"status::text = ANY(%s) OR lower({STATUS_CLASS}) {SAME} OR %s AND status IS NULL",
+            [values, values, "" in values or "none" in values])
 
 
 def _contains(column):
     """One of the values is in this list."""
-    def sql(values):
-        return (f"EXISTS (SELECT FROM unnest({column}) x WHERE lower(x) {SAME}) OR %s AND {column} = '{{}}'",
-                [_some(values), "none" in values])
-    return sql
-
-
-def _some(values):
-    return [value for value in values if value != "none"]
+    return lambda values: (
+        f"EXISTS (SELECT FROM unnest({column}) x WHERE x <> '' AND lower(x) {SAME}) "
+        f"OR %s AND NOT EXISTS (SELECT FROM unnest({column}) x WHERE x <> '')", [values, "" in values])
 
 
 def _choice(**choices):
     """One of a few words, each with its condition. Another word finds nothing."""
     def sql(values):
-        return " OR ".join(choices[v] for v in dict.fromkeys(map(str.lower, values)) if v in choices) or "false", []
+        words = dict.fromkeys(value.lower() or "none" for value in values)
+        return " OR ".join(choices[word] for word in words if word in choices) or "false", []
     return sql
 
 
@@ -131,13 +132,13 @@ def _moment(text):
 
 def _address(values):
     networks = []
-    for value in _some(values):
+    for value in values:
         try:
             networks.append(str(ipaddress.ip_network(value.partition("%")[0], strict=False)))  # no zones, as in `columns`
         except ValueError:
             pass  # not an address, so nobody has it
     return ("EXISTS (SELECT FROM unnest(ips) x WHERE x <<= ANY(%s::text[]::inet[])) OR %s AND ips = '{}'",
-            [networks, "none" in values])
+            [networks, "" in values])
 
 
 def _search(values):
@@ -176,13 +177,9 @@ def _key(text):
     return key if key in KEYS else None
 
 
-def _part(texts, empty):
+def _part(texts):
     """The value is a part of one of the texts, which a query gives."""
-    def sql(value):
-        if value.lower() == "none":
-            return empty, []
-        return f"EXISTS (SELECT FROM ({texts}) x(v) WHERE position(lower(%s::text) IN lower(v)) > 0)", [value]
-    return sql
+    return lambda value: (f"EXISTS (SELECT FROM ({texts}) x(v) WHERE position(lower(%s::text) IN lower(v)) > 0)", [value])
 
 
 def _whole(name):
@@ -194,7 +191,7 @@ FILTERS = {
     "q": _search,
     **{name: _exactly(text) for name, text in TEXTS.items()},
     **{name: _contains(column) for name, column in LISTS.items()},
-    "status": _exactly("status::text", STATUS_CLASS),
+    "status": _status,
     "ip": _address,
     "priority": _choice(critical="score >= 80", high="score BETWEEN 60 AND 79", medium="score BETWEEN 35 AND 59",
                         low="score BETWEEN 1 AND 34", none="score = 0"),
@@ -212,11 +209,10 @@ FILTERS = {
 # What the search box knows as key:value
 KEYS = {
     **{name: _whole(name) for name in ("port", "status", "ip", "network", "cert", "cloud")},
-    **{name: _part(f"VALUES ({TEXTS[name]})", f"{TEXTS[name]} IS NULL") for name in ("host", "domain", "title", "issuer")},
-    **{name: _part(f"SELECT unnest({LISTS[name]})", f"{LISTS[name]} = '{{}}'") for name in ("tag", "cname")},
-    "label": _part("SELECT unnest(labels || tags)", "labels || tags = '{}'"),  # people don't care who gave it
-    "tech": _part("SELECT concat_ws(' ', x->>'name', x->>'version') FROM jsonb_array_elements(body->'tech') x",
-                  "tech = '{}'"),
+    **{name: _part(f"VALUES ({TEXTS[name]})") for name in ("host", "domain", "title", "issuer")},
+    **{name: _part(f"SELECT unnest({LISTS[name]})") for name in ("tag", "cname")},
+    "label": _part("SELECT unnest(labels || tags)"),  # people don't care who gave it
+    "tech": _part("SELECT concat_ws(' ', x->>'name', x->>'version') FROM jsonb_array_elements(body->'tech') x"),
 }
 # (what to sort by, the usual way). Empty is NULL, which goes last both ways.
 SORTS = {
@@ -229,7 +225,7 @@ WAYS = {"up": "ASC", "down": "DESC"}
 # A query for the values v of one service, each of them once. Spellings that a filter doesn't tell apart are one group.
 GROUPS = {
     **{name: f"SELECT {TEXTS[name]}" for name in ("host", "port", "domain", "title", "network", "issuer")},
-    **{name: f"SELECT min(x) FROM unnest({column}) x GROUP BY lower(x)" for name, column in LISTS.items()
+    **{name: f"SELECT min(x) FROM unnest({column}) x WHERE x <> '' GROUP BY lower(x)" for name, column in LISTS.items()
        if name != "tag"},
     "status": f"SELECT {STATUS_CLASS}",
     "ip": "SELECT DISTINCT host(x) FROM unnest(ips) x",
@@ -252,11 +248,12 @@ def where(t, target, filters):
     parts, params = ["tenant=%s", "target=%s"], [t, target]
     for name, values in filters.items():
         make = _pick(FILTERS, name, "a filter")
-        values = [value for value in map(_plain, values) if value]
         if len(values) > MOST_VALUES:
             raise KitError(f"a filter has at most {MOST_VALUES} values")
         if values:
-            sql, more = make(values)
+            # Nobody has a value of nothing but such characters. It must not pass as the empty text.
+            known = [plain for value in values if (plain := _plain(value)) or value == ""]
+            sql, more = make(known) if known else ("false", [])
             parts.append(f"({sql})")
             params += more
     return " AND ".join(parts), params

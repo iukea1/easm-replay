@@ -17,7 +17,7 @@ from easm import db, services, targets  # noqa: E402
 SOFTWARE = ("nginx", "PHP", "WordPress", "jQuery", "Apache", "Bootstrap", "OpenSSH", "Grafana")
 FILTERS = ({}, {"q": ["shop -tech:php"]}, {"q": ["tech:nginx title:page"]}, {"q": ["nowhere"]},
            {"q": [" ".join(f"-word{n}" for n in range(services.MOST_WORDS))]}, {"ip": ["10.0.0.0/20"]},
-           {"tech": ["nginx", "php"], "status": ["2xx"], "tag": ["none"]}, {"cert": ["soon"], "web": ["yes"]})
+           {"tech": ["nginx", "php"], "status": ["2xx"], "tag": [""]}, {"cert": ["soon"], "web": ["yes"]})
 
 
 def row(n):

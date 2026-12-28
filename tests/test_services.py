@@ -230,8 +230,8 @@ class Finding(Case):
                    ("-tag:", [one, other]), ('tag:""', [one, other]), ("nokey:x", []), ("-a_b", [other]), ("-", []),
                    ("'; DROP TABLE services; --", []), ("ip:nonsense", []), ("port:99999999999999", []),
                    ("status:99999999999999", []), ("port:-1", []), ("cert:nonsense", []), ("title:%", [one]),
-                   ("title:_", []), ("\\", []), ("%s %(x)s {}", []), ("a\0_b", [one]), ("\0", [one, other]),
-                   ("\ud800", [one, other]), ("", [one, other]), ("  ", [one, other]))
+                   ("title:_", []), ("\\", []), ("%s %(x)s {}", []), ("a\0_b", [one]), ("\0", []),
+                   ("\ud800", []), ("", [one, other]), ("  ", [one, other]))
 
     def test_words_keys_and_quotes(self):
         self.three({"title": "Our Shop", "tech": software("PHP 8.1"), "tags": ["Berlin"]},
@@ -239,8 +239,8 @@ class Finding(Case):
         self.check("q", ("SHOP our", [A, B]), ('"our shop"', [A]), ('title:"OUR shop"', [A]), ("title:shop -tech:php", [B]),
                    ("technology:PhP", [A]), ('tech:"php 8"', [A]), ("tag:berl", [A]), ("label:sign", [B]),
                    ("label:berlin", [A]), ("status:4XX", [C]), ("-status:404", [A, B]), ("host:B.corp", [B]),
-                   ("domain:corp", [A, B, C]), ("port:443 -shop", [C]), ("port:44", []), ("tech:none", [C]),
-                   ("-title:none", [A, B]), ("https://nowhere.test", []))
+                   ("domain:corp", [A, B, C]), ("port:443 -shop", [C]), ("port:44", []), ("status:none", [A, B]),
+                   ("tech:none", []), ("-title:none", [A, B, C]), ("https://nowhere.test", []))
 
     def test_without_also_finds_what_has_no_value(self):
         self.three({"network": "aws", "cloud": "missing", "tls_state": "read", "tls_not_after": in_days(-1),
@@ -266,7 +266,7 @@ class Finding(Case):
                   row("c.corp.test", 443), row("fe80::1%eth0", 443, ips=["fe80::1%eth0"]))
         self.check("ip", *((ip, [A]) for ip in ("192.0.2.7", "192.0.2.0/24", "192.0.2.9/24", "2001:db8::7", "2001:db8::/32",
                                                 "2001:DB8:0::7")),
-                   ("none", [C]), (["none", "198.51.100.1"], [B, C]), ("192.0.2.0/99", []), ("fe80::1%eth0", ["fe80::1%eth0:443"]))
+                   ("", [C]), (["", "198.51.100.1"], [B, C]), ("none", []), ("192.0.2.0/99", []), ("fe80::1%eth0", ["fe80::1%eth0:443"]))
         self.check("q", ("ip:2001:db8::/32", [A]), ("2001:db8::7", [A]), ("ip:2001:db8::7", [A]))
 
     def test_exact_values_without_regard_to_case(self):
@@ -279,23 +279,42 @@ class Finding(Case):
                             ("domain", "ONE.test"), ("cloud", "missing"), ("mine", "confirmed"), ("host", "A.corp.test")):
             self.check(name, (value, [A]), (value[:-1], []), ([value, "nothing"], [A]))
         self.check("title", ("ΟΔΟΣ İ", [C]), ("our%", []), ("a\0b", []))
-        self.check("domain", ("none", [C]))
+        self.check("domain", ("", [C]), ("none", []))
         for name in ("network", "issuer", "cname", "tech", "category", "label", "tag", "cloud"):
-            self.check(name, ("none", [B, C]))
+            self.check(name, ("", [B, C]), ("none", []), (["", "nothing"], [B, C]))
         self.assertEqual(self.hosts(title=["shop"], mine=["unsure"]), [B])
         self.assertEqual(self.hosts(title=["shop"], mine=["confirmed"]), [])
         self.assertEqual(self.hosts(tech=[]), [A, B, C])
-        self.assertEqual(self.hosts(tech=[""]), [A, B, C])  # as a form sends a field that nobody filled in
+        self.assertEqual(self.hosts(tech=["\0"]), [])  # not the empty text, which asks for those without software
+
+    def test_a_value_that_is_the_word_none(self):
+        self.three({"title": "none", "tags": ["None"], "tech": software("None 1")}, {"title": "None of yours"}, {})
+        self.check("title", ("none", [A]), ("NONE", [A]), ("", [C]), (["", "none"], [A, C]))
+        self.check("tag", ("none", [A]), ("", [B, C]))
+        self.check("tech", ("none", [A]), ("", [B, C]))
+        self.check("q", ("title:none", [A, B]), ("-title:none", [C]), ("tag:none", [A]), ("label:none", [A]), ("tech:none", [A]),
+                   ("status:none", [A, B, C]), ("cert:none", []), ("-tag:none", [B, C]))
+
+    def test_an_empty_text_is_no_value(self):
+        empty = {name: [""] for name in ("tags", "labels", "categories", "cname")}
+        self.three({**empty, "tech": software(""), "network": "", "tls_issuer": "", "cloud": "", "mine": ""},
+                   {**{name: ["", "x"] for name in empty}, "tech": software("", "x"), "network": "x", "tls_issuer": "x",
+                    "cloud": "x", "mine": "x"}, {"mine": "x"})
+        for name in ("tag", "label", "category", "cname", "tech", "network", "issuer", "cloud"):
+            self.check(name, ("", [A, C]), ("x", [B]))
+            if name in services.GROUPS:
+                self.assertEqual(self.groups(name), [(None, 2, 0), ("x", 1, 0)], name)
+        self.check("mine", ("", [A]))
 
     def test_priority_status_and_port(self):
         self.keep(*(row(f"s{score:03}.corp.test", 443, score=score) for score in (0, 1, 34, 35, 59, 60, 79, 80, 100)))
-        for name, wanted in (("critical", (80, 100)), ("high", (60, 79)), ("medium", (35, 59)), ("low", (1, 34)), ("none", (0,)),
+        for name, wanted in (("critical", (80, 100)), ("high", (60, 79)), ("medium", (35, 59)), ("low", (1, 34)), ("none", (0,)), ("", (0,)),
                              ("nonsense", ())):
             self.check("priority", (name, [f"s{score:03}.corp.test:443" for score in wanted]))
         self.keep(row("a.corp.test", 443, status=200), row("b.corp.test", 443, status=404), row("c.corp.test", 443),
                   row("a.corp.test", 22))
         ssh = "a.corp.test:22"
-        self.check("status", ("2xx", [A]), ("200", [A]), (["200", "4XX"], [A, B]), ("none", [ssh, C]), ("20", []))
+        self.check("status", ("2xx", [A]), ("200", [A]), (["200", "4XX"], [A, B]), ("none", [ssh, C]), ("", [ssh, C]), ("20", []))
         self.check("port", ("22", [ssh]), (22, [ssh]), ("9" * 40, []), ("none", []))
 
     def test_certificates(self):
@@ -303,10 +322,12 @@ class Finding(Case):
         self.keep(*(row(f"{name}.corp.test", 443, **more) for name, more in {
             "ended": {**read, "tls_not_after": in_days(-1)}, "soon": {**read, "tls_not_after": in_days(29)},
             "later": {**read, "tls_not_after": in_days(31), "tls_self_signed": True},
-            "plain": {"tls_state": "none"}, "silent": {"tls_state": "silent"}, "unknown": {},
+            "plain": {"tls_state": "none"}, "silent": {"tls_state": "silent", "tls_not_after": in_days(-1)},
+            "unknown": {"tls_not_after": in_days(1)}, "old": {"tls_state": "none", "tls_not_after": in_days(99)},
         }.items()))
         for value, wanted in (("ended", ["ended"]), ("soon", ["soon"]), ("later", ["later"]), ("self", ["later"]),
-                              ("plain", ["plain"]), ("unread", ["silent", "unknown"]), ("none", ["plain"]),
+                              ("plain", ["old", "plain"]), ("unread", ["silent", "unknown"]),
+                              ("none", ["old", "plain"]), ("", ["old", "plain"]),
                               (["ended", "soon"], ["ended", "soon"])):
             self.check("cert", (value, [f"{name}.corp.test:443" for name in wanted]))
 
@@ -323,7 +344,7 @@ class Finding(Case):
                    (["2026-02-02", "2026-02-01"], [A, B]))
         self.check("first_since", ("2026-01-05", [B, C]), ("9999-12-31", []), ("0001-01-01", [A, B, C]))
         self.check("changed_since", ("2026-01-20", [B]))
-        for value in ("yesterday", "2026-02-30", "none", "0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00"):
+        for value in ("yesterday", "2026-02-30", "none", "", "0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00"):
             with self.subTest(value), self.assertRaises(KitError):
                 self.hosts(seen_since=value)
         self.assertEqual(self.hosts(seen_since="2026-01-01T00:00:00+23:59"), [A, B, C])  # PostgreSQL stops at 15:59
@@ -409,13 +430,15 @@ class Finding(Case):
             tech=some(n, 5, software("PHP 8.1", "PHP 8.2", f"T{n % 3}"), []), categories=some(n, 4, ["web", "language"], []),
             labels=some(n, 3, ["Login", "login", f"L{n % 2}"], []), tags=some(n, 3, ["Berlin"], []),
             cname=some(n, 6, ["x.cdn.test", f"Y{n % 2}.cdn.test"], []), tls_issuer=some(n, 4, ("CA", "ca", "Other")[n % 3], None),
-        ) for n in range(40)))
+        ) for n in range(40)), *(row(
+            f"none{n}.corp.test", 443, title=word, tags=[word], tech=software(word), labels=[word], cname=[word],
+            categories=[word], network=word, tls_issuer=word, domain=word) for n, word in enumerate(("none", "None"))))
         for by in services.GROUPS:
             groups = services.groups(self.conn, self.t, "corp", {}, by)
             self.assertGreater(len(groups), 1, by)
             self.assertEqual(groups, sorted(groups, key=lambda g: -g["count"]))
             for group in groups:
-                found = services.search(self.conn, self.t, "corp", {by: [group["value"] or "none"]})
+                found = services.search(self.conn, self.t, "corp", {by: ["" if group["value"] is None else group["value"]]})
                 self.assertEqual(found["total"], group["count"], (by, group))
                 self.assertEqual(max(r["score"] for r in found["rows"]), group["score"], (by, group))
 
@@ -462,7 +485,7 @@ class Finding(Case):
         self.assertIsNone(services.one(self.conn, other, "corp", "a.corp.test", 443))
         self.assertEqual(services.groups(self.conn, other, "corp", {}, "port"), [])
         self.admin.execute("SET search_path=easm,public")  # nothing hides rows from this one
-        self.assertEqual(services.search(self.admin, self.t, "corp", {"tech": ["x", "none"], "q": ["ours", "theirs"]})["total"], 1)
+        self.assertEqual(services.search(self.admin, self.t, "corp", {"tech": ["x", ""], "q": ["ours", "theirs"]})["total"], 1)
 
     def test_another_target_of_the_same_customer(self):
         targets.create(self.conn, self.t, "second", "Second", "owned", *ME)
