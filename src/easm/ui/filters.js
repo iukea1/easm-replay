@@ -41,7 +41,7 @@ export function filterMenu(target, button, { own, only, offered }) {
         h("input", { type: "checkbox", checked: mine().some((v) => like(v, value)), onchange: (e) => only(name, [...mine().filter((v) => !like(v, value)), ...(e.target.checked ? [value] : [])]) }),
         h("span", { class: "grow" }, words(name, value)), h("span", { class: "soft num" }, count))),
       fit.length ? null : h("p", { class: "soft" }, text ? "No match" : "Nothing to choose here."),
-      groups.length < GROUPS ? null : h("p", { class: "soft" }, `These are the ${GROUPS} most frequent. The search finds the others too.`));
+      groups.length < GROUPS ? null : h("p", { class: "soft" }, `These are the ${GROUPS} most frequent. The search box of the page finds the others too.`));
     };
     if (found.length > 8) {
       const label = `Find in ${nameOf(name).toLowerCase()}`;

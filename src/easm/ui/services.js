@@ -58,7 +58,7 @@ function line(row, scanned, { open, explain, pick, group = "" }) {
       h("button", { class: "host", "data-row": "", "data-key": `row ${group} ${id(row)}` }, below, h("span", { class: below ? "soft" : "" }, below ? row.domain : at), `:${row.port}`),
       h("div", { class: "sub" }, row.new ? h("b", { class: "mark" }, "New") : null, h("span", { class: row.status >= 500 ? "warn" : row.status ? "" : "soft" }, status(row)), row.title && row.title.toLowerCase() !== status(row).toLowerCase() ? h("span", { class: "soft cut" }, row.title) : null), standing(row)),
     h("td", { class: "c-labels", "data-label": "Labels" }, labelCell(row, group, (what, key) => explain(row, group, what, key))),
-    h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "No address", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, runsAt(row)))),
+    h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "Address not known", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, runsAt(row)))),
     h("td", { class: "c-cert", "data-label": "Certificate" }, h("div", null, h("div", { class: cert.tone }, cert.text), cert.about ? h("div", { class: "soft" }, cert.about) : null)),
     h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, row.tech.length ? row.tech.slice(0, 2).map((t, n) => techName(t, n ? [" ", rest(more)] : null)) : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
     h("td", { class: "c-seen", "data-label": "Seen" }, h("div", null, h("div", { class: late ? "warn" : "" }, date(row.last_seen)), h("div", { class: "soft" }, `Since ${date(row.first_seen)}`))));
@@ -265,7 +265,6 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     if (away === undefined) return say("No service in this list"); // some may be gone, which nobody knows yet
     return say("No service seen yet", h("p", null, "The scans so far saw no open port and no website."));
   };
-
 
   // ---- asking ----
 

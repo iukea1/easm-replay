@@ -606,7 +606,7 @@ def service_table(conn):
         "seen": "gone", "changed_at": moved, "changes": [
             {"at": moved, "what": "service", "before": "here", "after": "gone", "sure": True},
             {"at": at(-30).isoformat(), "what": "software", "before": "nginx 1.2.3", "after": "nginx 1.2.4", "sure": False}]})
-    row("lost.everything.example", 8443, "unknown", -10, -10, body={"seen": "unseen", "seen_why": "http failed"})
+    row("lost.everything.example", 8443, "unknown", -10, -10, body={"seen": "unseen", "seen_why": "http failed", "mine": ""})
     row("odd.everything.example", 443, "unknown", -10, -10)
 
 

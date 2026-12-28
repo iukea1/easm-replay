@@ -77,7 +77,7 @@ export function serviceSheet(s, host, port, { openIssue, refresh, onclose }) {
         : null,
       section("Labels", labelList(s, row, refresh)),
       certificate(row),
-      section("Network", facts([["IP address", row.ips.join(", ") || "No address"], ["Network", row.network ? [runsAt(row), row.network.region].filter(Boolean).join(", ") : "Not known"], ...(row.domain ? [["Domain", row.domain]] : []),
+      section("Network", facts([["IP address", row.ips.join(", ") || "Address not known"], ["Network", row.network ? [runsAt(row), row.network.region].filter(Boolean).join(", ") : "Not known"], ...(row.domain ? [["Domain", row.domain]] : []),
         // Without any, nothing is said: perhaps nobody looked them up.
         ...(row.cname === null ? [["Aliases", "It has several. Their order isn't known."]] : row.cname.length ? [["Alias of", row.cname.map((name, n) => h("div", null, n ? `→ ${name}` : name))]] : [])])),
       section("Technologies", row.tech.length ? techList(row.tech) : soft(row.url ? "None recognised" : "Not known")),
@@ -99,7 +99,7 @@ export function serviceSheet(s, host, port, { openIssue, refresh, onclose }) {
   const drawn = h("div", { class: "contents" });
   const box = dialog("side", h("div", { class: "sheet service" }, sheetHead(named({ host, port }), () => box.dismiss(), "host"), drawn,
     wide.length ? section("On the whole host, not on one port", h("div", { class: "rows" }, wide.map((i) => issueRow({ id: i.id, title: i.playbook?.title || i.name, score: i.score.value })))) : null,
-    asset ? [ownership(s, asset, refresh), remarks(s, asset)] : soft("No scan at hand has this host, so nothing more is known about it."),
+    asset ? [ownership(s, asset, refresh), remarks(s, asset)] : soft("The newest scans didn't show this host, so its ownership isn't judged now."),
     others(),
     asset?.path.length ? section("Found through", trail(asset.path, s.target.targets)) : null), { onclose });
 

@@ -24,6 +24,7 @@ MAX_SILENT = 0.1  # share of lookalikes nobody knew about that may stay unanswer
 LOOKALIKE = "Lookalike domain "  # then the domain; also how a known finding is read back
 TLS_AT_ONCE = 20
 TLS_SECONDS = 8
+MIN_ASKED = 4  # places. If more than half of so many give no answer, the network may have failed
 MAX_PLACES, MAX_NAMES = model.MAX_CERTIFICATES, model.MAX_NAMES  # the names are those of one certificate
 EXPIRY_DAYS = 21
 
@@ -459,18 +460,22 @@ async def _certificate(job):
     job.silent.update(f"{host}:{port}" for host, port in list(wanted)[MAX_PLACES:])
     slots = asyncio.Semaphore(TLS_AT_ONCE)
     rate = getattr(getattr(job.scope, "limits", None), "max_rate", None)
+    asked, mute = 0, 0
 
     async def one(number, host, port, address):
+        nonlocal asked, mute
         await asyncio.sleep(number / rate if rate else 0)
         async with slots:
             job.ask()
             if not address:
                 job.silent.add(f"{host}:{port}")
                 return
+            asked += 1
             try:
                 der = await job.connect(address, port, host)
                 problems = judge_certificate(der, host, job.now)
-            except NoAnswer:
+            except NoAnswer as e:
+                mute += not isinstance(e, NoCertificate)
                 job.silent.add(f"{host}:{port}")
                 return
         if about := describe_certificate(der):
@@ -484,6 +489,7 @@ async def _certificate(job):
             )  # fmt: skip
 
     await asyncio.gather(*(one(i, *place, address) for i, (place, address) in enumerate(chosen)))
+    return f"{mute} of {asked} places gave no answer" if asked >= MIN_ASKED and mute > asked / 2 else None
 
 
 # Running

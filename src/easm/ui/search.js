@@ -124,7 +124,7 @@ export const FIELDS = {
   port: { name: "Port", many: "ports" },
   domain: { name: "Domain", many: "domains", none: "No domain" },
   host: { name: "Host", many: "hosts" },
-  ip: { name: "IP address", many: "addresses", none: "No address", each: true },
+  ip: { name: "IP address", many: "addresses", none: "Address not known", each: true },
   network: { name: "Network", many: "networks", none: "Network unknown", values: NETWORKS },
   cname: { name: "CNAME target", many: "CNAME targets", none: "Not known", each: true },
   cert: { name: "Certificate", single: "state of a certificate", many: "states of a certificate", none: "Not encrypted", each: true, values: { ended: "Ended", soon: "Ends within 30 days", later: "Good for more than 30 days", self: "Signed by itself", plain: "Not encrypted", unread: "Not read" } },
