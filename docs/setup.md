@@ -99,7 +99,7 @@ easm --tenant demo promote "$P"
 easm --tenant demo summary "$P"
 ```
 
-The database is published on `127.0.0.1:55432` (user `easm`, password `local-dev-only`, schema `easm`) so you can explore it with `psql` or any SQL client. That user owns the tables and sees every tenant. If the port is taken, set `EASM_DB_PORT` in `.env`. `make help` lists shortcuts for all of the above.
+The database is published on `127.0.0.1:55432` (user `easm`, password `local-dev-only`, schema `easm`) so you can explore it with `psql` or any SQL client. That user owns the tables and sees every tenant. If the port is taken, set `EASM_DB_PORT` in `.env`. A linked git worktree has a database elsewhere, see [testing.md](testing.md#a-development-database-for-each-worktree). `make help` lists shortcuts for all of the above.
 
 ### From candidate to active
 
@@ -196,6 +196,8 @@ make start
 │   ├── lab.sh                real scans in a network without a way out
 │   └── test_*.py             isolation, accounts, permission, scans, issues, API, pages
 ├── scripts/
+│   ├── worktree.py           a development database for each git worktree, see testing.md
+│   ├── guard.py              stops coding agents from starting or copying databases
 │   ├── demo.sh               guided walkthrough used by `docker compose run --rm demo`
 │   ├── scan.py               one scan from the terminal, for `make scan`
 │   └── coverage.py           scans against a list of known hosts, for `make coverage`
@@ -214,6 +216,7 @@ make start
 ├── Dockerfile                runtime image (non-root) + test stage
 ├── compose.yaml              postgres, migrate, web, worker, scanner, admin, CLI, demo, collector
 ├── compose.test.yaml         the database server of the tests, and the tests inside our image
+├── compose.worktree.yaml     containers and a database of its own for each git worktree, see testing.md
 ├── uv.lock                   the exact versions that we test and ship
 └── Makefile                  shortcuts
 ```

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "scripts": [
+    {
+      "name": "Set up worktree",
+      "command": "make env hooks && uv sync --locked --extra test",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    },
+    {
+      "name": "Test",
+      "command": "make test",
+      "icon": "test"
+    },
+    {
+      "name": "Remove this worktree's database",
+      "command": "python3 scripts/worktree.py drop",
+      "icon": "configure",
+      "runOnSettle": true
+    }
+  ]
+}

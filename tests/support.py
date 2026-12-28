@@ -50,8 +50,12 @@ def _server():
     """This process's connection to the server. It holds the locks, so it stays open until the process ends."""
     import psycopg
 
+    import server
+
+    server.check(ADMIN)
     conn = psycopg.connect(ADMIN, autocommit=True, application_name=f"easm tests of {ROOT.name}"[:63])
     atexit.register(conn.close)
+    server.check(ADMIN, conn)
     _sweep(conn)
     return conn
 

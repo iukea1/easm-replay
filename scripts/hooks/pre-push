@@ -1,0 +1,5 @@
+#!/bin/sh
+# Lint and the tests take seconds here and minutes in CI. `make hooks` turns this on, `git push --no-verify` goes without.
+# git sets GIT_DIR and the like for a hook, which would confuse the tests that use git.
+unset $(git rev-parse --local-env-vars)
+exec make lint test
