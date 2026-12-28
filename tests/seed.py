@@ -72,10 +72,11 @@ def companies(dsns, store, tenant):
     with contextlib.closing(db.connect(dsns["app"], tenant)) as conn:
         found = {name: state.state(conn, store, tenant, name) for name in ("northwind-robotics", "quillfeather-freight")}
     real, made_up = found.values()
-    quiet = next(i for i in real["issues"] if i["status"] == "open" and i["profile"] == "standard")
+    quiet = next(i for i in real["issues"] if i["status"] == "open" and i["profile"] == "standard" and i["port"])
     src = next(part for part in json.dumps(real["assets"]).split('"') if "/shots/" in part)
     run, _, shot = src.partition("/shots/")[2].partition("/")
     return {"target": "northwind-robotics", "issue": quiet["id"], "run": run, "shot": shot, "kind": "github",
+            "host": quiet["host"], "port": quiet["port"],
             "demo": "quillfeather-freight", "demo_issue": made_up["issues"][0]["id"]}
 
 
@@ -483,7 +484,8 @@ def journal(conn):
         "deadlines_changed": {"critical": 1, "high": 30}, "campaign_changed": target,
         "reference_changed": target, "watch_changed": target,
         "asset_decided": {"kind": "domain", "key": "www.everything.example", "label": "owned"},
-        "assets_marked": target, "cloud_export_added": target, "companies_changed": target,
+        "assets_marked": {**target, "hosts": ["www.everything.example"], "add": ["Shop"], "drop": ["Berlin"]},
+        "cloud_export_added": target, "companies_changed": target,
         "companies_looked_up": {**target, "company": "q1"}, "demo_created": {"targets": []}, "domain_decided": target,
         "integration_deleted": {"kind": "github"}, "invitation_revoked": {"email": "revoked@example.test"},
         "issue_decided": {**target, "action": "accept"}, "member_invited": {**person, "role": "viewer"},
@@ -504,6 +506,48 @@ def journal(conn):
         for action, detail in rows.items():
             insert(conn, "audit_log", {"tenant": t, "actor": who, "actor_id": fixed("owner"), "action": action,
                                        "detail": detail})
+
+
+def service_table(conn):
+    """Rows of `services` for each `tls_state`, by hand in place of those that came with the State.
+
+    What scans tell today is in the body and in the columns. What only later scans will tell (certificates, aliases,
+    labels, what is gone) is in the columns alone.
+    """
+    conn.execute("DELETE FROM services WHERE tenant=%s AND target='everything'", (SHAPES,))
+
+    def row(host, port, tls_state, first, last, ips=(), tech=(), issues=(), body=(), **columns):
+        body = {"host": host, "port": port, "domain": "everything.example", "ips": list(ips), "network": None, "url": "",
+                "title": "", "status": None, "src": "", "sites": [], "tech": list(tech), "host_tech": [],
+                "issues": list(issues), "score": max((i["score"] for i in issues), default=0), "mine": "unsure",
+                "tags": [], "cloud": None, "first_seen": at(first).isoformat(), "last_seen": at(last).isoformat(),
+                "new": False, **dict(body)}
+        words = [host, body["url"], body["title"], *ips, *(f"{t['name']} {t['version']}" for t in tech), *body["tags"],
+                 *(i["title"] for i in issues)]
+        values = {
+            "tenant": SHAPES, "target": "everything", "host": host, "port": port, "domain": body["domain"],
+            "ips": list(ips), "title": body["title"], "status": body["status"], "network": body["network"],
+            "tls_state": tls_state, "tech": [t["name"].lower() for t in tech], "tags": body["tags"],
+            "ownership": body["mine"], "cloud": body["cloud"], "score": body["score"], "issues": len(issues),
+            "is_new": body["new"], "first_seen": at(first), "last_seen": at(last),
+            "search": " ".join(filter(None, words)).lower(), "body": Jsonb(body), **columns,
+        }  # not `insert`, which would make JSON of the lists
+        marks = ",".join("%s::inet[]" if name == "ips" else "%s" for name in values)
+        conn.execute(f"INSERT INTO services({','.join(values)}) VALUES({marks})", list(values.values()))
+
+    site = {"url": SITE, "title": "Everything", "status": 200, "src": ""}
+    row("www.everything.example", 443, "read", -60, -10, ips=["203.0.113.10", "2001:db8:a::1"],
+        tech=[{"name": "Nginx", "version": "1.2.3"}],
+        issues=[{"id": issue("assigned"), "title": "Assigned", "severity": "CRITICAL", "score": 80}],
+        body={**site, "sites": [site], "network": "aws", "mine": "confirmed", "tags": ["Berlin"],
+              "cloud": "yours"},
+        cname=["edge.everything.example"], categories=["web-server"], labels=["login"], changed_at=at(-10),
+        tls_not_after=at(80), tls_issuer="Seed CA", tls_sha256="a" * 64, tls_self_signed=True)
+    row("cdn.everything.example", 443, "read", -10, -1, ips=["2001:db8:c::1"], body={"network": "cloudflare"},
+        tls_not_after=at(-1), tls_issuer="Seed CA", tls_sha256="b" * 64, tls_self_signed=False)
+    row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"], body={"new": True})
+    row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10))
+    row("lost.everything.example", 8443, "unknown", -10, -10)
 
 
 def settle(conn):
@@ -539,6 +583,7 @@ def shapes(dsns, store):
         for target in ("everything", "supplier"):
             state.state(conn, store, SHAPES, target)
         conn.execute("UPDATE target_states SET signature='of an older version' WHERE tenant=%s AND target='supplier'", (SHAPES,))
+        service_table(conn)  # after the State, which writes this table too
         settle(conn)
 
 

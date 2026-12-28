@@ -48,6 +48,10 @@ ROUTES = {
     ("POST", TARGET + "/reviews"): ("analyst", {"before": "a", "after": "b", "key": "k", "status": "reviewed"}, 200),
     ("GET", TARGET + "/affected"): ("viewer", None, 200),
     ("GET", TARGET + "/export/{file}"): ("viewer", None, 200),
+    ("GET", TARGET + "/services"): ("viewer", None, 200),
+    ("GET", TARGET + "/services/groups"): ("viewer", None, 200),
+    ("GET", TARGET + "/services.csv"): ("viewer", None, 200),
+    ("GET", TARGET + "/services/{host}/{port}"): ("viewer", None, 200),
     ("GET", TARGET + "/shots/{run}/{file:path}"): ("viewer", None, 200),
     ("GET", "/jobs"): ("viewer", None, 200),
     ("POST", ISSUE): ("analyst", {"action": "assign", "owner": "Sam"}, 200),
@@ -94,7 +98,7 @@ ROUTES = {
 
 
 CHANGES_NOTHING = {TARGET + "/ask"}
-QUERY = {TARGET + "/affected": "?q=nginx"}
+QUERY = {TARGET + "/affected": "?q=nginx", TARGET + "/services/groups": "?by=tech"}
 
 
 def address(path, ids):
@@ -161,14 +165,14 @@ class WebCase(unittest.TestCase):
         return seed.build(self.dsn, LocalEvidence(self.folder), tenant, *files, promote=promote)
 
     def state(self, tenant):
-        """A checksum of every table's rows of the tenant, but for the cache that reading fills.
+        """A checksum of every table's rows of the tenant, but for the two caches that reading fills.
 
         PostgreSQL never changes a row in place, it writes a new version of it. A table with the same versions as the
         last time therefore has the same content, and only the others are read in full.
         """
         tables = [t for t, in self.admin.execute(
             "SELECT table_name::text FROM information_schema.columns WHERE table_schema='easm' "
-            "AND column_name='tenant' AND table_name<>'target_states' ORDER BY 1")]
+            "AND column_name='tenant' AND table_name NOT IN ('target_states', 'services') ORDER BY 1")]
         self.assertGreater(len(tables), 20)
 
         def ask(what, tables):

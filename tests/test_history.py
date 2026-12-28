@@ -1,9 +1,10 @@
 """Reconstruct evidence without using today's answers as yesterday's decisions."""
 import datetime as dt
 import unittest
+from types import SimpleNamespace
 
 from easm import history
-from easm.recon import intel, model, register
+from easm.recon import assets, intel, model, register
 
 HOST = 'portal.example.test'
 FIND = model.finding('Example', module='sample', host=HOST, severity='HIGH')
@@ -83,3 +84,35 @@ class History(unittest.TestCase):
         pattern, = history.durability(data, events)['patterns']
         self.assertEqual(pattern['teams'], ['Sales', 'Web'])
         self.assertEqual((pattern['returns'], pattern['sustained']), (1, 1))
+
+    def replayed(self, *details):
+        """{host: tags} after these markings, by the audit log."""
+        ownership = history.ownership_history([(f'2026-01-{day:02}', 'assets_marked', detail)
+                                               for day, detail in enumerate(details, 1)])
+        next(ownership)
+        return {host: row.get('tags', []) for host, row in ownership.send('2026-02-01')['assets'].items()}
+
+    def test_added_and_dropped_tags_are_those_of_the_record(self):
+        other, record, details = 'shop.example.test', {}, []
+        for hosts, change in (
+                ([HOST], dict(tags=['Berlin', ' two\twords '])), ([HOST, other], dict(add=['PCI', 'berlin', ''])),
+                ([other.upper()], dict(mine='yes')), ([HOST], dict(add=['Shop'], drop=['BERLIN '])),
+                ([HOST, other], dict(add=['pci'], drop=['PCI'])), ([HOST], dict(drop=['never there'])),
+                ([other], dict(tags=[])), ([HOST, other], dict(add=['Last']))):
+            record = assets.mark(record, SimpleNamespace(kind='owned'), hosts, today=NOW, **change)
+            details.append({'hosts': hosts, 'mine': None, 'tags': None, 'add': None, 'drop': None, 'forget': False, **change})
+            self.assertEqual(self.replayed(*details), {host: row['tags'] for host, row in record.items()}, change)
+        self.assertEqual(record[HOST]['tags'], ['two words', 'Shop', 'pci', 'Last'])
+
+    def test_old_entries_know_only_whole_lists(self):
+        marks = self.replayed(dict(hosts=[HOST], mine=None, tags=['Berlin'], forget=False),
+                              dict(hosts=[HOST], mine='yes', tags=None, forget=False))
+        self.assertEqual(marks, {HOST: ['Berlin']})
+        self.assertEqual(self.replayed(dict(hosts=[HOST], tags=['Berlin'], mine=None, forget=False),
+                                       dict(hosts=[HOST], tags=[], mine=None, forget=False)), {HOST: []})
+
+    def test_a_replay_never_refuses_what_was_accepted(self):
+        # Two changes at the same time can be in the log the other way round, so one can pass the limit for a moment.
+        ten = [f't{n}' for n in range(assets.MAX_TAGS)]
+        marks = self.replayed(dict(hosts=[HOST], tags=ten), dict(hosts=[HOST], add=['new']), dict(hosts=[HOST], drop=['t0']))
+        self.assertEqual(marks, {HOST: [*ten[1:], 'new']})

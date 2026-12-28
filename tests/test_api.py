@@ -10,14 +10,15 @@ import threading
 import time
 import unittest
 from unittest import mock
+from urllib.parse import quote
 
 import support
 
 if support.ADMIN:
     import seed
-    from easm import api, integrations, runs, state, targets, web
+    from easm import api, db, integrations, runs, services, state, targets, web
     from easm.evidence import LocalEvidence
-    from easm.recon import KitError, analyst, cloud, family, view
+    from easm.recon import KitError, analyst, cloud, exports, family, view
     from test_web import JSON, PERMISSION, URL, WebCase
     from starlette.testclient import TestClient
 else:
@@ -230,6 +231,174 @@ class Exports(ApiCase):
                     for row in csv.reader(io.StringIO(text.removeprefix("\ufeff")), delimiter=mark):
                         for cell in row:
                             self.assertNotRegex(cell, r"^\s*[=+@|%-]")
+
+
+class Services(ApiCase):
+    def rows(self, query="", path=None):
+        return self.get(f"{path or self.real}/services?{query}")["rows"]
+
+    def csv(self, query="", path=None):
+        answer = self.owner.get(f"{path or self.real}/services.csv?{query}")
+        self.assertEqual(answer.status_code, 200, answer.text[:300])
+        return answer, list(csv.DictReader(io.StringIO(answer.text.removeprefix("\ufeff"))))
+
+    def scan(self, target, when, *events, profile="standard", **files):
+        with db.connect(self.dsn["worker"], self.tenant) as conn:
+            store = LocalEvidence(self.folder)
+            seed.scan(conn, store, self.tenant, target, profile, when, events, **files)
+            self.assertTrue(runs.refresh(conn, store, self.tenant)["promoted"])
+
+    def scanned(self, target, *events):
+        """A target of its own with one finished scan. Returns its path."""
+        self.post(self.base + "/targets", {"id": target}, 201)
+        self.scan(target, seed.at(-1), *events)
+        return f"{self.base}/targets/{target}"
+
+    def test_services_of_a_target(self):
+        first = self.get(self.real + "/services?limit=5")
+        self.assertEqual((len(first["rows"]), first["total"] > 5), (5, True))
+        shown = self.get(self.real + "/state")
+        self.assertEqual(first["rows"][0]["score"], max(
+            i["score"]["value"] for i in shown["issues"] if i["status"] in view.UNRESOLVED and i["port"]))
+        self.assertEqual(first["scanned"], shown["target"]["last_scan"])
+        row = first["rows"][0]
+        self.assertEqual(self.get(f"{self.real}/services/{quote(row['host'], safe='')}/{row['port']}"), row)
+        self.assertEqual(self.rows("limit=2&offset=1"), first["rows"][1:3])
+        past = self.get(self.real + "/services?offset=5000")
+        self.assertEqual((past["rows"], past["total"]), ([], first["total"]))
+
+    def test_filters_and_groups_agree(self):
+        groups = self.get(self.real + "/services/groups?by=tech")["groups"]
+        self.assertEqual(groups[0].keys(), {"value", "count", "score"})
+        one, two = [g["value"] for g in groups if g["value"]][:2]
+        for group in groups:  # a value of nothing is asked for with an empty text
+            found = self.get(self.real + "/services", params={"tech": group["value"] or ""})
+            self.assertEqual(found["total"], group["count"], group)
+        both = self.get(self.real + "/services", params={"tech": [one, two], "limit": 200})["rows"]
+        names = [{t["name"].lower() for t in row["tech"]} for row in both]
+        self.assertTrue(all(found & {one.lower(), two.lower()} for found in names))
+        self.assertEqual({one.lower(), two.lower()} - set().union(*names), set())
+        within = self.get(self.real + "/services/groups", params={"by": "tech", "tech": ""})["groups"]
+        self.assertEqual([g["value"] for g in within], [None])
+        self.assertEqual(self.rows("q="), self.rows())
+
+    def test_what_is_not_known_is_refused(self):
+        for path, part in (("/services?colour=red", "a filter must be one of"), ("/services?tenant=x", "a filter"),
+                           ("/services?by=tech", "a filter"), ("/services?sort=body", "sort must be one of"),
+                           ("/services?way=left", "way must be one of"), ("/services/groups?by=body", "a group must be"),
+                           ("/services/groups", "a group must be"), ("/services/groups?by=tech&colour=red", "a filter"),
+                           ("/services.csv?colour=red", "a filter"), ("/services.csv?limit=5", "a filter"),
+                           ("/services.csv?sort=body", "sort must"), ("/services?seen_since=soon", "enter a date")):
+            with self.subTest(path):
+                answer = self.owner.get(self.real + path)
+                self.assertRefused(answer, 400, "refused")
+                self.assertIn(part, answer.json()["message"])
+        for path in ("?limit=ten", "?limit=0", "?limit=201", "?limit=", "?offset=-1", "?offset=1.5", f"?offset={10**30}",
+                     "/www.example.test/https", "/www.example.test/0", "/www.example.test/65536",
+                     f"/www.example.test/{10**30}", "/" + "x" * 301 + "/443"):
+            with self.subTest(path):
+                self.assertRefused(self.owner.get(f"{self.real}/services{path}"), 422, "invalid")
+        for path in ("/services/www.example.test/443", "/services/%00/443", "/services/%ff/443"):
+            self.assertRefused(self.owner.get(self.real + path), 404, "not_found")
+        for path in ("/services", "/services/groups?by=tech", "/services.csv", "/services/a.test/443"):
+            self.assertRefused(self.owner.get(f"{self.base}/targets/nope{path}"), 404, "not_found")
+        self.assertEqual(self.rows("q=%00&title=%ff"), [])
+
+    def test_a_target_that_was_never_scanned(self):
+        self.post(self.base + "/targets", {"id": "empty"}, 201)  # and has no permission
+        path = self.base + "/targets/empty"
+        self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "scanned": None})
+        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": []})
+        self.assertEqual(self.csv(path=path)[1], [])
+
+    def test_only_a_finished_scan_counts_as_scanned(self):
+        path = self.scanned("cut")
+        first = view.iso(seed.at(-1))
+        self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "scanned": first})
+        self.scan("cut", seed.at(hours=1), **{"output.json": json.dumps(seed.host("www.cut.example"))})
+        self.scan("cut", seed.at(hours=2), profile=f"{runs.VERIFY}standard")
+        self.assertEqual(self.get(path + "/services")["scanned"], first)
+        self.assertEqual(self.get(path + "/state")["target"]["last_scan"], first)
+
+    def test_the_csv_has_every_row(self):
+        path = self.scanned("shelf", *(seed.event("OPEN_TCP_PORT", f"h{n:03}.shelf.example:443", port=443,
+                                                  host=f"h{n:03}.shelf.example") for n in range(60)))
+        self.assertEqual((len(self.rows(path=path)), self.get(path + "/services")["total"]), (50, 60))
+        answer, rows = self.csv("sort=host&way=down", path)
+        self.assertEqual([row["host"] for row in rows], [f"h{n:03}.shelf.example" for n in reversed(range(60))])
+        self.assertEqual(tuple(rows[0]), exports.SERVICE_COLUMNS)
+        self.assertEqual(answer.headers["content-type"], api.CSV)
+        self.assertEqual(answer.headers["content-disposition"], 'attachment; filename="shelf-services.csv"')
+        self.assertEqual([row["host"] for row in self.csv("host=h007.shelf.example", path)[1]], ["h007.shelf.example"])
+
+    def test_the_csv_says_what_the_list_says(self):
+        listed = self.rows("limit=200")
+        rows = self.csv()[1]
+        self.assertEqual([(r["host"], r["port"]) for r in rows], [(r["host"], str(r["port"])) for r in listed])
+        row, shown = rows[0], listed[0]
+        self.assertEqual((row["url"], row["top_score"], row["open_issues"], row["ownership"], row["new"]),
+                         (shown["url"], str(shown["score"]), str(len(shown["issues"])), shown["mine"],
+                          "yes" if shown["new"] else "no"))
+        self.assertEqual(row["issues"], "; ".join(issue["title"] for issue in shown["issues"]))
+
+    def test_an_ipv6_host_and_a_title_that_is_a_formula(self):
+        ip = "2001:db8::5"
+        path = self.scanned("six", seed.event("URL", {"url": f"https://[{ip}]:8443/", "http_title": "=1+1"}, host=ip,
+                                              port=8443, module="http", tags=["in-scope", "status-200"]))
+        row, = self.rows(path=path)
+        self.assertEqual((row["host"], row["port"], row["title"]), (ip, 8443, "=1+1"))
+        for host in (ip, quote(ip, safe="")):
+            self.assertEqual(self.get(f"{path}/services/{host}/8443"), row)
+        for network, found in ((ip, [row]), ("2001:db8::/32", [row]), ("2001:DB8:0::5", [row]), ("2001:db8:1::/48", [])):
+            self.assertEqual(self.get(path + "/services", params={"ip": network})["rows"], found, network)
+        cells, = self.csv(f"ip={ip}", path)[1]
+        self.assertEqual((cells["host"], cells["ips"], cells["url"], cells["title"]),
+                         (ip, ip, f"https://[{ip}]:8443/", "'=1+1"))
+
+    def test_nothing_slow_holds_a_connection(self):
+        for path in ("/services", "/services/groups?by=tech", "/services.csv"):
+            self.admin.execute("DELETE FROM easm.target_states WHERE tenant=%s", (self.tenant,))
+            with self.idle(view, "body") as build:
+                self.assertEqual(self.owner.get(self.real + path).status_code, 200)
+            self.assertEqual(build.call_count, 1)
+
+    # Tags of many
+
+    def tags(self, host):
+        return self.rows(f"host={host}")[0]["tags"]
+
+    def test_adding_a_tag_keeps_the_others(self):
+        hosts = list(dict.fromkeys(r["host"] for r in self.rows("sort=host")))[:2]
+        self.addCleanup(self.post, self.real + "/assets", {"hosts": hosts, "forget": True})
+        self.post(self.real + "/assets", {"hosts": hosts[:1], "tags": ["Berlin"]})
+        marked = self.post(self.real + "/assets", {"hosts": hosts, "add": ["PCI"]})
+        self.assertEqual([marked[host]["tags"] for host in hosts], [["Berlin", "PCI"], ["PCI"]])
+        self.assertEqual([self.tags(host) for host in hosts], [["Berlin", "PCI"], ["PCI"]])
+        entry = self.get(self.base + "/audit?limit=1")["entries"][0]
+        self.assertEqual((entry["action"], entry["detail"]["hosts"], entry["detail"]["add"], entry["detail"]["tags"]),
+                         ("assets_marked", hosts, ["PCI"], None))
+        self.post(self.real + "/assets", {"hosts": hosts, "add": ["Shop"], "drop": ["pci"]})
+        self.assertEqual([self.tags(host) for host in hosts], [["Berlin", "Shop"], ["Shop"]])
+        self.assertEqual({row["host"] for row in self.rows("tag=shop&limit=200")}, set(hosts))
+
+    def test_tags_are_added_to_all_hosts_or_to_none(self):
+        free, full = list(dict.fromkeys(r["host"] for r in self.rows("sort=host")))[:2]
+        self.addCleanup(self.post, self.real + "/assets", {"hosts": [full], "forget": True})
+        self.post(self.real + "/assets", {"hosts": [full], "tags": [f"t{n}" for n in range(10)]})
+        before = self.get(self.base + "/audit?limit=1")
+        path = self.real + "/assets"
+        self.refused(path, {"hosts": [free, full], "add": ["one more"]}, "at most 10 tags")
+        self.refused(path, {"hosts": [free], "add": ["x" * 41]}, "at most 40 characters")
+        for more in ({"add": ["b"]}, {"drop": ["b"]}, {"add": []}):
+            self.refused(path, {"hosts": [free], "tags": ["a"], **more}, "either")
+        self.assertEqual((self.tags(free), len(self.tags(full))), ([], 10))
+        self.assertEqual(self.get(self.base + "/audit?limit=1"), before)
+
+    def test_a_view_can_keep_the_filters_of_services(self):
+        path, filters = self.real + "/preferences", {"tech": "nginx", "seen_since": "2026-01-01", "q": "shop"}
+        self.assertEqual(self.post(path, {"name": "Shops", "filters": filters})["views"]["Shops"], filters)
+        self.refused(path, {"name": "Odd", "filters": {"colour": "red"}}, "unknown filter")
+        self.assertLessEqual(max(map(len, services.FILTERS)), 20)  # what Preference takes
 
 
 class Pictures(ApiCase):

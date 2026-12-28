@@ -264,7 +264,7 @@ The three last ones: delete all rows and the `target_states` row, build, compare
   - `where(t, target, filters) -> (sql, params)`: the only place that turns filters into SQL.
   - `FILTERS`, `SORTS`, `GROUPS`: the fixed dicts. An unknown name is a `KitError`.
 
-`filters` is `{name: [values]}`. Values of one name are joined with OR, names with AND. The value `none` means "has none".
+`filters` is `{name: [values]}`. Values of one name are joined with OR, names with AND. The empty value (`?title=`) means "has none", because a title or tag can really read "none". Only `priority`, `status` and `cert`, which have fixed values, also take the word `none`.
 
 | Filter | Matches |
 |---|---|
@@ -311,7 +311,7 @@ class Finding(Case):
         """Every value that a group shows finds exactly as many services as it says."""
         for by in services.GROUPS:
             for group in services.groups(self.conn, self.t, "corp", {}, by):
-                found = services.search(self.conn, self.t, "corp", {by: [group["value"] or "none"]})
+                found = services.search(self.conn, self.t, "corp", {by: [group["value"] or ""]})
                 self.assertEqual(found["total"], group["count"], (by, group))
 
     def test_empty_values_come_last_both_ways(self): ...  # status, title, ip and cert, with way "up" and "down"

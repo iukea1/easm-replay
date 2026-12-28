@@ -17,6 +17,10 @@ ASSET_COLUMNS = (
     "host", "ips", "ports", "sites", "technologies", "open_issues", "top_score", "new", "first_seen", "last_seen",
     "found_through", "cloud", "ownership", "confidence", "tags",
 )  # fmt: skip
+SERVICE_COLUMNS = (
+    "host", "port", "url", "ips", "status", "title", "technologies", "labels", "tags", "network", "certificate_ends",
+    "certificate_issuer", "ownership", "open_issues", "top_score", "issues", "new", "first_seen", "last_seen",
+)  # fmt: skip
 
 
 EVIDENCE_COLUMNS = (
@@ -54,6 +58,10 @@ def _csv(columns, rows):
     return "\ufeff" + out.getvalue()  # Excel reads UTF-8 only with this mark
 
 
+def _software(tech):
+    return [f"{t['name']} {t['version']}".strip() for t in tech]
+
+
 def _ways(state):
     """{host: how it was found}, e.g. "certificate logs" or "link on www.example.com"."""
     from .view import found_through
@@ -89,7 +97,7 @@ def assets_csv(state):
             {
                 **asset,
                 "sites": [site["url"] for site in asset["sites"]],
-                "technologies": [f"{t['name']} {t['version']}".strip() for t in asset["tech"]],
+                "technologies": _software(asset["tech"]),
                 "found_through": ways[asset["host"]],
                 "cloud": (asset["cloud"] or {}).get("text"),
                 "ownership": asset["mine"]["state"],
@@ -97,6 +105,27 @@ def assets_csv(state):
                 "tags": asset["mine"]["tags"],
             }
             for asset in state["assets"] if asset["mine"]["state"] != "rejected"
+        ),
+    )
+
+
+def services_csv(rows):
+    """`rows` are those of recon.services, one at a time, as there can be many."""
+    return _csv(
+        SERVICE_COLUMNS,
+        (
+            {
+                **row,
+                "technologies": _software(row["tech"]),
+                "labels": row.get("labels", []),
+                "certificate_ends": row.get("tls_not_after"),
+                "certificate_issuer": row.get("tls_issuer"),
+                "ownership": row["mine"],
+                "open_issues": len(row["issues"]),
+                "top_score": row["score"],
+                "issues": [issue["title"] for issue in row["issues"]],
+            }
+            for row in rows
         ),
     )
 

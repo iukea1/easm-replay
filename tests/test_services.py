@@ -1,0 +1,508 @@
+"""The table of services: written together with the State, and only where something changed."""
+import contextlib
+import datetime as dt
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import psycopg
+import support
+from test_recon_view import host, problem, site
+from test_state import FIRST, ME, NOW, SECOND, SHOTS, Case, picture
+
+from easm import db, runs, services, state, targets
+from easm.recon import KitError, view
+
+
+def row(name, port, **changes):
+    """A row as recon.services.rows makes it."""
+    return {
+        "host": name, "port": port, "domain": "corp.test", "ips": [], "network": None, "url": "", "title": "",
+        "status": None, "src": "", "sites": [], "tech": [], "host_tech": [], "issues": [], "score": 0,
+        "mine": "unsure", "tags": [], "cloud": None, "first_seen": "2026-01-11T00:00:00Z",
+        "last_seen": "2026-01-12T00:00:00Z", "new": False, **changes,
+    }  # fmt: skip
+
+
+class Columns(unittest.TestCase):
+    def test_what_is_searched_and_filtered(self):
+        found = services.columns(row(
+            "www.corp.test", 443, url="https://www.corp.test/Shop", title="Our Shop", ips=["192.0.2.1"], network="aws",
+            tech=[{"name": "PHP", "version": "8.1"}, {"name": "PHP", "version": "8.2"}, {"name": "Nginx", "version": ""}],
+            tags=["Berlin"], issues=[{"id": "x", "title": "Exposed .git", "severity": "HIGH", "score": 70}], score=70,
+            mine="confirmed", new=True))
+        self.assertEqual(found["search"], "www.corp.test https://www.corp.test/shop our shop 192.0.2.1 php 8.1 php 8.2 "
+                                          "nginx berlin exposed .git")
+        self.assertEqual(found["tech"], ["nginx", "php"])  # once each, or a group would count the service twice
+        self.assertEqual((found["network"], found["ownership"], found["issues"], found["is_new"]),
+                         ("aws", "confirmed", 1, True))
+
+    def test_what_later_scans_will_tell(self):
+        found = services.columns(row("a.corp.test", 22))
+        self.assertEqual((found["present"], found["tls_state"], found["cname"], found["labels"], found["changed_at"]),
+                         (True, "unknown", [], [], None))
+        found = services.columns(row("a.corp.test", 22, present=False, tls_state="read", cname=["b.test"]))
+        self.assertEqual((found["present"], found["tls_state"], found["cname"]), (False, "read", ["b.test"]))
+
+
+class Saving(Case):
+    def kept(self):
+        return dict(self.conn.execute("SELECT host||':'||port, xmin::text FROM services WHERE tenant=%s",
+                                      (self.t,)).fetchall())
+
+    def ready(self, target="corp"):
+        with db.pool(support.database()["app"], max_size=1) as pool:
+            state.ready(lambda: db.scope(pool, tenant=self.t), self.store, self.t, target, NOW)
+
+    def pictures(self):
+        """Two scans of a page with a picture each, so that a State wants to compare them."""
+        file = f"{SHOTS}/a.jpeg"
+        for name in (FIRST, SECOND):
+            self.scan(name, site("www.corp.test"), picture("www.corp.test", file), files={file: b"no picture"})
+
+    def no_store(self):
+        """The store is down, and no picture is remembered from before."""
+        for patch in (mock.patch.object(runs, "read_file", side_effect=runs.Unreadable("no answer")),
+                      mock.patch.object(state, "_signs", state._Recent(10))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_rows_come_with_the_state(self):
+        self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"))
+        self.state()
+        self.assertEqual(set(self.kept()), {"www.corp.test:443"})
+
+    def test_only_what_changed_is_written(self):
+        self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"),
+                  host("a.corp.test", "corp.test"), site("a.corp.test"))
+        self.state()
+        before = self.kept()
+        self.record("assets", lambda r: {"a.corp.test": {"mine": "yes", "tags": ["shop"], "at": "2026-01-01"}})
+        self.state()
+        self.assertEqual({k for k, v in self.kept().items() if before[k] != v}, {"a.corp.test:443"})
+
+    def test_a_host_that_is_not_ours_leaves_the_table(self):
+        self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"))
+        self.state()
+        self.record("assets", lambda r: {"www.corp.test": {"mine": "no", "tags": [], "at": "2026-01-01"}})
+        self.state()
+        self.assertEqual(self.kept(), {})
+
+    def test_an_emptied_table_is_filled_again_with_the_next_state(self):
+        def rows():
+            return self.conn.execute("SELECT * FROM services WHERE tenant=%s ORDER BY host, port", (self.t,)).fetchall()
+
+        self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"), problem("a.corp.test"))
+        self.state()
+        before = rows()
+        self.assertEqual(len(before), 2)
+        for table in ("services", "target_states"):
+            self.admin.execute(f"DELETE FROM {table} WHERE tenant=%s", (self.t,))
+        self.state()
+        self.assertEqual(rows(), before)
+
+    def test_a_lost_picture_does_not_keep_the_rows_old(self):
+        self.pictures()
+        self.no_store()
+        with self.assertLogs(state.log, "WARNING"):
+            self.state()
+        self.assertEqual(set(self.kept()), {"www.corp.test:443"})
+        self.assertFalse(self.conn.execute("SELECT 1 FROM target_states WHERE tenant=%s", (self.t,)).fetchone())
+
+    def test_rows_without_a_state_never_pass_as_fresh(self):
+        # Another process may have saved a newer State while this one computed and lost a picture.
+        self.pictures()
+        self.state()
+        self.no_store()
+        with self.assertLogs(state.log, "WARNING"):
+            state._build(lambda: contextlib.nullcontext(self.conn), self.store, self.t, "corp", NOW)
+            with self.builds() as made:
+                self.ready()
+        self.assertEqual(made, ["corp"])
+
+    def test_ready_builds_once_and_then_only_looks(self):
+        self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"))
+        with self.builds() as made:
+            self.ready()
+            self.ready()
+        self.assertEqual(made, ["corp"])
+        self.assertEqual(set(self.kept()), {"www.corp.test:443"})
+
+    def test_rows_and_state_are_saved_together_or_not_at_all(self):
+        self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"))
+        with mock.patch.object(view, "summary", return_value=float("nan")), self.assertRaises(psycopg.DataError):
+            self.state()  # on a connection with autocommit. PostgreSQL refuses the State, after the rows
+        self.assertEqual(self.kept(), {})
+
+    def test_a_target_without_scans_or_permission(self):
+        targets.create(self.conn, self.t, "empty", "Nothing yet", "supplier", *ME)
+        self.ready("empty")
+        self.assertEqual(self.kept(), {})
+
+    def test_a_target_that_is_archived_while_its_state_is_built(self):
+        self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"))
+        real = view.body
+
+        def body(ws):
+            targets.archive(self.conn, self.t, "corp", *ME)
+            return real(ws)
+
+        with mock.patch.object(view, "body", body):
+            self.ready()
+        with self.assertRaises(LookupError):  # as for the State
+            self.ready()
+
+    def test_a_release_that_reads_a_row_differently_reaches_the_table(self):
+        rows = [row("a.corp.test", 443), row("b.corp.test", 443)]
+        services.save(self.conn, self.t, "corp", rows)
+        before, real = self.kept(), services.columns
+
+        def columns(row):  # the same body, but another column. Only one of the rows has a value there
+            return {**real(row), "network": "aws" if row["host"] == "a.corp.test" else None}
+
+        with mock.patch.object(services, "columns", columns):
+            self.assertEqual(services.save(self.conn, self.t, "corp", rows), 1)
+        self.assertEqual({k for k, v in self.kept().items() if before[k] != v}, {"a.corp.test:443"})
+        self.assertEqual(self.conn.execute("SELECT network FROM services WHERE tenant=%s ORDER BY host",
+                                           (self.t,)).fetchall(), [("aws",), (None,)])
+
+    def test_a_release_that_changes_the_columns_makes_every_state_old(self):
+        read, real = [], Path.read_bytes
+        with mock.patch.object(Path, "read_bytes", lambda path: read.append(path) or real(path)):
+            state._code.__wrapped__()  # without what it remembers
+        self.assertIn(Path(services.__file__), read)
+
+    def test_an_address_with_a_zone_does_not_stop_the_others(self):
+        self.assertEqual(services.save(self.conn, self.t, "corp", [row("fe80::1%eth0", 22, ips=["fe80::1%eth0"])]), 1)
+        self.assertEqual(self.conn.execute("SELECT host(ips[1]), body->'ips'->>0 FROM services WHERE tenant=%s",
+                                           (self.t,)).fetchone(), ("fe80::1", "fe80::1%eth0"))
+
+    def test_more_rows_than_one_batch(self):
+        rows = [row(f"h{n}.corp.test", 443, ips=["192.0.2.1", "2001:db8::1"]) for n in range(5)]
+        with mock.patch.object(services, "BATCH", 2):
+            self.assertEqual(services.save(self.conn, self.t, "corp", rows), 5)
+            self.assertEqual(services.save(self.conn, self.t, "corp", rows), 0)
+            self.assertEqual(services.save(self.conn, self.t, "corp", [{**rows[0], "title": "New"}, *rows[1:3]]), 3)
+        self.assertEqual(set(self.kept()), {"h0.corp.test:443", "h1.corp.test:443", "h2.corp.test:443"})
+        self.assertEqual(services.save(self.conn, self.t, "corp", []), 3)
+
+
+def software(*names):
+    """The software of a row, from texts such as "nginx 1.25"."""
+    return [{"name": name.partition(" ")[0], "version": name.partition(" ")[2]} for name in names]
+
+
+def in_days(days):
+    return (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=days)).isoformat()
+
+
+A, B, C = "a.corp.test:443", "b.corp.test:443", "c.corp.test:443"
+
+
+class Finding(Case):
+    def keep(self, *rows, t=None, conn=None):
+        services.save(conn or self.conn, t or self.t, "corp", rows)
+
+    def three(self, *changes):
+        """a, b and c.corp.test, each with its changes."""
+        self.keep(*(row(f"{name}.corp.test", 443, **more) for name, more in zip("abc", changes, strict=True)))
+
+    def hosts(self, sort="name", way=None, **filters):
+        filters = {name: value if isinstance(value, list) else [value] for name, value in filters.items()}
+        found = services.search(self.conn, self.t, "corp", filters, sort=sort, way=way)
+        self.assertEqual(found["total"], len(found["rows"]))
+        return [f"{r['host']}:{r['port']}" for r in found["rows"]]
+
+    def check(self, name, *cases):
+        for value, wanted in cases:
+            with self.subTest(name=name, value=value):
+                self.assertEqual(self.hosts(**{name: value}), wanted)
+
+    def groups(self, by, **filters):
+        return [(g["value"], g["count"], g["score"]) for g in services.groups(self.conn, self.t, "corp", filters, by)]
+
+    # The search box
+
+    def test_odd_searches_are_no_errors(self):
+        self.keep(row("a_b.corp.test", 443, title="100% yours"), row("axb.corp.test", 443, title="it's"))
+        one, other = "a_b.corp.test:443", "axb.corp.test:443"
+        self.check("q", ("a_b", [one]), ("%", [one]), ("it's", [other]), ('"', [one, other]), ("tag:", [one, other]),
+                   ("-tag:", [one, other]), ('tag:""', [one, other]), ("nokey:x", []), ("-a_b", [other]), ("-", []),
+                   ("'; DROP TABLE services; --", []), ("ip:nonsense", []), ("port:99999999999999", []),
+                   ("status:99999999999999", []), ("port:-1", []), ("cert:nonsense", []), ("title:%", [one]),
+                   ("title:_", []), ("\\", []), ("%s %(x)s {}", []), ("a\0_b", [one]), ("\0", []),
+                   ("\ud800", []), ("", [one, other]), ("  ", [one, other]))
+
+    def test_words_keys_and_quotes(self):
+        self.three({"title": "Our Shop", "tech": software("PHP 8.1"), "tags": ["Berlin"]},
+                   {"title": "Shop, ours", "tech": software("nginx"), "labels": ["Sign-in page"]}, {"status": 404})
+        self.check("q", ("SHOP our", [A, B]), ('"our shop"', [A]), ('title:"OUR shop"', [A]), ("title:shop -tech:php", [B]),
+                   ("technology:PhP", [A]), ('tech:"php 8"', [A]), ("tag:berl", [A]), ("label:sign", [B]),
+                   ("label:berlin", [A]), ("status:4XX", [C]), ("-status:404", [A, B]), ("host:B.corp", [B]),
+                   ("domain:corp", [A, B, C]), ("port:443 -shop", [C]), ("port:44", []), ("status:none", [A, B]),
+                   ("tech:none", []), ("-title:none", [A, B, C]), ("https://nowhere.test", []))
+
+    def test_without_also_finds_what_has_no_value(self):
+        self.three({"network": "aws", "cloud": "missing", "tls_state": "read", "tls_not_after": in_days(-1),
+                    "tls_issuer": "Example CA", "cname": ["x.cdn.test"], "ips": ["192.0.2.7"]}, {}, {})
+        self.check("q", *((f"-{word}", [B, C]) for word in ("network:AWS", "net:aws", "cloud:missing", "cert:ended",
+                                                           "certificate:ended", "issuer:example", "cname:cdn", "ip:192.0.2.0/24")))
+        self.check("q", *((word, [A]) for word in ("network:AWS", "net:aws", "cloud:missing", "cert:ended",
+                                                   "certificate:ended", "issuer:example", "cname:cdn", "ip:192.0.2.0/24")))
+
+    def test_a_search_has_an_end(self):
+        self.keep(row("a.corp.test", 443))
+        self.assertEqual(self.hosts(q="corp " * services.MOST_WORDS), [A])
+        self.assertEqual(self.hosts(title=["x"] * services.MOST_VALUES), [])
+        for filters in ({"q": ["x " * (services.MOST_WORDS + 1)]}, {"q": ["x"] * (services.MOST_WORDS + 1)},
+                        {"q": ["x" * (services.LONGEST + 1)]}, {"title": ["x"] * (services.MOST_VALUES + 1)}):
+            with self.assertRaises(KitError):
+                services.search(self.conn, self.t, "corp", filters)
+
+    # Filters
+
+    def test_addresses_of_both_kinds(self):
+        self.keep(row("a.corp.test", 443, ips=["192.0.2.7", "2001:db8::7"]), row("b.corp.test", 443, ips=["198.51.100.1"]),
+                  row("c.corp.test", 443), row("fe80::1%eth0", 443, ips=["fe80::1%eth0"]))
+        self.check("ip", *((ip, [A]) for ip in ("192.0.2.7", "192.0.2.0/24", "192.0.2.9/24", "2001:db8::7", "2001:db8::/32",
+                                                "2001:DB8:0::7")),
+                   ("", [C]), (["", "198.51.100.1"], [B, C]), ("none", []), ("192.0.2.0/99", []), ("fe80::1%eth0", ["fe80::1%eth0:443"]))
+        self.check("q", ("ip:2001:db8::/32", [A]), ("2001:db8::7", [A]), ("ip:2001:db8::7", [A]))
+
+    def test_exact_values_without_regard_to_case(self):
+        self.three({"title": "Our Shop", "network": "aws", "tls_issuer": "Example CA", "cname": ["x.cdn.test", "Y.cdn.test"],
+                    "tech": software("PHP 8.1"), "categories": ["language"], "labels": ["Login"], "tags": ["Berlin"],
+                    "domain": "one.test", "cloud": "missing", "mine": "confirmed"},
+                   {"title": "Shop"}, {"domain": "", "title": "ΟΔΟΣ İ"})
+        for name, value in (("title", "our shop"), ("network", "AWS"), ("issuer", "example ca"), ("cname", "y.CDN.test"),
+                            ("tech", "Php"), ("category", "language"), ("label", "login"), ("tag", "BERLIN"),
+                            ("domain", "ONE.test"), ("cloud", "missing"), ("mine", "confirmed"), ("host", "A.corp.test")):
+            self.check(name, (value, [A]), (value[:-1], []), ([value, "nothing"], [A]))
+        self.check("title", ("ΟΔΟΣ İ", [C]), ("our%", []), ("a\0b", []))
+        self.check("domain", ("", [C]), ("none", []))
+        for name in ("network", "issuer", "cname", "tech", "category", "label", "tag", "cloud"):
+            self.check(name, ("", [B, C]), ("none", []), (["", "nothing"], [B, C]))
+        self.assertEqual(self.hosts(title=["shop"], mine=["unsure"]), [B])
+        self.assertEqual(self.hosts(title=["shop"], mine=["confirmed"]), [])
+        self.assertEqual(self.hosts(tech=[]), [A, B, C])
+        self.assertEqual(self.hosts(tech=["\0"]), [])  # not the empty text, which asks for those without software
+
+    def test_a_value_that_is_the_word_none(self):
+        self.three({"title": "none", "tags": ["None"], "tech": software("None 1")}, {"title": "None of yours"}, {})
+        self.check("title", ("none", [A]), ("NONE", [A]), ("", [C]), (["", "none"], [A, C]))
+        self.check("tag", ("none", [A]), ("", [B, C]))
+        self.check("tech", ("none", [A]), ("", [B, C]))
+        self.check("q", ("title:none", [A, B]), ("-title:none", [C]), ("tag:none", [A]), ("label:none", [A]), ("tech:none", [A]),
+                   ("status:none", [A, B, C]), ("cert:none", []), ("-tag:none", [B, C]))
+
+    def test_an_empty_text_is_no_value(self):
+        empty = {name: [""] for name in ("tags", "labels", "categories", "cname")}
+        self.three({**empty, "tech": software(""), "network": "", "tls_issuer": "", "cloud": "", "mine": ""},
+                   {**{name: ["", "x"] for name in empty}, "tech": software("", "x"), "network": "x", "tls_issuer": "x",
+                    "cloud": "x", "mine": "x"}, {"mine": "x"})
+        for name in ("tag", "label", "category", "cname", "tech", "network", "issuer", "cloud"):
+            self.check(name, ("", [A, C]), ("x", [B]))
+            if name in services.GROUPS:
+                self.assertEqual(self.groups(name), [(None, 2, 0), ("x", 1, 0)], name)
+        self.check("mine", ("", [A]))
+
+    def test_priority_status_and_port(self):
+        self.keep(*(row(f"s{score:03}.corp.test", 443, score=score) for score in (0, 1, 34, 35, 59, 60, 79, 80, 100)))
+        for name, wanted in (("critical", (80, 100)), ("high", (60, 79)), ("medium", (35, 59)), ("low", (1, 34)), ("none", (0,)), ("", (0,)),
+                             ("nonsense", ())):
+            self.check("priority", (name, [f"s{score:03}.corp.test:443" for score in wanted]))
+        self.keep(row("a.corp.test", 443, status=200), row("b.corp.test", 443, status=404), row("c.corp.test", 443),
+                  row("a.corp.test", 22))
+        ssh = "a.corp.test:22"
+        self.check("status", ("2xx", [A]), ("200", [A]), (["200", "4XX"], [A, B]), ("none", [ssh, C]), ("", [ssh, C]), ("20", []))
+        self.check("port", ("22", [ssh]), (22, [ssh]), ("9" * 40, []), ("none", []))
+
+    def test_certificates(self):
+        read = {"tls_state": "read", "tls_self_signed": False}
+        self.keep(*(row(f"{name}.corp.test", 443, **more) for name, more in {
+            "ended": {**read, "tls_not_after": in_days(-1)}, "soon": {**read, "tls_not_after": in_days(29)},
+            "later": {**read, "tls_not_after": in_days(31), "tls_self_signed": True},
+            "plain": {"tls_state": "none"}, "silent": {"tls_state": "silent", "tls_not_after": in_days(-1)},
+            "unknown": {"tls_not_after": in_days(1)}, "old": {"tls_state": "none", "tls_not_after": in_days(99)},
+        }.items()))
+        for value, wanted in (("ended", ["ended"]), ("soon", ["soon"]), ("later", ["later"]), ("self", ["later"]),
+                              ("plain", ["old", "plain"]), ("unread", ["silent", "unknown"]),
+                              ("none", ["old", "plain"]), ("", ["old", "plain"]),
+                              (["ended", "soon"], ["ended", "soon"])):
+            self.check("cert", (value, [f"{name}.corp.test:443" for name in wanted]))
+
+    def test_yes_and_no(self):
+        self.three({"url": "https://a.corp.test/", "new": True, "present": False}, {}, {})
+        for name in ("web", "new", "gone"):
+            self.check(name, ("yes", [A]), ("no", [B, C]), (["yes", "no"], [A, B, C]), ("maybe", []))
+
+    def test_dates(self):
+        self.three({"first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-02-01T12:00:00Z"},
+                   {"first_seen": "2026-01-05T00:00:00Z", "last_seen": "2026-02-02T00:00:00Z",
+                    "changed_at": "2026-01-20T00:00:00Z"}, {})
+        self.check("seen_since", ("2026-02-02", [B]), ("2026-02-01T12:00:00Z", [A, B]), ("2026-02-01T14:00:00+02:00", [A, B]),
+                   (["2026-02-02", "2026-02-01"], [A, B]))
+        self.check("first_since", ("2026-01-05", [B, C]), ("9999-12-31", []), ("0001-01-01", [A, B, C]))
+        self.check("changed_since", ("2026-01-20", [B]))
+        for value in ("yesterday", "2026-02-30", "none", "", "0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00"):
+            with self.subTest(value), self.assertRaises(KitError):
+                self.hosts(seen_since=value)
+        self.assertEqual(self.hosts(seen_since="2026-01-01T00:00:00+23:59"), [A, B, C])  # PostgreSQL stops at 15:59
+
+    # Sorting and pages
+
+    def test_a_page_past_the_end_knows_the_total(self):
+        self.keep(*(row(f"h{n}.corp.test", 443) for n in range(3)))
+        self.assertEqual(services.search(self.conn, self.t, "corp", {}, offset=300), {"rows": [], "total": 3})
+
+    def test_pages_and_nonsense(self):
+        self.keep(*(row(f"h{n:03}.corp.test", 443) for n in range(205)))
+
+        def names(**page):
+            found = services.search(self.conn, self.t, "corp", {}, **page)
+            self.assertEqual(found["total"], 205)
+            return [int(r["host"][1:4]) for r in found["rows"]]
+
+        self.assertEqual(names(), list(range(50)))
+        self.assertEqual(names(offset=50, limit=3), [50, 51, 52])
+        self.assertEqual(names(offset=-5, limit=10**30), list(range(200)))
+        self.assertEqual(names(offset=10**30), [])
+        self.assertEqual(names(limit=-1), [])
+
+    def test_every_row_as_one_list_while_somebody_saves(self):
+        rows = [row(f"h{n}.corp.test", 443, score=n) for n in range(5)]
+        self.keep(*rows)
+        with db.pool(support.database()["app"], max_size=1) as pool, db.scope(pool, tenant=self.t) as conn, \
+                mock.patch.object(services, "BATCH", 2):
+            found = services.every(conn, self.t, "corp", {}, "priority", "up")
+            first = next(found)
+            self.keep(*({**r, "score": 9 - r["score"]} for r in rows[1:]), row("new.corp.test", 443, score=3))
+            self.assertEqual([first, *found], rows)
+            self.assertEqual(len(list(services.every(conn, self.t, "corp", {"host": ["new.corp.test"]}))), 1)
+            with self.assertRaisesRegex(KitError, "sort must be"):
+                list(services.every(conn, self.t, "corp", {}, "body"))
+
+    def test_each_sort_and_its_usual_way(self):
+        self.three({"score": 5, "title": "b", "status": 404, "ips": ["198.51.100.1"], "domain": "x.test",
+                    "tls_not_after": in_days(1), "first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-01-02T00:00:00Z"},
+                   {"score": 70, "title": "A", "status": 200, "ips": ["9.9.9.9"], "domain": "w.test",
+                    "tls_not_after": in_days(9), "first_seen": "2026-01-03T00:00:00Z", "last_seen": "2026-01-03T00:00:00Z"},
+                   {"score": 5, "title": "c", "status": 500, "ips": ["2001:db8::1"], "domain": "y.test",
+                    "tls_not_after": in_days(5), "first_seen": "2026-01-02T00:00:00Z", "last_seen": "2026-01-04T00:00:00Z"})
+        wanted = {"priority": (B, A, C), "name": (A, B, C), "host": (A, B, C), "domain": (B, A, C), "ip": (B, A, C),
+                  "port": (A, B, C), "title": (B, A, C), "status": (B, A, C), "cert": (A, C, B), "first": (B, C, A),
+                  "last": (C, B, A)}
+        self.assertEqual(wanted.keys(), services.SORTS.keys())
+        for sort, order in wanted.items():
+            with self.subTest(sort):
+                self.assertEqual(self.hosts(sort=sort), list(order))
+                down = sort in ("priority", "first", "last")
+                self.assertEqual(self.hosts(sort=sort, way="down" if down else "up"), list(order))
+                other = {"priority": [A, C, B], "port": [A, B, C]}.get(sort, list(order[::-1]))  # equal ones stay by name
+                self.assertEqual(self.hosts(sort=sort, way="up" if down else "down"), other)
+
+    def test_the_name_goes_with_its_port(self):
+        self.keep(row("a.corp.test", 443), row("a.corp.test", 80), row("b.corp.test", 22))
+        self.assertEqual(self.hosts(sort="name"), ["a.corp.test:80", A, "b.corp.test:22"])
+        self.assertEqual(self.hosts(sort="name", way="down"), ["b.corp.test:22", A, "a.corp.test:80"])
+        self.assertEqual(self.hosts(sort="host", way="down"), ["b.corp.test:22", "a.corp.test:80", A])
+
+    def test_empty_values_come_last_both_ways(self):
+        self.three({}, {"status": 200, "title": "b", "ips": ["192.0.2.1"], "tls_not_after": in_days(1)},
+                   {"status": 404, "title": "c", "ips": ["192.0.2.2"], "tls_not_after": in_days(2)})
+        for sort in ("status", "title", "ip", "cert"):
+            with self.subTest(sort):
+                self.assertEqual(self.hosts(sort=sort, way="up"), [B, C, A])
+                self.assertEqual(self.hosts(sort=sort, way="down"), [C, B, A])
+
+    # Groups
+
+    def test_groups(self):
+        self.three({"score": 5, "title": "Shop", "status": 200, "tags": ["Berlin", "PCI"], "tech": software("PHP 8.1", "PHP 8.2")},
+                   {"score": 70, "title": "shop", "status": 204, "tags": ["berlin"]}, {"status": 301})
+        self.assertEqual(self.groups("status"), [("2xx", 2, 70), ("3xx", 1, 0)])
+        self.assertEqual(self.groups("tech"), [(None, 2, 70), ("php", 1, 5)])
+        self.assertEqual(self.groups("port"), [("443", 3, 70)])
+        # One group for both spellings, because the filter finds both
+        self.assertEqual([(v and v.lower(), *rest) for v, *rest in self.groups("title")], [("shop", 2, 70), (None, 1, 0)])
+        self.assertEqual(self.groups("host", title=["shop"]), [("a.corp.test", 1, 5), ("b.corp.test", 1, 70)])
+
+    def test_at_most_500_groups(self):
+        self.keep(*(row(f"h{n}.corp.test", 443) for n in range(501)))
+        self.assertEqual(len(self.groups("host")), 500)
+
+    def test_list_groups_and_filters_agree(self):
+        """Every value that a group shows finds exactly as many services as it says."""
+        def some(n, every, value, empty):
+            return value if n % every else empty
+
+        self.keep(*(row(
+            f"h{n % 13}.corp.test", 400 + n, score=n, domain=some(n, 5, ("corp.test", "Corp.test", "b.test")[n % 3], ""),
+            ips=some(n, 4, ["192.0.2.%d" % (n % 3), "2001:db8::%d" % (n % 2)], []), network=some(n, 3, "aws", None),
+            title=some(n, 6, ("Shop", "SHOP", "100% İ", "it's")[n % 4], ""), status=some(n, 7, 200 + 50 * (n % 6), None),
+            tech=some(n, 5, software("PHP 8.1", "PHP 8.2", f"T{n % 3}"), []), categories=some(n, 4, ["web", "language"], []),
+            labels=some(n, 3, ["Login", "login", f"L{n % 2}"], []), tags=some(n, 3, ["Berlin"], []),
+            cname=some(n, 6, ["x.cdn.test", f"Y{n % 2}.cdn.test"], []), tls_issuer=some(n, 4, ("CA", "ca", "Other")[n % 3], None),
+        ) for n in range(40)), *(row(
+            f"none{n}.corp.test", 443, title=word, tags=[word], tech=software(word), labels=[word], cname=[word],
+            categories=[word], network=word, tls_issuer=word, domain=word) for n, word in enumerate(("none", "None"))))
+        for by in services.GROUPS:
+            groups = services.groups(self.conn, self.t, "corp", {}, by)
+            self.assertGreater(len(groups), 1, by)
+            self.assertEqual(groups, sorted(groups, key=lambda g: -g["count"]))
+            for group in groups:
+                found = services.search(self.conn, self.t, "corp", {by: ["" if group["value"] is None else group["value"]]})
+                self.assertEqual(found["total"], group["count"], (by, group))
+                self.assertEqual(max(r["score"] for r in found["rows"]), group["score"], (by, group))
+
+    # Names, one service, customers
+
+    def test_unknown_names_are_refused(self):
+        for bad in ("nonsense", "", "host; DROP TABLE services", "tenant"):
+            with self.subTest(bad):
+                with self.assertRaises(KitError):
+                    services.search(self.conn, self.t, "corp", {bad: ["x"]})
+                with self.assertRaises(KitError):
+                    services.search(self.conn, self.t, "corp", {bad: []})
+                with self.assertRaises(KitError):
+                    services.search(self.conn, self.t, "corp", {}, sort=bad)
+                with self.assertRaises(KitError):
+                    services.search(self.conn, self.t, "corp", {}, way=bad)
+                with self.assertRaises(KitError):
+                    services.groups(self.conn, self.t, "corp", {}, bad)
+
+    def test_the_names_of_the_design(self):
+        self.assertEqual(set(services.FILTERS), set(
+            "q priority status tech category label tag domain host port network issuer cname title ip cert cloud mine web new "
+            "gone seen_since first_since changed_since".split()))
+        self.assertEqual(set(services.GROUPS), set("tech label category domain host ip network port status issuer cname title".split()))
+
+    def test_one_service(self):
+        kept = row("2001:db8::7", 443, title="Shop")
+        self.keep(kept, row("a.corp.test", 443))
+        self.assertEqual(services.one(self.conn, self.t, "corp", "2001:db8::7", 443), kept)
+        for name, port in (("2001:db8::7", 80), ("%", 443), ("a.corp.test\0", 1), ("\ud800", 443), ("a.corp.test", 10**30)):
+            self.assertIsNone(services.one(self.conn, self.t, "corp", name, port))
+
+    def test_another_customer_has_the_same_target(self):
+        other, conn = self.tenant()
+        self.keep(row("a.corp.test", 443, title="Ours"))
+        self.keep(row("a.corp.test", 443, title="Theirs"), row("b.corp.test", 443), t=other, conn=conn)
+        for c, t, title, total in ((self.conn, self.t, "Ours", 1), (conn, other, "Theirs", 2)):
+            found = services.search(c, t, "corp", {}, sort="name")
+            self.assertEqual((found["total"], found["rows"][0]["title"]), (total, title))
+            self.assertEqual(services.groups(c, t, "corp", {}, "port"), [{"value": "443", "count": total, "score": 0}])
+            self.assertEqual(services.one(c, t, "corp", "a.corp.test", 443)["title"], title)
+        # Row level security holds even when the query names somebody else, and OR in a filter doesn't get around the tenant.
+        self.assertEqual(services.search(self.conn, other, "corp", {}), {"rows": [], "total": 0})
+        self.assertIsNone(services.one(self.conn, other, "corp", "a.corp.test", 443))
+        self.assertEqual(services.groups(self.conn, other, "corp", {}, "port"), [])
+        self.admin.execute("SET search_path=easm,public")  # nothing hides rows from this one
+        self.assertEqual(services.search(self.admin, self.t, "corp", {"tech": ["x", ""], "q": ["ours", "theirs"]})["total"], 1)
+
+    def test_another_target_of_the_same_customer(self):
+        targets.create(self.conn, self.t, "second", "Second", "owned", *ME)
+        self.keep(row("a.corp.test", 443))
+        services.save(self.conn, self.t, "second", [row("b.corp.test", 443)])
+        self.assertEqual(self.hosts(), [A])
+        self.assertIsNone(services.one(self.conn, self.t, "corp", "b.corp.test", 443))
