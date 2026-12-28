@@ -141,6 +141,7 @@ More limits are listed for [scanning](docs/scanning.md#known-limits) and [accoun
 | [Accounts and isolation](docs/accounts-and-isolation.md) | Roles, sessions, the API, and what isolation does not cover |
 | [Architecture](docs/architecture.md) | The intended production design and the data model |
 | [Feature map](docs/feature-map.md) | What came from recon-recursion, and what had to change |
+| [Testing](docs/testing.md) | Running the tests, and how each worktree gets databases of its own |
 | [Test results](docs/TEST_RESULTS.md) | What was verified, when and on what |
 
 ## License

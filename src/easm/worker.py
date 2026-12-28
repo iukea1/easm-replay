@@ -28,8 +28,10 @@ from .scan import spool
 
 log = logging.getLogger('easm.worker')
 
-IDLE = 2  # seconds between looks at an empty queue
+IDLE = 0.5  # seconds between looks at an empty queue. One takes half a millisecond, and somebody waits for the scan
 BEAT = 1.5  # seconds between looks at a running scan. A stop reaches the scanner within two of them
+LOOK = 0.2  # seconds between looks for its answer, which cost the database nothing
+MEASURE = 10  # seconds between looks at how much a scan has written
 PICKUP = 180  # seconds the scanner gets to take a job; it restarts after each one
 SILENT = 300  # seconds without a sign of life before a scanner counts as dead. It gives one every 5
 GRACE = 75  # seconds a stopped scan gets to end. The scanner kills it after 45
@@ -124,7 +126,7 @@ class Worker:
                     self.ending.wait(10)
                 except Exception:  # one customer's data must not end the work for all the others
                     log.exception('this turn of the worker broke')
-                    self.ending.wait(IDLE)
+                    self.ending.wait(4 * IDLE)
 
     def _turn(self, pool):
         self.chores(pool)
@@ -235,7 +237,7 @@ class Worker:
     def _order(self, conn, job):
         """(what the scanner is told, values that must never appear in what it writes, "not yours" that isn't followed)."""
         from . import integrations, state
-        from .recon import assets, register, rules
+        from .recon import assets, rules
 
         t, target = job['tenant'], job['target']
         with conn.transaction():
@@ -278,8 +280,15 @@ class Worker:
         return order, sorted((v.encode() for v in flat if len(v) >= 6), key=len, reverse=True), held
 
     def _name(self, conn, t, target, profile):
-        """The name of the run. It carries its time, and two runs of one name would mix their results."""
+        """The name of the run. It carries its time, and two runs of one name would mix their results.
+
+        It is later than every check before it. In the same second the check would count as the later one, and an issue
+        that is back would stay fixed (see register.fold)."""
         at = dt.datetime.now(dt.timezone.utc)
+        if checks := runs.checks(conn, t, target):
+            last = dt.datetime.fromisoformat(checks[-1]['at']).replace(microsecond=0)
+            if last <= at < last + dt.timedelta(seconds=1):
+                at = last + dt.timedelta(seconds=1)
         while conn.execute('SELECT 1 FROM scan_runs WHERE tenant=%s AND id=%s UNION ALL SELECT 1 FROM evidence_objects '
                            'WHERE tenant=%s AND run=%s LIMIT 1',
                            (t, (name := f'{target}.{profile}.{at:%Y%m%d-%H%M%S}')) * 2).fetchone():
@@ -301,7 +310,7 @@ class Worker:
                     asked = 'The platform was restarted. Start the scan again.'
                 elif now - start > LONGEST:
                     asked = f'The scan took longer than {LONGEST // 3600} hours.'
-                elif now - measured > 10:
+                elif now - measured > MEASURE:
                     measured = now
                     if spool.size(box, MAX_SPOOL) > MAX_SPOOL:
                         asked = 'The scan wrote more data than allowed.'
@@ -323,7 +332,9 @@ class Worker:
                 spool.write(folder / spool.ALIVE, '')
             elif answer or now > give_up:
                 raise Failed(why)
-            time.sleep(BEAT)
+            until = now + BEAT
+            while (left := until - time.monotonic()) > 0 and not spool.result(folder):
+                time.sleep(min(LOOK, left))
 
     def _alive(self, job):
         """Keep the lease while results are stored, on a connection of its own."""

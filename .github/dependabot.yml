@@ -1,0 +1,24 @@
+# New versions come as pull requests, which CI tests. One a week for each group, not one for each package.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: weekly }
+    groups: { python: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directories: ["/", "/collector"]
+    schedule: { interval: weekly }
+    ignore:
+      # What a scan profile may do was checked against one version, see collector/scanner.Dockerfile.
+      - dependency-name: blacklanternsecurity/bbot
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      # A new major version can't read the volume of the old one, see docs/setup.md.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]

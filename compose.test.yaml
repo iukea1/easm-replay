@@ -1,0 +1,38 @@
+# The database server of the tests: one for this computer, shared by all worktrees. `make test` starts it.
+# It keeps everything in memory and never waits for a disk, so it is fast and forgets all when it stops. That is why it
+# has nothing to do with the server in compose.yaml, which keeps real data. See docs/testing.md.
+name: easm-test
+
+services:
+  db:
+    image: postgres:16-trixie     # as in compose.yaml
+    environment:
+      POSTGRES_USER: easm
+      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_DB: easm
+    command: [postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off, -c, wal_level=minimal,
+              -c, max_wal_senders=0, -c, max_wal_size=512MB, -c, max_connections=400]
+    tmpfs: ["/var/lib/postgresql/data:size=2g"]
+    # Below 32768, where Linux begins to hand out ports to outgoing connections. Those could take it.
+    ports: ["127.0.0.1:${EASM_TEST_DB_PORT:-25432}:5432"]
+    healthcheck:
+      # Over TCP: the server that sets up a new volume listens on its socket only.
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U easm -d easm"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+      start_interval: 200ms
+
+  # The same tests inside the image that we ship, for who has no Python here:  make test-docker
+  test:
+    build:
+      context: .
+      target: test
+    image: easm-replay:test
+    profiles: [test]
+    environment:
+      EASM_TEST_DATABASE_URL: host=db dbname=easm user=easm password=local-dev-only
+    depends_on:
+      db:
+        condition: service_healthy

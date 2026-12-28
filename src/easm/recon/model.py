@@ -34,14 +34,19 @@ INVISIBLE = re.compile(
     r'\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]'
 )
 # Secrets that give themselves away without a label: a signed token, a login in an address, a value in a query.
+# First what a text must hold for the pattern to match: that is quick to look for, and nearly no text has it.
 TOKENS = (
-    (re.compile(r'\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*'), 'eyJ…'),
-    (re.compile(r'(://[^\s/:@?#]*):[^\s/@?#]+@'), r'\1:…@'),
-    (re.compile(r'(://)[^\s/:@?#]{20,}@'), r'\1…@'),
-    (re.compile(r'([?&;#](?:(?:access|refresh|id|auth|session|csrf)[_-]?token|token|jwt|(?:api|access|secret)[_-]?key'
-                r'|key|(?:client[_-]?)?secret|password|passwd|pwd|sig|signature|session(?:id)?'
-                r'|x-amz-(?:signature|credential|security-token))=)[^\s&;#"\'<>\])]+', re.I), r'\1…'),
+    ('eyJ', re.compile(r'\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*'), 'eyJ…'),
+    ('@', re.compile(r'(://[^\s/:@?#]*):[^\s/@?#]+@'), r'\1:…@'),
+    ('@', re.compile(r'(://)[^\s/:@?#]{20,}@'), r'\1…@'),
+    ('=', re.compile(r'([?&;#](?:(?:access|refresh|id|auth|session|csrf)[_-]?token|token|jwt'
+                     r'|(?:api|access|secret)[_-]?key|key|(?:client[_-]?)?secret|password|passwd|pwd|sig|signature'
+                     r'|session(?:id)?|x-amz-(?:signature|credential|security-token))=)[^\s&;#"\'<>\])]+', re.I),
+     r'\1…'),
 )
+# All that people can type, except [ and ( of the labels, @, = and the J of eyJ. In a text of nothing else, no pattern
+# can match and nothing is invisible. Most texts of a scan are like that, and there are millions.
+HARMLESS = re.compile(r"[ !-')-<>?A-IK-Z\\-~]*")
 HINT = re.compile(r'(?:.{3})?….{0,2}', re.S)  # what `mask` leaves of a secret; masking it again changes nothing
 ID = re.compile(r'[a-z0-9-]{1,64}')
 
@@ -98,9 +103,13 @@ def origin(url):
 def mask(text):
     """Hide secret values that trufflehog, badsecrets and nuclei put in descriptions and terminal lines, and those
     in tokens and addresses."""
+    text = str(text or '')
+    if HARMLESS.fullmatch(text):
+        return text.strip()
     text = _labelled(text)
-    for pattern, hint in TOKENS:
-        text = pattern.sub(hint, text)
+    for sign, pattern, hint in TOKENS:
+        if sign in text:
+            text = pattern.sub(hint, text)
     return text
 
 
@@ -123,14 +132,19 @@ def _labelled(text):
     return labels[1].sub(r'\1…', labels[0].sub(hide, text)).strip()
 
 
-def clean(value):
-    """The same data with every text masked, and without characters that nobody sees or that PostgreSQL cannot store."""
+def clean(value, known=None):
+    """The same data with every text masked, and without characters that nobody sees or that PostgreSQL cannot store.
+
+    known: {text: masked} of the same scan. Its paths repeat the same texts many times."""
+    known = {} if known is None else known
     if isinstance(value, str):
-        return mask(value if value.isascii() else value.encode('utf-8', 'replace').decode())
+        if (found := known.get(value)) is None:
+            found = known[value] = mask(value if value.isascii() else value.encode('utf-8', 'replace').decode())
+        return found
     if isinstance(value, dict):
-        return {clean(key): clean(item) for key, item in value.items()}
+        return {clean(key, known): clean(item, known) for key, item in value.items()}
     if isinstance(value, (list, tuple, frozenset)):
-        return type(value)(map(clean, value))
+        return type(value)([clean(item, known) for item in value])
     return value
 
 
@@ -174,21 +188,25 @@ def _value(event):
                or '')
 
 
-def _path(event, by_uuid, origins):
+def _path(event, by_uuid, origins, made=None):
     """How it was found: [{type, value, module, text}], from the scan's starting point to the event.
 
     BBOT's path begins at a seed. For a confirmed asset, `origins` knows how it was found before that.
+    `made`: the steps of this scan so far, because all that was found on a host starts with the same ones.
     """
-    steps = []
+    steps, made = [], {} if made is None else made
     texts = event.get('discovery_path') or []
     for i, uuid in enumerate(event.get('parent_chain') or []):
-        known = by_uuid.get(uuid)
-        steps.append({
-            'type': uuid.split(':')[0],
-            'value': _value(known) if known else '',
-            'module': str(known.get('module') or '') if known else '',
-            'text': mask(texts[i]) if i < len(texts) else '',
-        })
+        text = str(texts[i] or '') if i < len(texts) else ''
+        if not (step := made.get((uuid, text))):
+            known = by_uuid.get(uuid)
+            step = made[uuid, text] = {
+                'type': uuid.split(':')[0],
+                'value': _value(known) if known else '',
+                'module': str(known.get('module') or '') if known else '',
+                'text': mask(text),
+            }
+        steps.append(step)
     for i, step in enumerate(steps):
         if step['module'] == 'SEED' and step['value'] in origins:
             return [*_steps(origins[step['value']]), *steps[i + 1:]]
@@ -243,8 +261,9 @@ def read(name, events, extra=None, origins=None):
         raise KitError(f'the results of {name} are damaged ({type(error).__name__})') from None
     snap.finished = snap.finished and whole
     snap.findings = list({f['id']: f for f in snap.findings}.values())
+    known = {}
     for item in dataclasses.fields(snap):
-        setattr(snap, item.name, clean(getattr(snap, item.name)))
+        setattr(snap, item.name, clean(getattr(snap, item.name), known))
     return snap
 
 
@@ -257,7 +276,7 @@ def _read_events(snap, source, origins):
             break
         kept.append(event)
     by_uuid = {e['uuid']: e for e in kept if e.get('uuid')}
-    shots, seen = {}, set()
+    shots, seen, made = {}, set(), {}
     for event in kept:
         kind, data = event.get('type'), _data(event)
         host, port = str(event.get('host') or ''), _port(event.get('port'))
@@ -275,10 +294,10 @@ def _read_events(snap, source, origins):
                 'host': name,
                 'ips': ips,
                 'tags': sorted(set(event.get('tags') or []) | set(old['tags'] if old else [])),
-                'path': old['path'] if old else _path(event, by_uuid, origins),
+                'path': old['path'] if old else _path(event, by_uuid, origins, made),
             }
         elif kind == 'OPEN_TCP_PORT':
-            path = _path(event, by_uuid, origins)
+            path = _path(event, by_uuid, origins, made)
             snap.ports.setdefault(str(event['data']), {'host': host, 'port': port, 'path': path})
         elif kind == 'URL':
             url = str(data.get('url') or data.get('value') or '')
@@ -294,7 +313,7 @@ def _read_events(snap, source, origins):
                     'status': status,
                     'body_hash': str((data.get('hash') or {}).get('body_mmh3') or ''),
                     'screenshot': '',
-                    'path': _path(event, by_uuid, origins),
+                    'path': _path(event, by_uuid, origins, made),
                 }
         elif kind == 'WEBSCREENSHOT':
             if data.get('url') and data.get('path'):
@@ -318,7 +337,7 @@ def _read_events(snap, source, origins):
                 snap.tech.append(row)
                 if row['url']:
                     key = (origin(row['url']), row['name'], row['version'])
-                    snap.tech_paths.setdefault(key, _path(event, by_uuid, origins))
+                    snap.tech_paths.setdefault(key, _path(event, by_uuid, origins, made))
         elif kind == 'FINDING':
             snap.findings.append(finding(
                 str(data.get('name') or data.get('description') or data.get('value') or 'Finding'),
@@ -330,7 +349,7 @@ def _read_events(snap, source, origins):
                 url=str(data.get('url') or ''),
                 description=data.get('description'),
                 cves=data.get('cves'),
-                path=_path(event, by_uuid, origins),
+                path=_path(event, by_uuid, origins, made),
             ))
     for where, shot in shots.items():
         if where in snap.sites:

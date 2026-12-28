@@ -7,7 +7,7 @@ You need Docker with Compose. The app alone, enough to look around with a made-u
 | Look around, scanning nobody | `make web` | [Try it with a made-up company](#try-it-with-a-made-up-company) |
 | Watch evidence being replayed in a terminal | `docker compose run --rm demo` | [Replay from the command line](#replay-from-the-command-line) |
 | Scan domains you own | `make start` | [Scanning for customers](scanning.md) |
-| Change the code | `make test` | [Local development](#local-development-without-docker) |
+| Change the code | `make test` | [Testing](testing.md), [local development](#local-development-without-docker) |
 
 ## Try it with a made-up company
 
@@ -78,7 +78,7 @@ Everything runs in containers; the demo and tests scan nothing.
 ```bash
 docker compose up -d --wait postgres     # PostgreSQL 16
 docker compose run --rm demo             # guided walkthrough of the whole lifecycle
-docker compose run --rm test             # unit + PostgreSQL integration tests
+make test                                # unit + PostgreSQL integration tests, see testing.md
 ```
 
 A small `migrate` container applies the schema before anything else touches the database.
@@ -188,7 +188,9 @@ make start
 ├── tests/
 │   ├── test_core.py          unit tests, no database needed
 │   ├── test_bbot.py          native BBOT 3.x normalization
-│   ├── support.py            a migrated database of its own for the tests below
+│   ├── support.py            databases for the tests: copies of a template, dropped at the end
+│   ├── server.py, conftest.py  start the one database server that all worktrees share
+│   ├── seed.py               the customers that the copies come with
 │   ├── test_replay_postgres.py  lifecycle guarantees against real PostgreSQL
 │   ├── ownership_corpus.py   made-up hosts with the truth, to notice a worse ownership scoring
 │   ├── lab.sh                real scans in a network without a way out
@@ -207,9 +209,12 @@ make start
 │   ├── replayable-pipeline.md  target design, replay modes, roadmap
 │   ├── architecture.md       intended production design and data model
 │   ├── images/               diagrams and screenshots
+│   ├── testing.md            running the tests, how they get their databases, CI
 │   └── TEST_RESULTS.md       latest verified test and demo run
 ├── Dockerfile                runtime image (non-root) + test stage
-├── compose.yaml              postgres, migrate, web, worker, scanner, admin, CLI, demo, test, collector
+├── compose.yaml              postgres, migrate, web, worker, scanner, admin, CLI, demo, collector
+├── compose.test.yaml         the database server of the tests, and the tests inside our image
+├── uv.lock                   the exact versions that we test and ship
 └── Makefile                  shortcuts
 ```
 
@@ -218,8 +223,7 @@ make start
 Requires Python 3.11+ and a PostgreSQL database (`docker compose up -d --wait postgres` is the easiest way). There is a connection string for each database user:
 
 ```bash
-python -m venv .venv && . .venv/bin/activate
-pip install -e '.[test]'
+uv sync --extra test && . .venv/bin/activate     # or: python -m venv .venv, activate it, pip install -e '.[test]'
 
 # The owner: migrations and easm-admin only
 export EASM_ADMIN_DATABASE_URL='postgresql://easm:local-dev-only@127.0.0.1:55432/easm'
@@ -232,9 +236,6 @@ EASM_APP_PASSWORD=app-local-dev-only EASM_AUTH_PASSWORD=auth-local-dev-only \
   EASM_WORKER_PASSWORD=worker-local-dev-only easm-admin migrate
 easm-admin tenant create demo
 easm --tenant demo start
-
-# Integration tests make databases of their own, and are skipped without this variable
-EASM_TEST_DATABASE_URL="$EASM_ADMIN_DATABASE_URL" python -m unittest discover -s tests -v
 
 export EASM_EVIDENCE=./evidence
 easm-web    # serves on http://127.0.0.1:8080 until you stop it

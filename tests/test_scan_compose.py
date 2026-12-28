@@ -63,6 +63,20 @@ class Compose(unittest.TestCase):
             self.assertIn(f"FROM {used}\n", dockerfile.read_text())
 
 
+@unittest.skipUnless(FILE.with_name("compose.test.yaml").is_file(), "no compose.test.yaml here")
+class TestServer(unittest.TestCase):
+    """It may lose everything at any time, so it must never be the one with real data."""
+
+    def test_it_is_the_same_postgres_and_shares_nothing(self):
+        ours, tests = (yaml.safe_load(path.read_text()) for path in (FILE, FILE.with_name("compose.test.yaml")))
+        real, throwaway = ours["services"]["postgres"], tests["services"]["db"]
+        self.assertEqual(throwaway["image"], real["image"])
+        self.assertNotEqual(tests["name"], ours["name"])
+        self.assertFalse({"volumes", "networks"} & set(throwaway) | {"volumes", "networks"} & set(tests))
+        self.assertIn("fsync=off", throwaway["command"])
+        self.assertNotIn("fsync", str(ours))
+
+
 @unittest.skipUnless(FILE.with_name("collector").is_dir(), "no sources here")
 class ScannerImage(unittest.TestCase):
     def test_it_has_every_file_that_the_rules_need(self):

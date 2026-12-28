@@ -80,6 +80,10 @@ def signature(data):
         for column in range(GRID):
             left, right = column * width // GRID, (column + 1) * width // GRID
             cell = b"".join(grey[y * width + left : y * width + right] for y in lines)
+            if cell.count(cell[0]) == len(cell):  # most of a page is plain
+                light.append(cell[0])
+                contrast.append(0)
+                continue
             mean = sum(cell) // len(cell)
             light.append(mean)
             contrast.append(sum(abs(value - mean) for value in cell) // len(cell))
@@ -95,6 +99,8 @@ def _content(sign):
 
 def distance(old, new):
     """Percent of the content that differs, 0-100. Forgives content that moved up or down a little."""
+    if old == new:  # as nearly always from one scan to the next
+        return 0
     cells = GRID * GRID
     before, after = _content(old), _content(new)
     best = 100
@@ -105,7 +111,9 @@ def distance(old, new):
         for i in shared:
             j = i + moved
             seen += i in before or j in after
-            faint, strong = sorted((old[cells + i], new[cells + j]))
+            faint, strong = old[cells + i], new[cells + j]
+            if faint > strong:
+                faint, strong = strong, faint
             changed += abs(old[i] - new[j]) > 16 or strong - faint > 12 or (faint <= 1 and strong >= 5)
         best = min(best, 100 * changed // max(seen, SMALLEST_CONTENT))
     return best

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=83"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,12 +8,16 @@ version = "0.4.0"
 description = "Replayable EASM pipeline: immutable scanner evidence, versioned projections, safe promotion"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["psycopg[binary]>=3.2,<4", "psycopg-pool>=3.2,<4", "boto3>=1.35,<2", "PyYAML>=6,<7"]
+# A floor is the oldest version without a known hole or bug that concerns us. uv.lock has what we test and ship.
+dependencies = ["psycopg[binary]>=3.2,<4", "psycopg-pool>=3.3.3,<4", "boto3>=1.35,<2", "PyYAML>=6,<7"]
 
 [project.optional-dependencies]
 # The web service and the operator's command line. The BBOT collector image does without them.
-web = ["fastapi>=0.121,<1", "uvicorn>=0.34,<1", "argon2-cffi>=23.1,<26", "cryptography>=43", "dnspython>=2.6,<3"]
-test = ["easm-replay[web]", "httpx>=0.28,<1"]
+web = ["fastapi>=0.165,<1", "uvicorn>=0.34,<1", "argon2-cffi>=23.1,<26", "cryptography>=49,!=51.0.0", "dnspython>=2.9.2,<3"]
+test = ["easm-replay[web]", "httpx2>=2,<3", "pytest>=9,<10", "pytest-xdist>=3.8,<4"]
+
+[dependency-groups]
+dev = ["ruff>=0.17,<0.18"]
 
 [project.scripts]
 easm = "easm.cli:main"
@@ -27,3 +31,14 @@ include = ["easm*"]
 
 [tool.setuptools.package-data]
 easm = ["recon/*.yml", "recon/public_suffixes.txt.gz", "recon/demo_shots/*.jpg", "scan/presets/*.yml", "scan/presets/*/*.yml", "ui/**/*"]
+
+[tool.uv]
+exclude-newer = "7 days"  # a release that was tampered with is mostly found out within days
+
+[tool.ruff.lint]
+select = ["E9", "F"]  # mistakes, such as names that don't exist. Style is up to people
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --dist loadscope --strict-markers"  # a class stays in one process: it prepares its data once
+verbosity_subtests = 0  # no letter for each of the thousands that pass

@@ -229,13 +229,13 @@ class Demo(unittest.TestCase):
     def test_whose_the_assets_are(self):
         found = {a["host"].split(".")[0]: a["mine"] for a in self.states[MAIN]["assets"]
                  if a["host"].endswith(".northwind-robotics.example")}
-        for host, state in (("www", "verified"),  # its address is in the cloud account
+        for host, whose in (("www", "verified"),  # its address is in the cloud account
                             ("status", "vendor"),  # behind Cloudflare
                             ("staging-shop", "unsure"),  # in none of the accounts
                             ("promo", "unsure"),  # somebody else may take it over
                             ("shop", "confirmed")):
             with self.subTest(host):
-                self.assertEqual((found[host]["state"], found[host]["name"]), (state, "yours"))
+                self.assertEqual((found[host]["state"], found[host]["name"]), (whose, "yours"))
         # No cloud export and no approved network, so a person has to say it. Scans still start there.
         self.assertEqual({(a["mine"]["state"], a["mine"]["seed"]) for a in self.states[SMALL]["assets"]},
                          {("unsure", True)})

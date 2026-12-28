@@ -278,7 +278,7 @@ class Verify(Case):
         self.issues("shop", {"id": "a1", "profile": "standard", "module": "http", "path": []})
         self.issues("web")
         for issue in ("a1", "", None, 5, "\0", "\ud800", "' OR true --"):
-            with self.subTest(issue), self.assertRaises(LookupError):
+            with self.subTest(repr(issue)), self.assertRaises(LookupError):
                 self.verify(issue, "owner")
         self.assertEqual(self.count(), 0)
 

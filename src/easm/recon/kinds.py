@@ -4,11 +4,10 @@ The knowledge is in kinds.yml. Nothing here is proof of an attack: a path says t
 """
 import functools
 import hashlib
+import itertools
 from pathlib import Path
 
-import yaml
-
-from . import rules
+from . import bundled, rules
 
 FILE = Path(__file__).with_name('kinds.yml')
 MOST = 5  # other issues in one path
@@ -16,7 +15,7 @@ MOST = 5  # other issues in one path
 
 @functools.cache
 def book():
-    return yaml.safe_load(FILE.read_text(encoding='utf-8'))
+    return bundled.read(FILE)
 
 
 def of(issue):
@@ -26,12 +25,13 @@ def of(issue):
             if (about.get('rules') if own else title in about['titles'])]
 
 
-def _near(how, one, two, addresses, domains):
-    if one['host'] == two['host']:
-        return True
+def _places(how, host, addresses, domains):
+    """Where an issue is. Two are near each other if they have one of these in common."""
     if how == 'address':
-        return bool(addresses.get(one['host'], set()) & addresses.get(two['host'], set()))
-    return how == 'domain' and any(_below(one['host'], domain) and _below(two['host'], domain) for domain in domains)
+        return {('host', host), *(('address', address) for address in addresses.get(host, ()))}
+    if how == 'domain':
+        return {('host', host), *(('domain', domain) for domain in domains if _below(host, domain))}
+    return {('host', host)}
 
 
 def _below(host, domain):
@@ -44,11 +44,19 @@ def paths(issues, assets, domains, most=MOST):
     sorts = {issue['id']: set(of(issue)) for issue in issues}
     found = []
     for rule in book()['paths']:
+        # By place, because a large target has thousands of issues, and far too many pairs of them.
+        near, where = {}, functools.cache(lambda host: _places(rule['near'], host, addresses, domains))
+        for number, issue in enumerate(issues):
+            if sorts[issue['id']] & set(rule['to']):
+                for place in where(issue['host']):
+                    near.setdefault(place, []).append(number)
         for start in issues:
             if not start['host'] or not sorts[start['id']] & set(rule['from']):
                 continue
-            others = [i['id'] for i in issues if i['id'] != start['id'] and sorts[i['id']] & set(rule['to'])
-                      and _near(rule['near'], start, i, addresses, domains)][:most]
+            # The first few of every place hold the first few of them all.
+            first = {number for place in where(start['host']) for number in itertools.islice(
+                (n for n in near.get(place, ()) if issues[n]['id'] != start['id']), most)}
+            others = [issues[number]['id'] for number in sorted(first)[:most]]
             if others:
                 key = hashlib.sha256(f"{rule['title']}\n{start['id']}".encode()).hexdigest()[:12]
                 found.append({'id': key, 'title': rule['title'], 'why': rule['why'], 'start': start['id'],

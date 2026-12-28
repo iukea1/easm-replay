@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 import support
-from easm import admin, db, state
+from easm import db, state
 from test_admin import run
 from test_recon_accuracy import line, said, scoring
 from test_state import FIRST, Case, host, site

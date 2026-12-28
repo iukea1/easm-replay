@@ -2,6 +2,26 @@
 
 What was checked, on what, and what nobody has checked yet. Read the *Not verified* parts before you rely on something.
 
+## Faster tests, and a faster platform (2026-12-28)
+
+On x86_64 Linux with 4 cores, Python 3.12, PostgreSQL 16 and BBOT 3.1.1. [testing.md](testing.md) says how the tests work now.
+
+| Check | Result |
+|---|---|
+| `make test` | 1,065 tests: all pass, 44 skipped because they need BBOT. 37 to 42 seconds; one after the other it was 208 |
+| Gate, scanner and checks inside the BBOT image | 179 tests: all pass, 9 skipped |
+| Two labs at the same time, from two worktrees, with the test suite beside them | 50 of 50 checks in both, in 97 and 99 seconds. Nothing was left behind |
+| A test run that was killed | the next run dropped its database |
+| An upgrade of a database with three customers to migration 005 | every asset, neighbour and page of the inventory reads the same as before |
+| Another customer's inventory after that upgrade | nothing read |
+| The first 5,000 records of a new installation | stored in 0.7 seconds instead of 9.8 |
+| Old and new masking of secrets, on 150,000 made-up texts | the same |
+| Old and new reading of 700 damaged screenshots | the same |
+
+The lab found a mistake: when a scan began in the same second in which a check had proven a fix, an issue that was back stayed fixed. That is corrected and has a test.
+
+**Not verified:** the gains on a real large scan (the measurements used made-up events), how long migration 005 takes on a large database on a disk (2.2 seconds for 600,000 assets in memory, during which nobody can write to the inventory), and the lab on macOS.
+
 ## Multi-tenant platform (2026-12-23, version 0.4.0)
 
 Run on macOS (Apple Silicon) with Docker 29.10.2, PostgreSQL 16, Python 3.12 and BBOT 3.1.1.
