@@ -14,6 +14,10 @@ LABELS = ('owned', 'not_owned', 'unreviewed')
 OWNERSHIP = ("coalesce((SELECT d.label FROM ownership_decisions d WHERE d.tenant=a.tenant AND d.asset_id=a.id "
              "ORDER BY d.id DESC LIMIT 1), 'unreviewed') AS ownership")
 
+# The indexes for lists have the tenant in this collation, so that no foreign-key check can take one by mistake
+# (migrations/005). Without it these queries read the whole table.
+BY_KEY = 'tenant COLLATE "C"=%s'
+
 
 def _rows(conn, query, params):
     with conn.cursor(row_factory=dict_row) as cur:
@@ -123,7 +127,7 @@ def assets(conn, t, projection=None, kind=None, q=None, after=None, limit=100):
     if projection is None:
         return {'projection': None, 'assets': [], 'next': None}
     rows = _rows(conn, f'SELECT a.id, a.kind, a.canonical_key AS key, a.first_seen, a.last_seen, {OWNERSHIP} '
-                       f'FROM assets a WHERE a.tenant=%s AND a.projection=%s{where} '
+                       f'FROM assets a WHERE a.{BY_KEY} AND a.projection=%s{where} '
                        'ORDER BY a.kind, a.canonical_key LIMIT %s', (t, projection, *params, limit + 1))
     rows, following = _page(rows, limit, lambda r: _cursor(r['kind'], r['key']))
     return {'projection': projection, 'assets': rows, 'next': following}
@@ -143,7 +147,7 @@ def asset(conn, t, asset_id, projection=None):
         edges += _rows(conn, f"SELECT e.relation, '{direction}' AS direction, o.id, o.kind, o.canonical_key AS key, "
                              'e.first_seen, e.last_seen FROM asset_edges e JOIN assets o '
                              f'ON o.tenant=e.tenant AND o.projection=e.projection AND o.id=e.{there} '
-                             f'WHERE e.tenant=%s AND e.projection=%s AND e.{here}=%s '
+                             f'WHERE e.{BY_KEY if here == "dst" else "tenant=%s"} AND e.projection=%s AND e.{here}=%s '
                              'ORDER BY e.relation, o.kind, o.canonical_key', (t, projection, asset_id))
     decisions = _rows(conn, 'SELECT label, actor, reason, decided_at FROM ownership_decisions '
                             'WHERE tenant=%s AND asset_id=%s ORDER BY id DESC', (t, asset_id))
