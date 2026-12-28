@@ -66,6 +66,15 @@ class About(unittest.TestCase):
         self.assertEqual(name("weblogic_server"), "WebLogic")
         self.assertEqual(name("k8s"), "Kubernetes")
 
+    def test_names_with_a_maker_in_front_or_a_common_word_behind(self):
+        for raw, proper in (("Apache Tomcat Server", "Tomcat"), ("Nginx server", "Nginx"), ("Jenkins server", "Jenkins"),
+                            ("Ubuntu Server", "Ubuntu"), ("Atlassian Confluence Server", "Confluence"),
+                            ("Atlassian Jira Server", "Jira"), ("IBM WebSphere Application Server", "WebSphere"),
+                            ("Red Hat JBoss Enterprise Application Platform", "JBoss"), ("WordPress core", "WordPress"),
+                            ("Drupal core", "Drupal"), ("jQuery core", "jQuery"), ("MySQL Community Server", "MySQL")):
+            with self.subTest(raw):
+                self.assertEqual(name(raw), proper)
+
     def test_an_answer_can_be_changed_safely(self):
         technology.about("nginx")["name"] = "changed"
         self.assertEqual(name("nginx"), "Nginx")

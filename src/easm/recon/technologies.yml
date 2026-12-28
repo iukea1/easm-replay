@@ -10,22 +10,23 @@
 #   from Wappalyzer or its forks: their licence is unclear.
 
 # Server
-- {name: Nginx, also: [nginx open source, f5 nginx], maker: [f5, igor_sysoev], category: server, text: Serves websites and passes requests on to other servers.}
+- {name: Nginx, also: [nginx open source, nginx server, f5 nginx], maker: [f5, igor_sysoev], category: server, text: Serves websites and passes requests on to other servers.}
 - {name: Apache HTTP Server, also: [apache, http_server, httpd, apache httpd], category: server, text: Serves websites.}
 - {name: IIS, also: [microsoft iis, microsoft iis httpd, internet information services, internet information server], maker: [microsoft], category: server, text: The web server that comes with Windows.}
 - {name: Caddy, also: [caddy httpd, caddyserver], category: server, text: Serves websites and gets its certificates by itself.}
 - {name: LiteSpeed, also: [litespeed web server], maker: [litespeedtech], category: server, text: Serves websites and is common at hosting companies.}
 - {name: OpenLiteSpeed, maker: [litespeedtech], category: server, text: The free edition of LiteSpeed with fewer functions.}
 - {name: OpenResty, also: [ngx_openresty], category: server, text: Nginx with programs in Lua built in.}
-- {name: Tomcat, also: [apache tomcat, apache-coyote, coyote], maker: [apache], category: server, text: Runs web applications written in Java.}
+- {name: Tomcat, also: [apache tomcat, apache tomcat server, apache-coyote, coyote], maker: [apache], category: server, text: Runs web applications written in Java.}
 - {name: Jetty, also: [eclipse jetty], maker: [eclipse, mortbay], category: server, text: A small web server for Java that is often built into other products.}
 - {name: Kestrel, also: [microsoft kestrel], maker: [microsoft], category: server, text: The web server inside ASP.NET Core applications.}
 - {name: Gunicorn, category: server, text: Runs web applications written in Python.}
 - {name: Uvicorn, maker: [encode], category: server, text: Runs Python web applications that handle many requests at once.}
 - {name: lighttpd, category: server, text: A small web server that is often found on devices.}
 - {name: WebLogic, also: [weblogic server, oracle weblogic, oracle weblogic server], maker: [oracle, bea], category: server, text: Runs large Java applications. Made by Oracle.}
-- {name: WebSphere, also: [websphere application server, ibm websphere], maker: [ibm], category: server, text: Runs large Java applications. Made by IBM.}
-- {name: JBoss, also: [jboss enterprise application platform, jboss application server, red hat jboss], maker: [redhat], category: server, text: Runs large Java applications. Made by Red Hat.}
+- {name: WebSphere, also: [websphere application server, ibm websphere, ibm websphere application server], maker: [ibm], category: server, text: Runs large Java applications. Made by IBM.}
+- {name: JBoss, also: [jboss enterprise application platform, jboss application server, red hat jboss,
+    red hat jboss enterprise application platform], maker: [redhat], category: server, text: Runs large Java applications. Made by Red Hat.}
 - {name: WildFly, maker: [redhat], category: server, text: Runs Java applications. The free project behind JBoss.}
 
 # Proxy
@@ -90,7 +91,7 @@
 - {name: Gatsby, also: [gatsbyjs], category: framework, text: Builds websites with React that are finished before anybody visits.}
 
 # Library
-- {name: jQuery, category: library, text: Helps scripts to change a page. Found on very many older websites.}
+- {name: jQuery, also: [jquery core], category: library, text: Helps scripts to change a page. Found on very many older websites.}
 - {name: jQuery UI, maker: [jquery, jqueryui], category: library, text: Adds date pickers and dialogs and other controls to jQuery.}
 - {name: jQuery Migrate, maker: [jquery], category: library, text: Keeps old scripts working with a newer jQuery.}
 - {name: Bootstrap, also: [twitter bootstrap], maker: [getbootstrap], category: library, text: Ready-made styles for buttons and forms and page layouts.}
@@ -105,8 +106,8 @@
 - {name: webpack, maker: [webpack.js], category: library, text: Packs the scripts of a website into a few files.}
 
 # Content management
-- {name: WordPress, category: cms, text: The most common system for websites and blogs.}
-- {name: Drupal, category: cms, text: Manages websites with many pages and many editors.}
+- {name: WordPress, also: [wordpress core], category: cms, text: The most common system for websites and blogs.}
+- {name: Drupal, also: [drupal core], category: cms, text: Manages websites with many pages and many editors.}
 - {name: Joomla, category: cms, text: Manages websites and has many extensions.}
 - {name: TYPO3, also: [typo3 cms], category: cms, text: Manages company websites and is popular in Germany.}
 - {name: Ghost, category: cms, text: Publishes blogs and newsletters.}
@@ -116,7 +117,8 @@
 - {name: Webflow, category: cms, text: A service to design and run websites without programming.}
 - {name: HubSpot CMS, also: [hubspot cms hub], maker: [hubspot], category: cms, text: Runs websites that are tied to HubSpot's marketing tools.}
 - {name: Adobe Experience Manager, also: [aem], maker: [adobe], category: cms, text: Manages the websites of large companies.}
-- {name: Confluence, also: [atlassian confluence, confluence data center, confluence server], maker: [atlassian], category: cms, text: A wiki where teams write down what they know.}
+- {name: Confluence, also: [atlassian confluence, confluence data center, confluence server, atlassian confluence server,
+    atlassian confluence data center], maker: [atlassian], category: cms, text: A wiki where teams write down what they know.}
 - {name: MediaWiki, category: cms, text: The wiki software that Wikipedia runs on.}
 - {name: Docusaurus, maker: [facebook, meta], category: cms, text: Turns text files into a website with documentation.}
 - {name: Moodle, category: cms, text: Runs online courses for schools and companies.}
@@ -132,7 +134,7 @@
 - {name: PayPal, category: shop, text: Takes payments from PayPal accounts and cards.}
 
 # Database
-- {name: MySQL, also: [mysql server, oracle mysql], maker: [oracle], category: database, text: A database behind many websites.}
+- {name: MySQL, also: [mysql server, mysql community server, oracle mysql], maker: [oracle], category: database, text: A database behind many websites.}
 - {name: MariaDB, also: [mariadb server], category: database, text: A database that grew out of MySQL.}
 - {name: PostgreSQL, also: [postgresql server, postgres, postgresql db], category: database, text: A database for applications of any size.}
 - {name: MongoDB, also: [mongodb server, mongo], category: database, text: A database that stores documents instead of tables.}
@@ -181,14 +183,15 @@
 - {name: Google Workspace, also: [g suite], maker: [google], category: mail, text: Google's online service for company mail and documents.}
 
 # Operations
-- {name: Jenkins, maker: [cloudbees], category: operations, text: Builds and tests and ships software automatically.}
+- {name: Jenkins, also: [jenkins server], maker: [cloudbees], category: operations, text: Builds and tests and ships software automatically.}
 - {name: GitLab, also: [gitlab server], category: operations, text: Stores source code and builds software from it.}
 - {name: Gitea, category: operations, text: Stores source code on a small server of one's own.}
 - {name: Grafana, category: operations, text: Shows measurements as charts.}
 - {name: Prometheus, category: operations, text: Collects measurements from servers and raises alarms.}
 - {name: Kibana, maker: [elastic, elasticsearch], category: operations, text: Shows what is stored in Elasticsearch.}
 - {name: SonarQube, maker: [sonarsource], category: operations, text: Looks for mistakes in source code.}
-- {name: Jira, also: [jira server, atlassian jira, jira software, jira data center], maker: [atlassian], category: operations, text: Keeps track of tasks and problems in a team.}
+- {name: Jira, also: [jira server, atlassian jira, jira software, jira data center, atlassian jira server,
+    atlassian jira data center, atlassian jira software], maker: [atlassian], category: operations, text: Keeps track of tasks and problems in a team.}
 - {name: OpenSSH, also: [openssh server], maker: [openbsd], category: operations, text: Lets administrators work on a server from far away.}
 - {name: OpenVPN Access Server, maker: [openvpn], category: operations, text: Lets staff into the company network from outside.}
 - {name: Docker, also: [docker engine], category: operations, text: Runs applications in containers.}
@@ -196,7 +199,7 @@
 - {name: RabbitMQ, also: [rabbitmq server], maker: [vmware, pivotal_software], category: operations, text: Passes messages between applications.}
 - {name: Zabbix, also: [zabbix server], category: operations, text: Watches servers and networks and raises alarms.}
 - {name: Cachet, maker: [cachethq], category: operations, text: Shows on a public page whether services are working.}
-- {name: Ubuntu, also: [ubuntu linux], maker: [canonical], category: operations, text: A Linux system that many servers run on.}
+- {name: Ubuntu, also: [ubuntu linux, ubuntu server], maker: [canonical], category: operations, text: A Linux system that many servers run on.}
 - {name: Debian, also: [debian linux, debian gnu/linux], category: operations, text: A Linux system known for being stable.}
 - {name: CentOS, also: [centos linux, centos stream], category: operations, text: A free Linux system that is close to Red Hat's.}
 - {name: Windows Server, also: [microsoft windows server], maker: [microsoft], category: operations, text: Microsoft's operating system for servers.}
