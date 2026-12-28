@@ -3,7 +3,7 @@
 
 import { refuse } from "./motion.js";
 import { can, link } from "./place.js";
-import { PAGE, arrived, filtered, id, keep, load, matches, named, query, status, unresolved } from "./search.js";
+import { PAGE, arrived, filtered, id, keep, load, matches, named, query, status } from "./search.js";
 import { serviceSheet } from "./service.js";
 import { fill, h, keyed, keyedAt, plural, scoreMark, toast } from "./ui.js";
 import { RETIRE, assetSheet, mark, needsReview, shot } from "./views.js";
@@ -26,8 +26,9 @@ export function screenshotsView(s, { openIssue, refresh }) {
   const title = h("h1", { class: "grow", "aria-live": "polite" }), grid = h("div", { class: "grid" }), empty = h("div", { class: "empty" });
   const further = keyed("further", `Show ${PAGE} more`, () => read(keep.pictures.rows.length + PAGE));
   const all = keyed("all", "Show all pictures", () => {
-    Object.assign(keep, { q: "", filters: {} });
+    Object.assign(keep, { q: "", filters: {}, pictures: null }); // those that fitted are not all of them
     paint();
+    keyedAt("tab Screenshots")?.focus({ preventScroll: true }); // this button is gone
     read();
   }, "link");
   const some = h("div", { class: "tools" }, h("span", { class: "soft" }, "Only those that fit the search and filters of the inventory."), all);
@@ -47,13 +48,17 @@ export function screenshotsView(s, { openIssue, refresh }) {
     try {
       const { rows, total } = await load(target, { most, filters: filters() });
       const focus = grid.contains(document.activeElement) && document.activeElement.dataset.key, first = document.activeElement === further && keep.pictures.rows.length;
+      const again = empty.contains(document.activeElement);
       keep.pictures = { asked: now, rows, total };
       paint();
       if (focus) keyedAt(focus)?.focus({ preventScroll: true });
       if (first && further.hidden) grid.children[first]?.focus();
+      if (again) (grid.children[0] || keyedAt("tab Screenshots"))?.focus({ preventScroll: true });
     } catch (e) {
       if (keep.pictures) return toast(e.message, "bad");
-      fill(empty, h("p", null, e.message), keyed("again", "Try again", () => read()));
+      const again = keyed("again", "Try again", () => read()), focused = empty.contains(document.activeElement);
+      fill(empty, h("p", null, e.message), again);
+      if (focused) again.focus({ preventScroll: true });
     }
   };
   if (keep.pictures?.asked !== asked()) keep.pictures = null;
@@ -76,7 +81,7 @@ function notes(s, a) {
 }
 
 export function hostSections(s, { openIssue, refresh }) {
-  const may = can("analyst"), ports = new Set(s.issues.filter((i) => i.port && unresolved(i)).map((i) => i.host)), hosts = new Map(s.assets.map((a) => [a.host, a]));
+  const may = can("analyst"), hosts = new Map(s.assets.map((a) => [a.host, a]));
   const ours = s.assets.filter((a) => a.mine.state !== "rejected");
   const textOf = (a) => [a.host, ...a.ips, ...a.mine.tags, ...a.tech.map((t) => t.name), ...a.sites.map((site) => site.title)].join(" ");
   const change = async (button, section, list, mine, said) => {
@@ -105,7 +110,7 @@ export function hostSections(s, { openIssue, refresh }) {
       (all) => (may && all.length > 1 && all.every((a) => a.mine.state === "unsure" && a.mine.scope !== "excluded") ? keyed("confirm all", `Confirm all ${all.length}`, (e) =>
         change(e.target, "review", all.map((a) => a.host), "yes", `${plural(all.length, "host")} confirmed as yours`), "btn small") : null)],
     ["portless", "Names without a port", "No scan has seen an open port or a website on them, so they have no row above. Not every scan looks for ports.",
-      ours.filter((a) => !a.ports.length && !a.sites.length && !ports.has(a.host)), textOf, hostRow("portless")],
+      ours.filter((a) => !a.listed), textOf, hostRow("portless")],
     ["rejected", "Not yours", "Left out of reports and future scans. Undo lets the evidence decide again.", s.assets.filter((a) => a.mine.state === "rejected"), textOf, (a) => h("div", { class: "row" },
       h("button", { class: "grow host", "data-key": `rejected ${a.host}`, onclick: open(`rejected ${a.host}`, a) }, a.host),
       may ? keyed(`undo ${a.host}`, "Undo", (e) => change(e.target, "rejected", [a.host], "", `${a.host} is no longer marked as not yours`), "btn small") : null)],

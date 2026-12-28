@@ -112,6 +112,23 @@ class Case(unittest.TestCase):
                                  (self.t,)).fetchone()
 
 
+class Hosts(Case):
+    def test_a_host_says_whether_it_has_a_service(self):
+        """The page keeps a section for those without. Only here is it known: software and issues bring ports, too."""
+        def on(name, kind, data, **more):
+            return {**host(name), 'type': kind, 'data_json': data, 'uuid': f'{kind}:{name}', **more}
+
+        self.scan(FIRST, site('www.corp.test'), host('bare.corp.test'), host('git.corp.test'), problem('git.corp.test'),
+                  on('soft.corp.test', 'TECHNOLOGY', {'technology': 'jetty', 'url': 'http://soft.corp.test:8080/'}),
+                  on('loose.corp.test', 'TECHNOLOGY', {'technology': 'openssh'}))
+        shown = {asset['host']: asset for asset in self.state()['assets']}
+        rows = {name for name, in self.conn.execute('SELECT host FROM services WHERE tenant=%s', (self.t,))}
+        self.assertEqual(rows, {'www.corp.test', 'git.corp.test', 'soft.corp.test'})
+        self.assertEqual({name for name, asset in shown.items() if asset['listed']}, rows)
+        self.assertIn('bare.corp.test', shown)
+        self.assertEqual(shown['soft.corp.test']['ports'], [])
+
+
 class Cache(Case):
     def setUp(self):
         super().setUp()

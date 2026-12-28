@@ -15,7 +15,7 @@ const { inboxCount, inboxView } = await import(`${ui}/operations.js`);
 
 const WWW = "www.corp.test", SIX = "2001:db8::7", DAYS = { first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z" };
 const mine = (state, more) => ({ state, score: 40, review: false, why: [], tags: [], tracked: false, scope: "inside", left_out: "", seed: false, ...more });
-const asset = (host, about, more) => ({ host, ips: [], ports: [], sites: [], tech: [], open_issues: 0, top_score: 0, new: false, path: [], cloud: null, ...DAYS, mine: about, ...more });
+const asset = (host, about, more) => ({ host, ips: [], ports: [], sites: [], tech: [], open_issues: 0, top_score: 0, new: false, listed: false, path: [], cloud: null, ...DAYS, mine: about, ...more });
 const site = (url, title, code, src = "") => ({ url, title, status: code, src });
 const SITES = [site("https://www.corp.test/", "Shop", 200, "/shop.jpeg"), site("http://www.corp.test:443/", "Bad request", 400)];
 const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, ...DAYS, ...more });
@@ -29,8 +29,8 @@ const fresh = () => ({
   watches: { rules: [], inbox: [] }, excluded: [],
   issues: [issue("i1", WWW, 443, "Exposed .git"), issue("i2", WWW, null, "No DMARC"), issue("i3", WWW, 8443, "Old TLS", "unseen"), issue("i4", WWW, null, "Zone transfer", "fixed")],
   assets: [
-    asset(WWW, mine("verified", { tags: ["Berlin"] }), { path: [{ type: "DNS_NAME", value: "corp.test", text: "", module: "SEED" }], ports: [443, 8443], sites: [{ url: "https://www.corp.test:8443/", title: "Admin", status: 200 }], cloud: { verdict: "dangling", text: "Points at an address nobody holds" } }),
-    asset(SIX, mine("verified"), { ports: [8080] }),
+    asset(WWW, mine("verified", { tags: ["Berlin"] }), { path: [{ type: "DNS_NAME", value: "corp.test", text: "", module: "SEED" }], listed: true, ports: [443, 8443], sites: [{ url: "https://www.corp.test:8443/", title: "Admin", status: 200 }], cloud: { verdict: "dangling", text: "Points at an address nobody holds" } }),
+    asset(SIX, mine("verified"), { listed: true }), // only its software told of a port
     asset("mail.corp.test", mine("unsure", { review: true })),
     asset("cdn.corp.test", mine("vendor", { review: true, left_out: "It points at x, which is not yours" }), { ips: ["192.0.2.9"] }),
     asset("new.example", mine("confirmed", { tracked: true, scope: "outside" }), { first_seen: null, last_seen: null }),
@@ -41,10 +41,11 @@ const fresh = () => ({
 });
 
 const sent = [];
-let broken = false;
+let broken = false, hold = null;
 globalThis.fetch = async (address, { method, body } = {}) => {
   const url = new URL(address, "http://x"), path = url.pathname.split("/corp")[1], p = url.searchParams;
   sent.push({ method, path, p, body: body && JSON.parse(body) });
+  if (hold) await new Promise((go) => hold.push(go));
   if (broken) return { ok: false, status: 503, json: async () => ({ message: "The service is busy." }) };
   const one = /^\/services\/([^/]+)\/(\d+)$/.exec(path);
   if (one) {
@@ -111,6 +112,7 @@ assert.ok((await unfold("Only in your cloud")).textContent.includes("vpn.corp.te
 
 // A refresh leaves them open, and the focus where it was
 names = sections()[1];
+assert.ok(!find(".row", SIX, names)); // it has a row above, though the State knows no port of it
 const row = find(".row", "mail.corp.test", names);
 row.focus();
 await draw();
@@ -242,8 +244,27 @@ await close();
 change({ q: "2001" });
 await draw(screenshotsView);
 assert.ok(main.textContent.includes("No picture fits"));
-await press("button", "Show all pictures");
-assert.deepEqual([keep.q, main.querySelectorAll(".grid button").length], ["", 1]);
+// What was filtered is no answer about all of them: not while they are read, and not after an error
+const claims = () => [/\d+ screenshot|No scan has taken/.test(main.textContent), main.querySelectorAll(".grid button").length];
+for (const q of ["2001", "www"]) {
+  change({ q });
+  await draw(screenshotsView);
+  hold = [];
+  await press("button", "Show all pictures");
+  assert.deepEqual([keep.q, claims(), main.textContent.includes("Reading the pictures")], ["", [false, 0], true]);
+  assert.ok(document.activeElement === main.querySelector('[aria-current="page"]')); // the button is gone
+  broken = true;
+  hold.forEach((go) => go());
+  hold = null;
+  await settle();
+  assert.deepEqual([claims(), main.textContent.includes("The service is busy.")], [[false, 0], true]);
+  await press("button", "Try again");
+  assert.ok(document.activeElement === find("button", "Try again"));
+  broken = false;
+  await press("button", "Try again");
+  assert.deepEqual([claims(), main.querySelector("h1").textContent], [[true, 1], "1 screenshot"]);
+  assert.ok(document.activeElement === main.querySelector(".grid button"));
+}
 broken = true;
 enter("acme", "analyst");
 await draw(screenshotsView);

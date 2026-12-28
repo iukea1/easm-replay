@@ -149,6 +149,9 @@ RECORDS = {
     ("scan_runs", "not in any inventory yet"): "NOT EXISTS (SELECT 1 FROM run_snapshots s WHERE (s.tenant,s.run)=(x.tenant,x.id)) "
                                                "AND NOT EXISTS (SELECT 1 FROM quarantine q WHERE q.tenant=x.tenant)",
     ("run_snapshots", "a source that did not answer"): "body->'health'->'failed'->>'wayback' LIKE '%no response%'",  # 4d176fe
+    ("run_snapshots", "software on a port that nothing else names"):
+        "EXISTS (SELECT 1 FROM jsonb_array_elements(body->'snapshot'->'tech') t WHERE t->>'url' <> '' AND NOT EXISTS (SELECT 1 FROM "
+        "jsonb_array_elements((body->'snapshot'->'ports') || (body->'snapshot'->'sites')) p WHERE p->1->'host' = t->'host'))",
     ("run_snapshots", "something was left out"): "jsonb_array_length(body->'excluded') > 0",  # be18469
     ("run_snapshots", "a certificate that has ended"): TLS.format("(value->>'not_after')::timestamptz < now()"),
     ("run_snapshots", "a certificate that ends soon"):
