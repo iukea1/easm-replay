@@ -117,7 +117,8 @@ class History(unittest.TestCase):
     def test_hidden_labels_are_those_of_the_record(self):
         other, record, details = 'shop.example.test', {}, []
         for hosts, change in (
-                ([HOST, other], dict(hide=['mail', 'api'])), ([HOST], dict(add=['Berlin'])), ([other], dict(show=['api'])),
+                ([HOST, 'x.test', other], dict(hide=['mail', 'api'])), (['x.test'], dict(show=['mail', 'api'])),
+                (['x.test'], dict(show=['mail'])), ([HOST], dict(add=['Berlin'], hide=[])), ([other], dict(show=['api'])),
                 ([HOST], dict(hide=['sign-in'], show=['mail'])), ([other], dict(show=['mail'])),
                 ([HOST], dict(forget=True)), ([HOST], dict(mine='yes')), ([HOST], dict(forget=True))):
             if change.get('forget'):
@@ -125,15 +126,17 @@ class History(unittest.TestCase):
             else:
                 record = assets.mark(record, SimpleNamespace(kind='owned'), hosts, today=NOW, **change)
             details.append({'hosts': hosts, 'mine': None, 'tags': None, 'forget': False, **change})
-            self.assertEqual({host: row.get('hidden') for host, row in self.record(*details).items()},
-                             {host: row.get('hidden') for host, row in record.items()}, change)
+            self.assertEqual({host: (row.get('hidden'), row.get('tags')) for host, row in self.record(*details).items()},
+                             {host: (row.get('hidden'), row.get('tags')) for host, row in record.items()}, change)
+        self.assertEqual(record.keys(), {HOST})
         self.assertEqual(record[HOST], {'hidden': ['api', 'sign-in']})
         self.assertEqual(self.record(dict(hosts=[HOST], hide=['a label of an old version']))[HOST]['hidden'],
                          ['a label of an old version'])
 
     def test_a_host_with_nothing_but_hidden_labels_is_no_asset(self):
         events = [('2026-01-01', 'assets_marked', dict(hosts=['x.test', 'y.test'], hide=['mail'])),
-                  ('2026-01-01', 'assets_marked', dict(hosts=['x.test'], forget=True))]
+                  ('2026-01-01', 'assets_marked', dict(hosts=['y.test'], add=['Shop'])),
+                  ('2026-01-01', 'assets_marked', dict(domain='x.test', ours=True))]
         old = history.frame(parts([check('01-02', 'gone')]), events, intel.EMPTY, '2026-01-01')
         self.assertEqual({row['host'] for row in old['assets']}, {HOST, 'y.test'})
 

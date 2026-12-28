@@ -19,8 +19,8 @@ that again on its own. Others are tracked, and wait until somebody adds them to 
 What a person rejected is left out of the next scan, see `leave_out`.
 
 The record is {host: {mine: "yes", "no" or "", tags, at}}, only for assets that somebody touched. `hidden` has the ids
-of the automatic labels that somebody called wrong, if there are any. They stay when the rest is forgotten, and an
-asset with nothing else is not tracked.
+of the automatic labels that somebody called wrong, if there are any. They stay when the rest is forgotten. Hiding a
+label tracks nothing, so an asset can have `hidden` alone.
 """
 
 import datetime as dt
@@ -92,6 +92,12 @@ def is_tracked(record, host):
     return host in record and record[host].keys() != {"hidden"}
 
 
+def only_labels(change):
+    """Whether a marking, as the audit log has it, is about automatic labels and nothing else. Then it tracks nothing."""
+    return bool(change.get("hide") or change.get("show")) and not (
+        change.get("mine") is not None or change.get("tags") is not None or change.get("add") or change.get("drop"))
+
+
 def _limited(tags):
     if any(len(tag) > 40 for tag in tags):
         raise KitError("a tag can have at most 40 characters")
@@ -102,7 +108,7 @@ def _limited(tags):
 
 def mark(record, allowed, hosts, *, mine=None, tags=None, add=(), drop=(), hide=(), show=(), today=None):
     """The record with these assets tracked. `mine`: "yes", "no" or "" (undecided); None leaves it as it is.
-    `hide` and `show` are ids of automatic labels.
+    `hide` and `show` are ids of automatic labels. With nothing else, an asset is not tracked for it.
 
     All or nothing. `today` is the moment, or the day, to write down."""
     if mine not in (None, "", "yes", "no"):
@@ -116,15 +122,20 @@ def mark(record, allowed, hosts, *, mine=None, tags=None, add=(), drop=(), hide=
     if not hosts:
         raise KitError("name at least one asset")
     at = (today or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    data = dict(record)
+    data, aside = dict(record), only_labels({"mine": mine, "tags": tags, "add": add, "drop": drop, "hide": hide, "show": show})
     for host in hosts:
         row = {"mine": "", "tags": [], **data.get(host, {})}
         hidden = relabel(row.get("hidden", ()), hide, show)
-        data[host] = {"mine": row["mine"] if mine is None else mine,
-                      "tags": _limited(retag(row["tags"], tags, add, drop)), "at": at,
-                      **({"hidden": hidden} if hidden else {})}
-    if len(data) > MAX_TRACKED:
+        said = {} if aside and not is_tracked(data, host) else {
+            "mine": row["mine"] if mine is None else mine, "tags": _limited(retag(row["tags"], tags, add, drop)), "at": at}
+        data[host] = said | ({"hidden": hidden} if hidden else {})
+        if not data[host]:
+            del data[host]
+    tracked = sum(is_tracked(data, host) for host in data)
+    if tracked > MAX_TRACKED:
         raise KitError(f"at most {MAX_TRACKED} assets can be tracked")
+    if hide and len(data) - tracked > MAX_TRACKED:  # nobody sees these, so the record could grow without end
+        raise KitError(f"labels can be hidden on at most {MAX_TRACKED} assets that are not tracked")
     return data
 
 

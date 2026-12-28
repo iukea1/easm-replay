@@ -193,7 +193,7 @@ RECORDS = {
     ("target_records", "a domain that is not ours"): "kind='family' AND jsonb_array_length(body->'not_ours') > 0",
     ("target_records", "rules that this version refuses"): "kind='rules' AND body->>'text' LIKE '%*%'",
     ("target_records", "a hidden label of a tracked asset"): "kind='assets' AND body @? '$.* ? (exists(@.hidden) && exists(@.tags))'",
-    ("target_records", "a forgotten asset with a hidden label"): "kind='assets' AND body @? '$.* ? (exists(@.hidden) && !exists(@.tags))'",
+    ("target_records", "a hidden label of an asset that nobody tracks"): "kind='assets' AND body @? '$.* ? (exists(@.hidden) && !exists(@.tags))'",
     ("services", "a label with its reason, and one that somebody hid"):
         "labels <> '{}' AND body @? '$.labels[*].why' AND body @? '$.hidden_labels[*].id'",
     ("target_states", "out of date"): "length(signature)<64",

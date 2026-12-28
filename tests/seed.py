@@ -382,8 +382,7 @@ def records(conn):
     marks = assets.mark({}, allowed, ours, mine="yes", tags=["Berlin"], today=at(-9))
     marks = assets.mark(marks, allowed, ["not-ours.everything.example", "listed.example"], mine="no", today=at(-9))
     marks = assets.mark(marks, allowed, ["never-seen.everything.example"], mine="", tags=["Old"], today=at(-9))
-    marks = assets.mark(marks, allowed, ["www.everything.example", "forgotten.everything.example"], hide=["public-site"], today=at(-9))
-    marks = assets.forget(marks, ["forgotten.everything.example"])
+    marks = assets.mark(marks, allowed, ["www.everything.example", "lost.everything.example"], hide=["public-site"], today=at(-9))
     who = {}
     for what in ("www.everything.example", "*.everything.example", "tag:Berlin"):
         who = owners.save(who, what, f"Team of {what}")

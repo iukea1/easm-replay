@@ -54,6 +54,11 @@ class Columns(unittest.TestCase):
                                              .removeprefix("\ufeff")))
         self.assertEqual(found["network"], "aws")
 
+    def test_a_table_for_people_has_the_names_of_the_labels(self):
+        [found] = csv.DictReader(io.StringIO(exports.services_csv([
+            row("a.corp.test", 443, labels=labeled("Sign-in", "Mail"), hidden_labels=labeled("API"))]).removeprefix("\ufeff")))
+        self.assertEqual(found["labels"], "Sign-in; Mail")
+
     def test_what_later_scans_will_tell(self):
         found = services.columns(row("a.corp.test", 22))
         self.assertEqual((found["present"], found["tls_state"], found["cname"], found["labels"], found["changed_at"]),

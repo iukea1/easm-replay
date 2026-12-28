@@ -303,8 +303,8 @@ class AssetsTest(unittest.TestCase):
             assets.forget({}, ['a.acme.com'])
 
     def test_hidden_labels(self):
-        marks = assets.mark({}, allowed(), ['a.acme.com', 'b.acme.com'], hide=['sign-in', 'mail', 'mail'], today=NOW)
-        self.assertEqual(marks['b.acme.com'], {'mine': '', 'tags': [], 'hidden': ['mail', 'sign-in'], 'at': '2029-01-01T00:00:00Z'})
+        marks = assets.mark({}, allowed(), ['a.acme.com', 'b.acme.com'], add=['Shop'], hide=['sign-in', 'mail', 'mail'], today=NOW)
+        self.assertEqual(marks['b.acme.com'], {'mine': '', 'tags': ['Shop'], 'hidden': ['mail', 'sign-in'], 'at': '2029-01-01T00:00:00Z'})
         marks = assets.mark(marks, allowed(), ['a.acme.com'], show=['mail', 'api'])
         self.assertEqual([marks[h]['hidden'] for h in ('a.acme.com', 'b.acme.com')], [['sign-in'], ['mail', 'sign-in']])
         for change in ({'mine': 'yes'}, {'mine': 'no'}, {'tags': ['Berlin']}, {'add': ['PCI']}, {'drop': ['Berlin']}):
@@ -319,20 +319,33 @@ class AssetsTest(unittest.TestCase):
                 assets.mark({}, allowed(), ['a.acme.com'], **bad)
         with self.assertRaises(KitError):
             assets.mark({}, allowed(), ['a.acme.com', 'nonsense'], hide=['mail'])
-        with self.assertRaisesRegex(KitError, 'at most 5000'):
-            assets.mark({}, allowed(), [f'h{n}.acme.com' for n in range(5001)], hide=['mail'])
 
-    def test_a_forgotten_asset_keeps_its_hidden_labels_and_is_not_tracked(self):
+    def test_hiding_a_label_does_not_track_the_asset(self):
+        marks = assets.mark({}, allowed(), ['a.acme.com', 'never-seen.acme.com'], hide=['mail', 'api'])
+        self.assertEqual(marks['a.acme.com'], {'hidden': ['api', 'mail']})
+        found = judge(row('a.acme.com'), marks=marks)
+        self.assertEqual({host: mine['tracked'] for host, mine in found.items()}, {'a.acme.com': False})
+        with self.assertRaisesRegex(KitError, 'not tracked'):
+            assets.forget(marks, ['a.acme.com'])
+        self.assertEqual(assets.mark(marks, allowed(), list(marks), show=['mail', 'api']), {})
+        self.assertEqual(assets.mark({}, allowed(), ['a.acme.com'], show=['mail']), {})
+        marks = assets.mark(marks, allowed(), ['a.acme.com'], add=['Two'], today=NOW)
+        self.assertEqual(marks['a.acme.com'], {'mine': '', 'tags': ['Two'], 'hidden': ['api', 'mail'], 'at': '2029-01-01T00:00:00Z'})
+
+    def test_a_forgotten_asset_keeps_only_its_hidden_labels(self):
         marks = assets.mark({}, allowed(), ['a.acme.com', 'b.acme.com'], mine='yes', tags=['One'], hide=['mail'])
         marks = assets.forget(marks, ['a.acme.com'])
         self.assertEqual((marks['a.acme.com'], marks['b.acme.com']['mine']), ({'hidden': ['mail']}, 'yes'))
-        found = judge(row('b.acme.com'), marks=marks)
-        self.assertEqual({host: mine['tracked'] for host, mine in found.items()}, {'b.acme.com': True})
-        self.assertFalse(judge(row('a.acme.com'), marks=marks)['a.acme.com']['tracked'])
-        with self.assertRaisesRegex(KitError, 'not tracked'):
-            assets.forget(marks, ['a.acme.com'])
-        marks = assets.mark(marks, allowed(), ['a.acme.com'], add=['Two'], today=NOW)
-        self.assertEqual(marks['a.acme.com'], {'mine': '', 'tags': ['Two'], 'hidden': ['mail'], 'at': '2029-01-01T00:00:00Z'})
+
+    def test_hidden_labels_take_no_room_from_tracked_assets(self):
+        many = [f'h{n}.acme.com' for n in range(assets.MAX_TRACKED)]
+        full = assets.mark(assets.mark({}, allowed(), many, tags=[]), allowed(), ['a.acme.com'], hide=['mail'])
+        with self.assertRaisesRegex(KitError, 'at most 5000 assets can be tracked'):
+            assets.mark(full, allowed(), ['b.acme.com'], tags=[])
+        hidden = assets.mark({}, allowed(), many, hide=['mail'])
+        assets.mark(hidden, allowed(), ['a.acme.com'], tags=[])
+        with self.assertRaisesRegex(KitError, 'hidden on at most 5000'):  # the record must not grow without end
+            assets.mark(hidden, allowed(), ['a.acme.com'], hide=['mail'])
 
     def test_only_plain_hosts(self):
         for host in ('', 'acme', 'https://acme.com/', 'a b.com', '10.0.0.0/8', '*.acme.com', '../x.com', 'fe80::1%<b>'):
