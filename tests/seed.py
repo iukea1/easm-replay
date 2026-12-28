@@ -194,7 +194,7 @@ def new_facts():
             certificate("cdn", -10, 80, names=["*.everything.example", www], more_names=20),
             certificate("lost", -91, -1, "b"), certificate("elsewhere", -33, 12, "c"),
             certificate("partner", -400, 3250, "d", "partner.everything.example", self_signed=True),
-            certificate("not-ours", -10, 80, "e")],
+            certificate("not-ours", -10, 80, "e"), {**certificate("www", -10, 80, "f"), "host": "2001:db8:ff::1"}],
         "silent": ["dangling.everything.example:443"],
         "tools": {
             "names": names, "pages": [login],
@@ -344,6 +344,8 @@ def story(conn, store):
         host("not-ours.everything.example", "198.51.100.8"),
         event("TECHNOLOGY", {"technology": "Jetty", "url": "https://lost.everything.example:8443/"},
               host="lost.everything.example", module="gowitness"),
+        *(event("OPEN_TCP_PORT", f"{at}:443", host=at.strip("[]"), port=443, module="portscan")
+          for at in ("[2001:db8:ff::1]", "odd.everything.example")),  # `odd` showed a certificate that nobody could describe
         manifest={"ended": (second + dt.timedelta(hours=1)).isoformat()},
         **{"kit.json": json.dumps(new_facts()), "scan.log": log("bbot.modules.wayback", 'Query "everything.example" failed (no response)'),
            runs.LEFT_OUT: json.dumps({"excluded": [{"host": "not-ours.everything.example",
@@ -547,8 +549,8 @@ def journal(conn):
 def service_table(conn):
     """Rows of `services` for each `tls_state`, by hand in place of those that came with the State.
 
-    What scans tell today is in the body and in the columns. What only later scans will tell (certificates, aliases,
-    labels, what is gone) is in the columns alone.
+    What scans tell today is in the body and in the columns. What only later versions will tell (labels, what is gone)
+    is in the columns alone.
     """
     conn.execute("DELETE FROM services WHERE tenant=%s AND target='everything'", (SHAPES,))
 
@@ -557,9 +559,16 @@ def service_table(conn):
                 "title": "", "status": None, "src": "", "sites": [], "tech": list(tech), "host_tech": [],
                 "issues": list(issues), "score": max((i["score"] for i in issues), default=0), "mine": "unsure",
                 "tags": [], "tracked": False, "cloud": None, "first_seen": at(first).isoformat(), "last_seen": at(last).isoformat(),
-                "new": False, **dict(body)}
-        words = [host, body["url"], body["title"], *ips, *(f"{t['name']} {t['version']}" for t in tech), *body["tags"],
-                 *(i["title"] for i in issues)]
+                "new": False, "cname": columns.get("cname", []), "redirect": "", "server": "", "protocols": None,
+                "tls": {"state": tls_state, "why": "", "at": at(last).isoformat()}, **dict(body)}
+        if tls_state == "read":
+            body["tls"] |= {"subject": host, "names": [host], "not_before": at(-90).isoformat(),
+                            **{name: columns[f"tls_{name}"] for name in ("issuer", "sha256", "self_signed")},
+                            "not_after": columns["tls_not_after"].isoformat()}
+        elif tls_state != "none":
+            body["tls"]["why"] = {"silent": "no_answer"}.get(tls_state, "unreadable" if port == 443 else "no_website")
+        words = [host, body["url"], body["title"], *ips, *body["cname"], *(f"{t['name']} {t['version']}" for t in tech),
+                 *body["tags"], columns.get("tls_issuer"), *(i["title"] for i in issues)]
         values = {
             "tenant": SHAPES, "target": "everything", "host": host, "port": port, "domain": body["domain"],
             "ips": list(ips), "title": body["title"], "status": body["status"],
@@ -586,6 +595,7 @@ def service_table(conn):
     row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"], body={"new": True})
     row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10))
     row("lost.everything.example", 8443, "unknown", -10, -10)
+    row("odd.everything.example", 443, "unknown", -10, -10)
 
 
 def settle(conn):

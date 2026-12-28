@@ -53,7 +53,7 @@ Tests count the rows of the first three, so leave them as they are.
 | Checks of a fix | each result, and one that was stopped | `runs.RESULTS` |
 | A check in the second in which a scan starts | the check counts as later. The worker avoids it now, but older rows have it | ad19ba2 |
 | A source that did not answer | it is a blind spot | 4d176fe |
-| Certificates | ended, ending in 12 days, good for 80 days, signed by itself, shared by two services, with more names than are kept, of a host that isn't ours; one place that did not answer, and scans that kept none | `model._certificates` |
+| Certificates | ended, ending in 12 days, good for 80 days, signed by itself, shared by two services, with more names than are kept, of a host that isn't ours, of an IPv6 address; one place that did not answer, one whose certificate could not be described, and scans that kept none | `model._certificates`, `services._certificates` |
 | Aliases | in order, and in an order that nobody knows | `model._in_order` |
 | What the tools after BBOT know | a page that sends people to a login, its server, each kind of network, an old version of TLS | `scan/tools.py`, `model._add_tools` |
 | What a scan left out, answers "not ours" | one that keeps a host below it, one that rejects a target listed in the permission | be18469 |

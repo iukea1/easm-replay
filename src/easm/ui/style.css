@@ -521,7 +521,7 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .services th { position: sticky; top: 0; z-index: 2; height: 38px; padding: 0 8px; text-align: left; font-weight: 560; color: var(--soft); background: var(--bg); border-bottom: 1px solid var(--ink); } .services th button:hover, .services th[aria-sort] { color: var(--ink); } .services th button { min-height: 32px; }
 .services td { height: 60px; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .services tbody tr { cursor: pointer; scroll-margin: 46px 0 8px; } .services tbody tr:is(:hover, :focus-within) { background: var(--raised); } .services tr:hover .host { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
-.c-score { width: 82px; } .c-shot { width: 92px; } .c-net { width: 158px; } .c-tech { width: 210px; } .c-seen { width: 122px; }
+.c-score { width: 82px; } .c-shot { width: 92px; } .c-net { width: 158px; } .c-cert { width: 128px; } .c-tech { width: 176px; } .c-seen { width: 122px; }
 .services .c-tick { width: 40px; padding: 0 0 0 10px; } .c-tick .tick { display: grid; place-items: center start; min-height: 38px; cursor: pointer; } .c-tick input { margin: 0; } .services tr.picked { background: var(--raised); box-shadow: inset 3px 0 var(--route); }
 .tick input:indeterminate { background: linear-gradient(var(--ink), var(--ink)) center / 8px 2px no-repeat; }
 .by { align-items: center; } .by button { display: flex; align-items: center; gap: 4px; }
@@ -546,7 +546,7 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .services td .shot { width: 74px; margin: 0; } .services td .host { font-size: 16px; font-weight: 640; } .services td .host .soft { font-weight: 480; }
 .sub { display: flex; gap: 8px; white-space: nowrap; } .sub > :not(.cut) { flex: none; }
 .nothing::before { content: ""; display: block; width: 12px; height: 2px; margin-left: 13px; background: var(--faint); }
-@media (max-width: 1080px) { .c-shot { display: none; } .c-tech { width: 170px; } .c-net { width: 140px; } .c-seen { width: 112px; } }
+@media (max-width: 1080px) { .c-shot { display: none; } .c-tech { width: 140px; } .c-net { width: 130px; } .c-cert { width: 118px; } .c-seen { width: 104px; } }
 @media (max-width: 780px) {
   .services .search { flex-wrap: wrap; } .services .search > label { flex: 1 0 100%; } .services .search > :is(.btn, .menu) { flex: 1 0 auto; } .services .search > .menu > .btn { width: 100%; } .services .tools { gap: 8px 16px; } .services .tools h1 { flex-basis: 100%; } .by { gap: 0 14px; }
   .services .pop { position: fixed; inset: auto 8px 8px; max-width: none; max-height: 72vh; } .services .choose { width: auto; } .values label { min-height: 44px; }

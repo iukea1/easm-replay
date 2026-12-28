@@ -141,15 +141,21 @@ waiting[0]();
 assert.equal(await Promise.race([old, new Promise((go) => setTimeout(go, 20, 'dropped'))]), 'dropped');
 
 // The end of a certificate. The 30 days are those of the filter `cert=soon`.
-const now = new Date(2026, 5, 15, 12), at = (...date) => ({tls_state: 'read', tls_not_after: new Date(2026, ...date).toISOString()});
+const now = new Date(2026, 5, 15, 12), at = (...date) => ({tls: {state: 'read', at: new Date(2026, 5, 10).toISOString(), not_after: new Date(2026, ...date).toISOString()}});
+const unread = (state, why) => ({tls: {state, why, at: null}});
 const said = [
   [at(5, 15, 9), 'Ended today', 'hot'], [at(5, 14, 23), 'Ended yesterday', 'hot'], [at(5, 5), 'Ended 10 days ago', 'hot'],
   [at(5, 15, 20), 'Ends today', 'warn'], [at(5, 16, 1), '1 day left', 'warn'], [at(6, 15, 11), '30 days left', 'warn'],
   [at(6, 15, 13), '30 days left', ''], [at(7, 24), '70 days left', ''],
-  [{tls_state: 'read', tls_not_after: null}, 'End not known', 'soft'], [{tls_state: 'none'}, 'Not encrypted', 'soft'],
-  [{tls_state: 'silent'}, 'Not read', 'soft'], [{tls_state: 'unknown'}, 'Not read', 'soft'], [{}, 'Not read', 'soft'],
+  [unread('none', ''), 'Not encrypted', 'soft'], [unread('silent', 'no_answer'), 'Not read', 'soft', 'No answer'],
+  [unread('unknown', 'no_scan'), 'Not read', 'soft', 'No scan yet'], [unread('unknown', 'failed'), 'Not read', 'soft', 'The check failed'],
+  [unread('unknown', 'old_scan'), 'Not read', 'soft', 'Older scan'], [unread('unknown', 'no_website'), 'Not read', 'soft', 'No website seen'],
+  [unread('unknown', 'unreadable'), 'Not read', 'soft', 'Not readable'],
 ];
-for (const [row, text, tone] of said) assert.deepEqual(ends(row, now), {text, tone});
+for (const [row, text, tone, about = ''] of said) assert.deepEqual(ends(row, now), {text, tone, about});
+// When it was read, if that was more than a week ago
+const readOn = (day) => ends({tls: {...at(7, 24).tls, at: new Date(2026, 5, day, 9).toISOString()}}, now);
+assert.deepEqual([readOn(8), readOn(6)], [{text: '70 days left', tone: '', about: ''}, {text: '70 days left', tone: '', about: 'Read 9 days ago'}]);
 """
         done = subprocess.run(['node', '--input-type=module', '-', (UI / 'search.js').as_uri(),
                                (UI / 'place.js').as_uri()], input=script, capture_output=True, text=True)

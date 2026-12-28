@@ -13,16 +13,16 @@ const { servicesView } = await import(`${ui}/services.js`);
 
 const ALL = Array.from({ length: 240 }, (_, n) => ({
   host: `h${n >> 1}.corp.test`, port: n % 2 ? 443 : 22, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, url: n % 2 ? "https://x.test/" : "", title: "", status: n % 2 ? 200 : null,
-  src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
+  src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], tls: { state: "unknown", why: "no_website", at: null }, score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
 const sent = [];
-let waiting = null, broken = false, never = false;
+let waiting = null, broken = false, never = false, extra = [];
 const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech[0]?.name === v : !r.tech.length)))
-  && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
+  && !p.has("cert") && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
 function reply(path, p) {
   const rows = fits(p), from = Number(p.get("offset") || 0);
   if (never) return { rows: [], total: 0, hosts: 0, groups: [], scanned: null };
-  if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "host", "web", "port", "tag"] };
+  if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "host", "web", "port", "tag", ...extra] };
   if (path.endsWith("/groups")) {
     const some = rows.filter((r) => r.tech.length).length;
     return { groups: [{ value: null, count: rows.length - some, score: 0 }, ...(some ? [{ value: "nginx", count: some, score: 0 }] : [])] };
@@ -83,6 +83,25 @@ await press("Show 50 more");
 assert.equal(rows().length, 100);
 assert.equal(lists().at(-1).p.get("offset"), "50");
 
+// Certificates: each state in its words. Nobody read any, so the quick filter would say 0 of what nobody knows.
+const kept = ALL.map((r) => r.tls), states = [["none", ""], ["silent", "no_answer"], ["read", "", new Date(Date.now() - 36e5).toISOString()]];
+states.forEach(([state, why, not_after], n) => (ALL[n].tls = { state, why, at: new Date().toISOString(), not_after }));
+await draw();
+assert.deepEqual(main.querySelectorAll("tbody .c-cert").slice(0, 4).map((td) => td.textContent.replace(/today|yesterday/, "x")), ["Not encrypted", "Not readNo answer", "Ended x", "Not readNo website seen"]);
+assert.ok(find("button", "Certificate ends soon").hidden);
+extra = ["issuer", "cert"];
+await draw();
+await press("Certificate ends soon");
+assert.deepEqual(lists().at(-1).p.getAll("cert"), ["soon"]);
+await press("Clear all");
+await press("Certificate", "th button");
+assert.deepEqual([lists().at(-1).p.get("sort"), lists().at(-1).p.get("way")], ["cert", "up"]);
+await press("Priority", "th button");
+extra = [];
+ALL.forEach((r, n) => (r.tls = kept[n]));
+await draw();
+await press("Show 50 more");
+
 // Selecting. A new filter starts again at page 1, and nothing is selected any more.
 ticks()[0].click();
 ticks()[1].click();
@@ -94,7 +113,7 @@ assert.deepEqual([lists().length, lists()[0].p.has("offset"), lists()[0].p.get("
 assert.deepEqual([rows().length, title(), bar().hidden, keep.picked.size], [50, "120 of 240 services", true, 0]);
 assert.ok(rows().every((name) => name.endsWith(":22")));
 // The list, and one count for each quick filter. What doesn't depend on the filters isn't asked for again.
-assert.ok(sent.length <= 6 && !sent.some((it) => it.path.endsWith("/known")), sent.map((it) => it.path).join());
+assert.ok(sent.length <= 7 && !sent.some((it) => it.path.endsWith("/known")), sent.map((it) => it.path).join());
 await press("Clear all");
 
 // "Show 50 more" while the list is busy counts, and it is the new list that gets longer

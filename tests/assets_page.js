@@ -16,12 +16,15 @@ const { inboxCount, inboxView } = await import(`${ui}/operations.js`);
 const WWW = "www.corp.test", SIX = "2001:db8::7", DAYS = { first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z" };
 const mine = (state, more) => ({ state, score: 40, review: false, why: [], tags: [], tracked: false, scope: "inside", left_out: "", seed: false, ...more });
 const asset = (host, about, more) => ({ host, ips: [], ports: [], sites: [], tech: [], open_issues: 0, top_score: 0, new: false, listed: false, path: [], cloud: null, ...DAYS, mine: about, ...more });
-const site = (url, title, code, src = "") => ({ url, title, status: code, src });
-const SITES = [site("https://www.corp.test/", "Shop", 200, "/shop.jpeg"), site("http://www.corp.test:443/", "Bad request", 400)];
-const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, ...DAYS, ...more });
+const site = (url, title, code, src = "", redirect = "", server = "") => ({ url, title, status: code, src, redirect, server });
+const SITES = [site("https://www.corp.test/", "Shop", 200, "/shop.jpeg", "/login", "nginx/1.24"), site("http://www.corp.test:443/", "Bad request", 400)];
+const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, cname: [], redirect: "", server: "", protocols: null, tls: { state: "unknown", why: "no_website", at: null }, ...DAYS, ...more });
+const inDays = (days) => new Date(Date.now() + days * 864e5).toISOString();
+const noon = (days) => { const at = new Date(); return new Date(at.getFullYear(), at.getMonth(), at.getDate() + days, 12).toISOString(); };
+const tls = (more) => ({ state: "read", why: "", at: inDays(-9), host: WWW, port: 443, issuer: "Example CA", subject: WWW, names: Array.from({ length: 12 }, (_, n) => `n${n}.corp.test`), more_names: 20, not_before: "2025-12-01T12:00:00Z", not_after: noon(20), self_signed: false, sha256: "a".repeat(64), ...more });
 const ROWS = [
-  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, tech: [{ name: "nginx", version: "1.24" }], host_tech: [{ name: "openssh", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70 }),
-  service(WWW, 8443), service(SIX, 8080), service("gone.corp.test", 22),
+  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, tech: [{ name: "nginx", version: "1.24" }], host_tech: [{ name: "openssh", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70, tls: tls(), cname: ["shop.cdn.test", "edge.cdn.test"], protocols: { version: "tls13", versions: ["tls10", "tls13"] } }),
+  service(WWW, 8443), service(SIX, 8080, { cname: null, tls: tls({ self_signed: true, names: [], more_names: undefined, not_after: "2025-12-24T12:00:00Z", at: inDays(-1) }) }), service("gone.corp.test", 22),
 ];
 const issue = (id, host, port, title, status = "open") => ({ id, host, port, status, score: { value: 50 }, playbook: { title }, name: title });
 const fresh = () => ({
@@ -54,7 +57,7 @@ globalThis.fetch = async (address, { method, body } = {}) => {
   }
   if (path === "/services/known") return { ok: true, json: async () => ({ total: ROWS.length, groups: ["host"] }) };
   if (method === "POST") return { ok: true, json: async () => ({}) };
-  const rows = ROWS.filter((r) => (!p.has("picture") || r.src) && (!p.has("q") || r.host.includes(p.get("q"))));
+  const rows = ROWS.filter((r) => (!p.has("picture") || r.src) && (!p.has("sha256") || r.tls.sha256 === p.get("sha256")) && (!p.has("q") || r.host.includes(p.get("q"))));
   return { ok: true, json: async () => ({ rows: rows.slice(Number(p.get("offset") || 0)).slice(0, Number(p.get("limit"))), total: rows.length, hosts: rows.length, scanned: DAYS.last_seen }) };
 };
 
@@ -183,13 +186,20 @@ assert.ok(sections().find((el) => el.open).textContent.startsWith("Only in your 
 
 await start();
 await press("[data-row]", "www.corp.test:443");
-assert.equal(sent.at(-1).path, "/services/www.corp.test/443");
+assert.equal(sent.at(-2).path, "/services/www.corp.test/443");
+assert.deepEqual([sent.at(-1).path, sent.at(-1).p.get("sha256")], ["/services", "a".repeat(64)]);
 let text = sheet().textContent;
 for (const part of ["www.corp.test:443", "Shop", "https://www.corp.test/", "200 OK", "http://www.corp.test:443/", "400 Bad request", "192.0.2.1", "AWS, eu-1", "nginx 1.24",
-  "On this address", "openssh", "1 open issue", "Exposed .git", "No DMARC", "Verified as yours", "Berlin", "Points at an address nobody holds", "Only shows a parking page.", ":8443", "Admin", "Found through", "First seen"])
+  "On this address", "openssh", "1 open issue", "Exposed .git", "No DMARC", "Verified as yours", "Berlin", "Points at an address nobody holds", "Only shows a parking page.", ":8443", "Admin", "Found through", "First seen",
+  "20 days left", "Read 9 days ago", "IssuerExample CA", "n9.corp.test2 more", "20 more names weren't kept", "AcceptsTLS 1.0, TLS 1.3", "Alias ofshop.cdn.test→ edge.cdn.test", "Sends you on to /login", "nginx/1.24", "The same certificate on[2001:db8::7]:8080"])
   assert.ok(text.includes(part), `"${part}" is not in ${text}`);
-assert.ok(!text.includes("Zone transfer") && !/certificate|label|history/i.test(text), text);
+assert.ok(!text.includes("Zone transfer") && !/label|history|signed by itself/i.test(text), text);
 assert.equal(sheet().querySelector("img").getAttribute("src"), "/shop.jpeg");
+assert.ok(!sheet().querySelectorAll("a").some((a) => a.textContent.includes("login"))); // a server's text, not a link
+await press("dialog .row", "[2001:db8::7]:8080", document.body); // the certificate they share
+assert.ok(sheet().querySelector("h2").textContent === "[2001:db8::7]:8080");
+await close();
+await press("[data-row]", "www.corp.test:443");
 await press("dialog button", "50No DMARC", document.body);
 assert.deepEqual([opened, sheet()], [["i2"], null]);
 
@@ -199,6 +209,7 @@ await press("dialog .row", "50:8443", document.body);
 assert.equal(sent.at(-1).path, "/services/www.corp.test/8443");
 text = sheet().textContent;
 assert.ok(text.includes("No website seen") && text.includes("Not known") && !text.includes("None recognised"), text);
+assert.ok(text.includes("CertificateNot readCertificates are read on") && !text.includes("Alias") && !text.includes("Sends you on"), text);
 assert.ok(!text.includes("On this address"));
 sheet().querySelector("button").focus();
 await draw(); // a refresh replaces the row that was pressed
@@ -207,7 +218,8 @@ assert.ok(document.activeElement === find("[data-row]", "www.corp.test:443")); /
 
 // IPv6, a service that is gone by now, one whose host no scan at hand has, and an answer that fails
 await press("[data-row]", "[2001:db8::7]:8080");
-assert.equal(sent.at(-1).path, "/services/2001%3Adb8%3A%3A7/8080");
+assert.equal(sent.at(-2).path, "/services/2001%3Adb8%3A%3A7/8080");
+assert.ok(/CertificateEnded \d+ days agoEnded/.test(sheet().textContent) && sheet().textContent.includes("Signed by itself") && sheet().textContent.includes("Their order isn't known"), sheet().textContent);
 assert.ok(sheet().querySelector("h2").textContent === "[2001:db8::7]:8080" && sheet().textContent.includes("NetworkNot known") && !sheet().textContent.includes("Found through"));
 await close();
 await press("[data-row]", "gone.corp.test:22");
