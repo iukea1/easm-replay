@@ -9,7 +9,7 @@ import { fill, h, keyed, keyedAt, plural, scoreMark, toast } from "./ui.js";
 import { RETIRE, assetSheet, mark, needsReview, shot } from "./views.js";
 
 export const tabs = (target, on) => h("nav", { class: "parts", "aria-label": "Assets" },
-  [["Inventory", "assets"], ["Screenshots", "assets", "screenshots"], ["Companies", "companies"], ["Coverage", "coverage"]].map(([label, ...where]) =>
+  [["Inventory", "assets"], ["Screenshots", "assets", "screenshots"], ["History", "assets", "history"], ["Companies", "companies"], ["Coverage", "coverage"]].map(([label, ...where]) =>
     h("a", { href: link(target, ...where), "data-key": `tab ${label}`, "aria-current": label === on ? "page" : null }, label)));
 
 // Closing a drawer gives the focus back by itself, unless a refresh has replaced what was pressed.

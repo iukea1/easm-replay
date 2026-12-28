@@ -2,7 +2,7 @@
 
 import { get, post } from "./api.js";
 import { X, can } from "./place.js";
-import { HOSTS, hostsOf, id, keep, query } from "./search.js";
+import { ALL_SERVICES, HOSTS, hostsOf, id, keep, query } from "./search.js";
 import { choice, dialog, field, form, h, keyed, plural, sure, toast } from "./ui.js";
 
 // The services that are on the page now, also those in open groups
@@ -61,7 +61,7 @@ export function selection(s, body, { refresh, back }) {
     const rows = chosenRows(), { hosts, text } = hostsOf(rows), on = plural(hosts.length, "host");
     let all = 0;
     for (let n = 0; n < hosts.length; n += HOSTS) {
-      const asked = query({ filters: { host: hosts.slice(n, n + HOSTS) }, limit: 1 });
+      const asked = query({ filters: { host: hosts.slice(n, n + HOSTS), gone: ALL_SERVICES }, limit: 1 });
       all += (await get(`${X(target)}/services?${asked}`)).total;
     }
     const others = Math.max(0, all - rows.length);

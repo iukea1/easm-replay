@@ -328,6 +328,18 @@ def known_services(member: Viewer, target: Target, request: Request):
         return services.known(conn, member.tenant, target)
 
 
+@tenant_routes.get('/targets/{target}/services/changes')
+def service_changes(member: Viewer, target: Target, request: Request,
+                    offset: Annotated[int, Query(ge=0, le=BIGINT)] = 0,
+                    limit: Annotated[int, Query(ge=1, le=services.MOST_ROWS)] = 50):
+    filters = _filters(request, 'offset', 'limit')
+    _ready(request, member, target)
+    with _inventory(request, member) as conn:
+        found = services.changes(conn, member.tenant, target, filters, offset, limit)
+        found['scanned'] = state.last_scan(conn, member.tenant, target)
+    return _send(request, found)
+
+
 @tenant_routes.get('/targets/{target}/services.csv')
 def export_services(member: Viewer, target: Target, request: Request, sort: str = 'priority', way: str | None = None):
     filters = _filters(request, 'sort', 'way')

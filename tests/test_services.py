@@ -367,6 +367,25 @@ class Finding(Case):
             self.assertEqual(len(list(services.every(self.conn, self.t, "corp", {"gone": ["yes", "no"]}))), 3)
         self.assertEqual(services.one(self.conn, self.t, "corp", "a.corp.test", 443)["seen"], "gone")
 
+    def test_changes_of_all_services_newest_first(self):
+        def change(day, what="title", **more):
+            return {"at": f"2026-01-{day}T00:00:00Z", "what": what, "before": "a", "after": "b", "sure": True, **more}
+        self.three({"seen": "gone", "title": "Shop", "changes": [change("12", "service"), change("10")]},
+                   {"changes": [change("12", "status"), change("12"), change("11", sure=False)]}, {})
+
+        def told(offset=0, limit=50, **filters):
+            found = services.changes(self.conn, self.t, "corp", filters, offset, limit)
+            return [(r["host"][0], r["at"][8:10], r["what"], r["sure"]) for r in found["rows"]], found["total"]
+        every = [("a", "12", "service", True), ("b", "12", "status", True), ("b", "12", "title", True),
+                 ("b", "11", "title", False), ("a", "10", "title", True)]
+        self.assertEqual(told(gone=["yes", "no"]), (every, 5))
+        self.assertEqual(told(gone=["yes", "no"], offset=2, limit=2), (every[2:4], 5))
+        self.assertEqual(told(gone=["yes", "no"], offset=9), ([], 5))
+        self.assertEqual(told(), (every[1:4], 3))  # as the list, which leaves gone ones out
+        self.assertEqual(told(q=["shop"], gone=["yes"]), ([every[0], every[4]], 2))
+        found = services.changes(self.conn, self.t, "corp", {"gone": ["yes"]})["rows"][0]
+        self.assertEqual(found, {"host": "a.corp.test", "port": 443, "title": "Shop", "seen": "gone", **change("12", "service")})
+
     def test_what_people_have_touched(self):
         self.three({"tracked": True}, {"tracked": False}, {})
         self.check("tracked", ("yes", [A]), ("", [B, C]), (["yes", ""], [A, B, C]))

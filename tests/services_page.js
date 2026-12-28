@@ -15,14 +15,20 @@ const ALL = Array.from({ length: 240 }, (_, n) => ({
   host: `h${n >> 1}.corp.test`, port: n % 2 ? 443 : 22, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, url: n % 2 ? "https://x.test/" : "", title: "", status: n % 2 ? 200 : null,
   src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
+const GONE = [0, 1, 2].map((n) => ({ ...ALL[2 * n + 1], host: `old${n >> 1}.corp.test`, port: 8000 + n, title: "Old shop", score: n ? 0 : 70, seen: "gone", seen_why: "", changes: [{ at: "2026-01-02T00:00:00Z", what: "service", before: "here", after: "gone", sure: true }] }));
+let left = []; // of the gone ones, those that this target has
 const sent = [];
 let waiting = null, broken = false, never = false;
-const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech[0]?.name === v : !r.tech.length)))
+const fits = (p) => [...(!p.has("gone") || p.getAll("gone").includes("no") ? ALL : []), ...(p.getAll("gone").includes("yes") ? left : [])].filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech[0]?.name === v : !r.tech.length)))
   && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
 function reply(path, p) {
   const rows = fits(p), from = Number(p.get("offset") || 0);
   if (never) return { rows: [], total: 0, hosts: 0, groups: [], scanned: null };
   if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "host", "web", "port", "tag"] };
+  if (path.endsWith("/groups") && p.get("by") === "priority") {
+    const high = rows.filter((r) => r.score).length;
+    return { groups: [{ value: "high", count: high, score: 70 }, { value: null, count: rows.length - high, score: 0 }].filter((g) => g.count) };
+  }
   if (path.endsWith("/groups")) {
     const some = rows.filter((r) => r.tech.length).length;
     return { groups: [{ value: null, count: rows.length - some, score: 0 }, ...(some ? [{ value: "nginx", count: some, score: 0 }] : [])] };
@@ -93,8 +99,9 @@ await press("Not a website");
 assert.deepEqual([lists().length, lists()[0].p.has("offset"), lists()[0].p.get("limit"), lists()[0].p.get("web")], [1, false, "50", "no"]);
 assert.deepEqual([rows().length, title(), bar().hidden, keep.picked.size], [50, "120 of 240 services", true, 0]);
 assert.ok(rows().every((name) => name.endsWith(":22")));
-// The list, and one count for each quick filter. What doesn't depend on the filters isn't asked for again.
-assert.ok(sent.length <= 6 && !sent.some((it) => it.path.endsWith("/known")), sent.map((it) => it.path).join());
+// The list, one count for each quick filter, and one of those that are gone. What doesn't depend on the filters isn't
+// asked for again.
+assert.ok(sent.length <= 7 && !sent.some((it) => it.path.endsWith("/known")), sent.map((it) => it.path).join());
 await press("Clear all");
 
 // "Show 50 more" while the list is busy counts, and it is the new list that gets longer
@@ -248,6 +255,75 @@ all.click();
 assert.equal(keep.picked.size, 0);
 await press("Services");
 assert.equal(rows().length, 50);
+
+// Gone ones are not in the list. It says how many there are, on how many hosts, and that some have open issues.
+const missing = () => main.querySelector(".gone");
+assert.ok(missing().hidden);
+left = GONE;
+await draw();
+assert.equal(title(), "240 services on 120 hosts");
+assert.ok(missing().textContent.startsWith("3 gone services on 2 hosts aren't in this list, 1 of them with open issues."), missing().textContent);
+assert.ok(!rows().some((name) => name.startsWith("old")));
+await keepsFocus("Show them");
+sent.length = 0;
+find("button", "Show them").focus();
+await press("Show them");
+assert.deepEqual([keep.filters, lists()[0].p.getAll("gone"), title(), missing().hidden], [{ gone: ["yes"] }, ["yes"], "3 gone services on 2 hosts", true]);
+assert.deepEqual(rows(), ["old0.corp.test:8000", "old0.corp.test:8001", "old1.corp.test:8002"]);
+assert.ok(document.activeElement !== document.body); // that button is gone
+assert.ok(main.querySelector("tbody .c-name").textContent.includes("Gone")); // in words, not by a colour
+assert.ok(!sent.some((it) => it.path.endsWith("/groups"))); // they are all there, so nothing is missing
+assert.ok(find(".chip", "Only gone services"));
+main.querySelectorAll("[data-pick]")[0].click();
+sent.length = 0;
+await press("Not ours");
+assert.ok(document.querySelector("dialog").textContent.includes("1 more service there"), document.querySelector("dialog").textContent); // the answer covers gone ones too
+document.querySelector("dialog").dismiss();
+await settle();
+find("button", "Clear all").click();
+await settle();
+assert.equal(title(), "240 services on 120 hosts");
+
+// The number is of those that fit, and the only one there is
+type("old1");
+await new Promise((run) => setTimeout(run, 220));
+await settle();
+assert.ok(missing().textContent.startsWith("1 gone service on 1 host isn't in this list. "), missing().textContent);
+assert.ok(main.querySelector(".empty").textContent.includes("No match"));
+await press("Clear all");
+const here = ALL.splice(0);
+await draw();
+assert.ok(main.querySelector(".empty").textContent.includes("Nothing is there any more"), main.querySelector(".empty").textContent);
+ALL.push(...here);
+broken = true;
+await draw();
+assert.ok(missing().hidden || missing().textContent.startsWith("3 gone")); // never a number of another question
+broken = false;
+left = [];
+await draw();
+assert.ok(missing().hidden);
+
+// One that a scan could not see stays in the list, and says why
+ALL[1].seen = "unseen";
+ALL[1].seen_why = "http failed";
+await draw();
+assert.equal(rows().length, 50);
+assert.ok(main.querySelectorAll("tbody .c-name")[1].textContent.includes("Not seen http failed"), main.querySelectorAll("tbody .c-name")[1].textContent);
+assert.ok(!/Gone|Not seen/.test(main.querySelectorAll("tbody .c-name")[0].textContent));
+
+// When: one date at a time, each 7, 30 or 90 days back
+await press("Any time");
+assert.deepEqual(main.querySelectorAll(".pop button").map((b) => b.textContent), ["Any time", ...["First seen", "Changed", "Last seen"].flatMap((what) => [7, 30, 90].map((n) => `${what} in ${n} days`))]);
+await press("Changed in 30 days", ".pop button");
+assert.deepEqual(keep.filters, { changed_since: ["30"] });
+await press("Changed in 30 days", '[data-key="time"]');
+assert.equal(main.querySelectorAll(".pop button").filter((b) => b.getAttribute("aria-current")).length, 1);
+await press("Last seen in 7 days", ".pop button");
+assert.deepEqual(keep.filters, { seen_since: ["7"] });
+assert.equal(lists().at(-1).p.get("seen_since"), new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10));
+await press("Last seen in 7 days", ".chip button"); // opens the menu it came from
+await press("Any time", ".pop button");
+assert.deepEqual(keep.filters, {});
 
 // The menu: values with counts from /groups, without the filter's own values
 await press("Add filter");

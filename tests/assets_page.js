@@ -6,9 +6,10 @@ import { document } from "./fake_dom.js";
 
 const ui = process.argv[2];
 const { enter } = await import(`${ui}/place.js`);
-const { change, keep, matches, showSection } = await import(`${ui}/search.js`);
+const { change: ask, keep, matches, showSection } = await import(`${ui}/search.js`);
 const { servicesView } = await import(`${ui}/services.js`);
 const { screenshotsView } = await import(`${ui}/assets.js`);
+const { historyView } = await import(`${ui}/service_history.js`);
 const { inboxCount, inboxView } = await import(`${ui}/operations.js`);
 
 // ---- one target with a host of each kind ----
@@ -18,10 +19,16 @@ const mine = (state, more) => ({ state, score: 40, review: false, why: [], tags:
 const asset = (host, about, more) => ({ host, ips: [], ports: [], sites: [], tech: [], open_issues: 0, top_score: 0, new: false, listed: false, path: [], cloud: null, ...DAYS, mine: about, ...more });
 const site = (url, title, code, src = "") => ({ url, title, status: code, src });
 const SITES = [site("https://www.corp.test/", "Shop", 200, "/shop.jpeg"), site("http://www.corp.test:443/", "Bad request", 400)];
-const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, ...DAYS, ...more });
+const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], seen: "here", seen_why: "", changes: [], changed_at: null, issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, ...DAYS, ...more });
+const change = (at, what, before, after, sure = true) => ({ at, what, before, after, sure });
+const TOLD = [
+  change("2026-01-05T00:00:00Z", "status", "404", "200"), change("2026-01-05T00:00:00Z", "software", "nginx 1.14", "nginx 1.24", false), change("2026-01-04T00:00:00Z", "software", "", "PHP 8.1"),
+  change("2026-01-04T00:00:00Z", "software", "jQuery 1.8", ""), change("2026-01-03T00:00:00Z", "title", "Old <b>shop</b>", "Shop"), change("2026-01-03T00:00:00Z", "service", "gone", "here"),
+  change("2026-01-02T00:00:00Z", "ips", "192.0.2.7", "192.0.2.1"), change("2026-01-02T00:00:00Z", "issuer", "Seed CA", "Other CA"), change("2026-01-02T00:00:00Z", "fingerprint", "aa", "bb"),
+];
 const ROWS = [
-  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, tech: [{ name: "nginx", version: "1.24" }], host_tech: [{ name: "openssh", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70 }),
-  service(WWW, 8443), service(SIX, 8080), service("gone.corp.test", 22),
+  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, changes: TOLD, tech: [{ name: "nginx", version: "1.24" }], host_tech: [{ name: "openssh", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70 }),
+  service(WWW, 8443, { seen: "unseen", seen_why: "http failed" }), service(SIX, 8080, { seen: "gone", changes: [change("2026-01-02T00:00:00Z", "service", "here", "gone")] }), service("gone.corp.test", 22),
 ];
 const issue = (id, host, port, title, status = "open") => ({ id, host, port, status, score: { value: 50 }, playbook: { title }, name: title });
 const fresh = () => ({
@@ -42,6 +49,7 @@ const fresh = () => ({
 
 const sent = [];
 let broken = false, hold = null;
+let told = ROWS.flatMap(({ host, port, title, seen, changes }) => changes.map((one) => ({ host, port, title, seen, ...one }))).sort((a, b) => (a.at < b.at) - (a.at > b.at));
 globalThis.fetch = async (address, { method, body } = {}) => {
   const url = new URL(address, "http://x"), path = url.pathname.split("/corp")[1], p = url.searchParams;
   sent.push({ method, path, p, body: body && JSON.parse(body) });
@@ -51,6 +59,10 @@ globalThis.fetch = async (address, { method, body } = {}) => {
   if (one) {
     const row = ROWS.find((r) => r.host === decodeURIComponent(one[1]) && r.port === Number(one[2]) && r.host !== "gone.corp.test");
     return row ? { ok: true, json: async () => row } : { ok: false, status: 404, json: async () => ({ error: "not_found", message: "There is no such service." }) };
+  }
+  if (path === "/services/changes") {
+    const from = Number(p.get("offset") || 0), all = told.filter((c) => !p.has("q") || c.host.includes(p.get("q")));
+    return { ok: true, json: async () => ({ rows: all.slice(from, from + Number(p.get("limit"))), total: all.length, scanned: DAYS.last_seen }) };
   }
   if (path === "/services/known") return { ok: true, json: async () => ({ total: ROWS.length, groups: ["host"] }) };
   if (method === "POST") return { ok: true, json: async () => ({}) };
@@ -188,8 +200,13 @@ let text = sheet().textContent;
 for (const part of ["www.corp.test:443", "Shop", "https://www.corp.test/", "200 OK", "http://www.corp.test:443/", "400 Bad request", "192.0.2.1", "AWS, eu-1", "nginx 1.24",
   "On this address", "openssh", "1 open issue", "Exposed .git", "No DMARC", "Verified as yours", "Berlin", "Points at an address nobody holds", "Only shows a parking page.", ":8443", "Admin", "Found through", "First seen"])
   assert.ok(text.includes(part), `"${part}" is not in ${text}`);
-assert.ok(!text.includes("Zone transfer") && !/certificate|label|history/i.test(text), text);
+assert.ok(!text.includes("Zone transfer") && !/label|history/i.test(text), text);
 assert.equal(sheet().querySelector("img").getAttribute("src"), "/shop.jpeg");
+// What changed, the newest first, each in words. Texts of a page stay texts.
+const log = sheet().querySelectorAll(".log li").map((el) => el.querySelector("span").textContent);
+assert.deepEqual(log, ["Status 404 Not found → 200 OK", "Technology nginx 1.14 → nginx 1.24 Seen once", "Technology PHP 8.1 is new", "Technology jQuery 1.8 is no longer seen", "Page title Old <b>shop</b> → Shop",
+  "Back again", "Address 192.0.2.7 → 192.0.2.1", "Certificate issuer Seed CA → Other CA", "Another certificate"]);
+assert.ok(!/Gone|Not seen/.test(text));
 await press("dialog button", "50No DMARC", document.body);
 assert.deepEqual([opened, sheet()], [["i2"], null]);
 
@@ -198,6 +215,7 @@ await press("[data-row]", "www.corp.test:443");
 await press("dialog .row", "50:8443", document.body);
 assert.equal(sent.at(-1).path, "/services/www.corp.test/8443");
 text = sheet().textContent;
+assert.ok(text.includes("Not seen") && text.includes("http failed") && text.includes("No change seen so far"), text);
 assert.ok(text.includes("No website seen") && text.includes("Not known") && !text.includes("None recognised"), text);
 assert.ok(!text.includes("On this address"));
 sheet().querySelector("button").focus();
@@ -208,7 +226,7 @@ assert.ok(document.activeElement === find("[data-row]", "www.corp.test:443")); /
 // IPv6, a service that is gone by now, one whose host no scan at hand has, and an answer that fails
 await press("[data-row]", "[2001:db8::7]:8080");
 assert.equal(sent.at(-1).path, "/services/2001%3Adb8%3A%3A7/8080");
-assert.ok(sheet().querySelector("h2").textContent === "[2001:db8::7]:8080" && sheet().textContent.includes("NetworkNot known") && !sheet().textContent.includes("Found through"));
+assert.ok(sheet().querySelector("h2").textContent === "[2001:db8::7]:8080" && sheet().textContent.includes("NetworkNot known") && sheet().textContent.includes("Gone. A scan looked for it") && !sheet().textContent.includes("Found through"));
 await close();
 await press("[data-row]", "gone.corp.test:22");
 assert.ok(sheet().textContent.includes("no longer in the list") && sheet().textContent.includes("nothing more is known"), sheet().textContent);
@@ -237,17 +255,17 @@ await start();
 await draw(screenshotsView);
 assert.equal(sent.at(-1).p.get("picture"), "yes");
 assert.equal(main.querySelector("h1").textContent, "1 screenshot");
-assert.deepEqual(main.querySelectorAll(".parts a").map((a) => [a.textContent, a.getAttribute("aria-current")]), [["Inventory", null], ["Screenshots", "page"], ["Companies", null], ["Coverage", null]]);
+assert.deepEqual(main.querySelectorAll(".parts a").map((a) => [a.textContent, a.getAttribute("aria-current")]), [["Inventory", null], ["Screenshots", "page"], ["History", null], ["Companies", null], ["Coverage", null]]);
 await press(".grid button", "70www.corp.test:443");
 assert.ok(sheet().textContent.includes("Exposed .git"));
 await close();
-change({ q: "2001" });
+ask({ q: "2001" });
 await draw(screenshotsView);
 assert.ok(main.textContent.includes("No picture fits"));
 // What was filtered is no answer about all of them: not while they are read, and not after an error
 const claims = () => [/\d+ screenshot|No scan has taken/.test(main.textContent), main.querySelectorAll(".grid button").length];
 for (const q of ["2001", "www"]) {
-  change({ q });
+  ask({ q });
   await draw(screenshotsView);
   hold = [];
   await press("button", "Show all pictures");
@@ -272,5 +290,52 @@ assert.ok(main.textContent.includes("The service is busy."));
 broken = false;
 await press("button", "Try again");
 assert.equal(main.querySelectorAll(".grid button").length, 1);
+
+// ---- the history: what changed on all services, gone ones too ----
+
+const items = () => main.querySelectorAll(".rows .row").map((el) => el.textContent);
+await start();
+await draw(historyView);
+assert.deepEqual(sent.at(-1).p.getAll("gone"), ["yes", "no"]);
+assert.ok(!sent.at(-1).p.has("sort"));
+assert.equal(main.querySelector("h1").textContent, "10 changes");
+assert.equal(main.querySelectorAll(".parts a").find((a) => a.getAttribute("aria-current")).textContent, "History");
+assert.equal(main.querySelectorAll("h2").length, 4); // one for each day
+assert.deepEqual([items().length, items()[0]], [5, "www.corp.test:443Status 404 Not found → 200 OKTechnology nginx 1.14 → nginx 1.24 Seen once"]); // one scan, one service, one entry
+assert.ok(items().some((text) => text.startsWith("[2001:db8::7]:8080Gone")));
+find("button", "[2001:db8::7]:8080").focus();
+await draw(historyView);
+assert.ok(document.activeElement === find("button", "[2001:db8::7]:8080")); // a refresh keeps the focus
+await press("button", "[2001:db8::7]:8080");
+assert.ok(sheet().textContent.includes("Gone. A scan looked for it"));
+await close();
+ask({ q: "2001" });
+await draw(historyView);
+assert.deepEqual([main.querySelector("h1").textContent, items().length, main.textContent.includes("Only those")], ["1 change", 1, true]);
+ask({ q: "nowhere" });
+await draw(historyView);
+assert.ok(main.textContent.includes("No change fits."));
+await press("button", "Show all changes");
+assert.deepEqual([keep.q, items().length], ["", 5]);
+const few = told;
+told = Array.from({ length: 70 }, (_, n) => ({ host: `h${n}.corp.test`, port: 443, title: "", seen: "here", ...change("2026-01-02T00:00:00Z", "title", "A", "B") }));
+await draw(historyView);
+assert.equal(items().length, 50);
+find("button", "Show 20 more").focus();
+await press("button", "Show 20 more");
+assert.deepEqual([items().length, main.querySelectorAll("h2").length, document.activeElement.textContent], [70, 1, "h50.corp.test:443"]);
+await draw(historyView);
+assert.equal(items().length, 70);
+told = [];
+await draw(historyView);
+assert.ok(main.textContent.includes("No scan has seen a change yet."));
+told = few;
+broken = true;
+enter("acme", "analyst");
+await draw(historyView);
+assert.ok(main.textContent.includes("The service is busy."));
+broken = false;
+await press("button", "Try again");
+assert.equal(items().length, 5);
 
 process.exit(); // without waiting until the last toast is gone

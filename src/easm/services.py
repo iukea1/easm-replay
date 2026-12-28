@@ -317,6 +317,17 @@ def known(conn, t, target):
     return {"total": total, "groups": [name for name, found in zip(GROUPS, has, strict=True) if found]}
 
 
+def changes(conn, t, target, filters, offset=0, limit=50):
+    """One page of what changed on the services that fit, the newest first, and how many changes there are."""
+    sql, params = where(t, target, filters)
+    told = f"FROM services, jsonb_array_elements(body->'changes') WITH ORDINALITY c(change, nth) WHERE {sql}"
+    total, = conn.execute(f"SELECT count(*) {told}", params).fetchone()
+    rows = conn.execute("SELECT jsonb_build_object('host', host, 'port', port, 'title', title, 'seen', body->'seen') || change "
+                        f"{told} ORDER BY (change->>'at')::timestamptz DESC, host, port, nth OFFSET %s LIMIT %s",
+                        [*params, min(max(offset, 0), total), min(max(limit, 0), MOST_ROWS)]).fetchall()
+    return {"rows": [row for row, in rows], "total": total}
+
+
 def one(conn, t, target, host, port):
     """The row of one service, or None."""
     found = conn.execute("SELECT body FROM services WHERE tenant=%s AND target=%s AND host=%s AND port=%s",

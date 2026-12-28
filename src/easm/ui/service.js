@@ -2,6 +2,7 @@
 // never said to be missing.
 
 import { get } from "./api.js";
+import { changeLog, standingText } from "./changes.js";
 import { trail } from "./issue.js";
 import { X } from "./place.js";
 import { named, runsAt, status, unresolved } from "./search.js";
@@ -30,6 +31,7 @@ export function serviceSheet(s, host, port, { openIssue, refresh, onclose }) {
   const about = (row) => {
     const pictured = row.sites.find((site) => site.src);
     return [
+      standingText(row),
       row.title || row.new ? h("p", { class: "soft" }, row.title, row.title && row.new ? " " : null, row.new ? h("b", { class: "mark" }, "New") : null) : null,
       pictured ? h("div", { class: "shot" }, shot(pictured.src, `Screenshot of ${pictured.url}`)) : soft(row.url ? "No picture of this website." : "No website seen on this port."),
       section(row.issues.length ? plural(row.issues.length, "open issue") : "Nothing open here",
@@ -39,6 +41,7 @@ export function serviceSheet(s, host, port, { openIssue, refresh, onclose }) {
       section("Network", facts([["IP address", row.ips.join(", ") || "No address"], ["Network", row.network ? [runsAt(row), row.network.region].filter(Boolean).join(", ") : "Not known"], ...(row.domain ? [["Domain", row.domain]] : [])])),
       section("Technologies", row.tech.length ? software(row.tech) : soft(row.url ? "None recognised" : "Not known")),
       row.host_tech.length ? section("On this address", software(row.host_tech), soft("Seen at the address, without a port.")) : null,
+      section("What changed", changeLog(row.changes)),
       h("div", { class: "meta" }, h("span", null, `First seen ${ago(row.first_seen)}`), h("span", null, `Last seen ${ago(row.last_seen)}`)),
     ];
   };

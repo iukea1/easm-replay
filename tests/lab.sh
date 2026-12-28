@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end test with the real BBOT: two customers sign in and scan a throwaway lab, each a part of it. One gets a
 # planted change between two scans and closes the finding, the other breaks a rule, disowns a server and pulls the
-# emergency stop. The lab's network has no way out, so no scan can leave this machine.
+# emergency stop. At the end a module breaks. The lab's network has no way out, so no scan can leave this machine.
 # Usage: tests/lab.sh    LAB_KEEP=1 leaves everything running, to look at it. Run it again to remove it.
 #
 # Every worktree has a lab of its own, named after its folder, so several can run at the same time. Each run first
@@ -412,6 +412,14 @@ answer() { # expected result, and the status the issue has afterwards
         holds "$state" "any(i['id'] == '$issue' and i['last_check']['result'] == '$1' and i['status'] == '$2' for i in it['issues'])"
 }
 
+service_is() { # Python expression about the service of tool.shop.test
+    api GET $at/services/tool.shop.test/8080 >"$files/service.json" && holds "$files/service.json" "$1"
+}
+lists_tool() { # query
+    api GET "$at/services${1:-}" >"$files/services.json" &&
+        holds "$files/services.json" "any(row['host'] == 'tool.shop.test' for row in it['rows'])"
+}
+
 lab_goes_on() {
     step "planting a forgotten staging server"
     page staging "Lab staging" "Staging, do not index"
@@ -491,6 +499,7 @@ shop_goes_on() {
     expect "a stopped server is no proof of a fix" answer unreachable open
     compose start old >/dev/null 2>&1
     api POST $at/assets '{"hosts": ["old.shop.test"], "mine": "no"}' >/dev/null
+    compose stop -t 1 tool >/dev/null 2>&1 # for the next scan, see below
     requests() { docker logs "$(compose ps -q old)" 2>&1 | grep -c ' "[A-Z]* /'; }
     asked="$(requests)"
     expect "the earlier scan asked that server" test "$asked" -gt 0
@@ -500,6 +509,9 @@ shop_goes_on() {
     expect "it says what it left out" holds "$state" "it['scans'][0]['left_out'] == {'count': 1, 'hosts': ['old.shop.test']}"
     expect "the report omits issues on the denied host" holds "$state" \
         "all(i['host'] != 'old.shop.test' for i in it['issues'])"
+    expect "the service of a server that was stopped is gone" service_is "it['seen'] == 'gone' and it['changes'][0]['after'] == 'gone'"
+    expect "the list leaves it out" refute lists_tool
+    expect "until somebody asks" lists_tool "?gone=yes"
     api POST $at/assets '{"hosts": ["old.shop.test"], "mine": ""}' >/dev/null
     api GET $at/state >"$state"
     expect "undo restores the issue without marking it fixed" holds "$state" \
@@ -559,6 +571,33 @@ nothing_left() { # container. No answer is no proof: it may be starting again
     return 1
 }
 together lab_goes_on shop_goes_on
+
+step "a scan with a broken module"
+# BBOT's module for websites, which gives up at the first address. Both scanners get it, as either may take the job.
+# Not as http.py: client.py lies in the same folder and would take it for Python's own.
+http="$(docker run --rm --network none --entrypoint python $project:scanner -c \
+    'import importlib.util as u; print(u.find_spec("bbot").submodule_search_locations[0] + "/modules/http.py")')"
+docker run --rm --network none --entrypoint cat $project:scanner "$http" >"$work/broken_module.py"
+cat >>"$work/broken_module.py" <<'END'
+
+
+async def _give_up(self, *events):
+    self.set_error_state("broken by the lab")
+
+
+http.handle_batch = _give_up
+END
+cat >"$work/broken.yaml" <<END
+services:
+  scanner: { volumes: ["$work/broken_module.py:$http:ro"] }
+  scanner2: { volumes: ["$work/broken_module.py:$http:ro"] }
+END
+compose -f "$work/broken.yaml" up -d --no-deps scanner scanner2 >"$work/up.txt" 2>&1 || { cat "$work/up.txt"; exit 1; }
+customer shopcorp
+scan
+expect "the scan ends all the same" holds "$job" "it['status'] == 'done'"
+expect "what it could not see is not gone" service_is "it['seen'] == 'unseen' and it['seen_why'] == 'http failed'"
+expect "and is in the list" lists_tool
 
 step "the page"
 customer labcorp

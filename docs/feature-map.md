@@ -104,6 +104,7 @@ Status, "new" and open counts are worked out when read. Promotion has to stop if
 | [Time Machine](analyst.md#explore-a-target-in-time-machine) | Rebuilds a target through the selected UTC day from finished scans, checks, issue decisions and ownership audit entries. Bookmarks are personal. Both interpretations use the active projection and current scoring code. |
 | [Fix durability](analyst.md#measure-fix-durability) | Tracks each verified fix through subsequent conclusive observations. Separates missing follow-up from immature fixes and groups repeated issues by name across teams and locations. |
 | [Assets](analyst.md#find-a-service-in-assets) | One row per host and port, kept in a table that is made again from the scans and people's answers. Tags and answers are for hosts. Hosts without a port, rejected ones and those only a cloud account knows stay in sections below the list. |
+| [History of services](analyst.md#what-is-gone-and-what-changed) | Told anew from the saved scans, comparing those of one profile. A service is gone only if a scan looked there with all that had found it before. Otherwise it is "not seen", with the reason. |
 | Coverage | A reference inventory lets analysts compare expected assets with what a scan discovered or was given. Importing the list grants no scan permission. |
 | Inbox | The worker evaluates shared watches against saved results, including overdue work and gaps in scan coverage. Read status is personal. Administrators can also send summaries to Slack for real targets. |
 

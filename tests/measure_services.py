@@ -46,6 +46,8 @@ def row(n):
         "first_seen": "2026-01-11T00:00:00Z", "last_seen": "2026-01-12T00:00:00Z", "tls_state": "read",
         "tls_not_after": f"2027-{n % 12 + 1:02}-01T00:00:00Z", "tls_issuer": f"CA {n % 5}", "labels": ["Login"] * (n % 2),
         "cname": [f"c{n % 300}.cdn.test"] if n % 3 else [], "categories": ["web"],
+        "changes": [{"at": f"2026-01-{day + 1:02}T00:00:00Z", "what": "title", "before": f"Page {day}", "after": "Shop",
+                     "sure": True} for day in reversed(range(n % 21))],
     }  # fmt: skip
 
 
@@ -99,6 +101,10 @@ def measure(conn, t, count):
         timed("  its groups by tech", lambda: services.groups(conn, t, "corp", filters, "tech"))
     with conn.transaction():
         timed("all as CSV", lambda: exports.services_csv(services.every(conn, t, "corp", {})))
+    for offset in (0, 10**9):
+        found = timed("what changed, " + ("last page" if offset else "first page"),
+                      lambda: services.changes(conn, t, "corp", {"gone": ["yes", "no"]}, offset))
+    print(f"             of {found['total']:,}")
     timed("one service", lambda: services.one(conn, t, "corp", rows[-1]["host"], rows[-1]["port"]))
 
 

@@ -294,6 +294,7 @@ class Services(ApiCase):
                            ("/services?by=tech", "a filter"), ("/services?sort=body", "sort must be one of"),
                            ("/services?way=left", "way must be one of"), ("/services/groups?by=body", "a group must be"),
                            ("/services/groups", "a group must be"), ("/services/groups?by=tech&colour=red", "a filter"),
+                           ("/services/changes?colour=red", "a filter"),
                            ("/services.csv?colour=red", "a filter"), ("/services.csv?limit=5", "a filter"),
                            ("/services.csv?sort=body", "sort must"), ("/services?seen_since=soon", "enter a date")):
             with self.subTest(path):
@@ -307,7 +308,8 @@ class Services(ApiCase):
                 self.assertRefused(self.owner.get(f"{self.real}/services{path}"), 422, "invalid")
         for path in ("/services/www.example.test/443", "/services/%00/443", "/services/%ff/443"):
             self.assertRefused(self.owner.get(self.real + path), 404, "not_found")
-        for path in ("/services", "/services/groups?by=tech", "/services/known", "/services.csv", "/services/a.test/443"):
+        for path in ("/services", "/services/groups?by=tech", "/services/known", "/services/changes", "/services.csv",
+                     "/services/a.test/443"):
             self.assertRefused(self.owner.get(f"{self.base}/targets/nope{path}"), 404, "not_found")
         self.assertEqual(self.rows("q=%00&title=%ff"), [])
 
@@ -353,6 +355,10 @@ class Services(ApiCase):
         row, = self.rows("gone=yes", path)
         self.assertEqual((row["seen"], row["title"], len(self.csv("gone=yes", path)[1])), ("gone", "Shop", 1))
         self.assertEqual(self.get(path + "/services/www.moved.example/443"), row)
+        told = self.get(path + "/services/changes?gone=yes&gone=no")
+        self.assertEqual([(r["host"], r["what"], r["after"]) for r in told["rows"]], [("www.moved.example", "service", "gone")])
+        self.assertEqual((told["total"], told["scanned"]), (1, found["scanned"]))
+        self.assertEqual(self.get(path + "/services/changes")["rows"], [])
 
     def test_the_csv_says_what_the_list_says(self):
         listed = self.rows("limit=200")
@@ -379,7 +385,7 @@ class Services(ApiCase):
                          (ip, ip, f"https://[{ip}]:8443/", "'=1+1"))
 
     def test_nothing_slow_holds_a_connection(self):
-        for path in ("/services", "/services/groups?by=tech", "/services/known", "/services.csv"):
+        for path in ("/services", "/services/groups?by=tech", "/services/known", "/services/changes", "/services.csv"):
             self.admin.execute("DELETE FROM easm.target_states WHERE tenant=%s", (self.tenant,))
             with self.idle(view, "body") as build:
                 self.assertEqual(self.owner.get(self.real + path).status_code, 200)

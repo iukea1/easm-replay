@@ -21,7 +21,16 @@ For an owned target, a score of 70 out of 100 or higher verifies the asset autom
 
 Open a row to see its picture, all websites on the port, software, open issues, the evidence of ownership, tags, how the host was found and its other ports. An issue that belongs to the host and not to a port is listed apart. A tag or an answer is for the whole host. "No website seen" and "Not known" mean that no scan saw any. They don't mean that there is none.
 
+**Any time** narrows the list to services first seen, changed or last seen in the last 7, 30 or 90 days.
+
 **Screenshots** shows the pictures of the services that fit the search and filters of the inventory.
+
+### What is gone, and what changed
+
+- **Gone** means that a later scan of the same profile looked for the service with everything that had found it before, and didn't see it. The list leaves these out. A line above it says how many there are, on how many hosts, and how many of them have open issues. **Show them** lists them. An issue there stays open until something proves it fixed.
+- **Not seen** means that the newest scan couldn't tell, for example because a module failed. The row stays in the list with the reason.
+
+**Assets → History** lists what changed on the services, the newest first, also on those that are gone: whether they went or came back, status, page title, addresses, software and certificate. It goes by the search and filters of the inventory. A service shows its own changes in its drawer. Only scans of the same profile are compared, and the last 20 changes of each service are kept. **Seen once** marks a change of software that only one scan has shown. The next scan confirms it or not, and until then **Changed in 7 days** doesn't count it.
 
 Below the list are the hosts that have no row in it or need a look as a whole. The search box looks in these too, the filters don't:
 

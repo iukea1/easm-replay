@@ -217,7 +217,7 @@ class RollUp(ApiCase):
             given = {
                 'answer': {**answer, 'tenant': tenant},
                 'states': {name: person.get(f'{base}/targets/{name}/state').json() for name in names},
-                'services': {name: person.get(f'{base}/targets/{name}/services?limit=200').json()['rows']
+                'services': {name: person.get(f'{base}/targets/{name}/services?limit=200&gone=yes&gone=no').json()['rows']
                              for name in names}}
             # The seed writes some rows by hand, for hosts that no scan has seen. Real rows come from the same scans.
             for name, rows in given['services'].items():
