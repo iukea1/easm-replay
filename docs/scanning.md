@@ -163,7 +163,7 @@ API keys, Jira, ServiceNow, GitHub, Slack, Splunk and Elastic are encrypted with
 - The scanner's network must stay IPv4-only; its block covers nothing else.
 - `make lab` proves the whole way with its own offline profile. `standard` and `full` contact public sources, so they were not run end to end as part of this repository. [Your first real scan](first-real-scan.md) says how to do it, and how to count what it missed.
 - One worker runs one scan at a time. For more, add another worker and scanner pair with a spool volume of its own.
-- With a limit below 5 requests per second, a scan doesn't guess names in DNS, because that can take from several minutes to hours for each domain. The scan shows it as a blind spot. Names from public sources are still found.
+- With a limit below 100 requests per second, a scan doesn't guess names in DNS, because that can take more than an hour for each domain. The scan shows it as a blind spot. Names from public sources are still found. With `strict_scope` a scan never guesses, because only the hosts you listed count.
 - On Apple Silicon the scanner runs under emulation, which is slower.
 - Leaked passwords that a scan finds are hidden in pages, exports and messages. The stored evidence still has them in full, so protect that volume or bucket.
 - Every new version of the inventory reads all evidence again, which takes longer as it grows.
