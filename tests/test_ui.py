@@ -130,11 +130,11 @@ class Customers(unittest.TestCase):
                 self.assertIn('onLeave(', text, f'{name} keeps {kept[0]!r}')
         self.assertIn('onLeave(() => spots.clear())', SOURCE['motion.js'])
 
-    def test_the_browser_stores_only_the_theme_and_ticked_steps(self):
+    def test_the_browser_stores_only_the_theme(self):
         for name, text in SOURCE.items():
             for key in re.findall(r'localStorage\.\w+Item\(([^,)]+)', text):
                 self.assertEqual(key, '"theme"', name)
-        self.assertEqual([name for name, text in SOURCE.items() if 'sessionStorage' in text], ['issue.js'])
+        self.assertNotIn('sessionStorage', CODE)
         self.assertIsNone(re.search(r'indexedDB|document\.cookie|caches\.', CODE))
 
 

@@ -34,6 +34,16 @@ ROUTES = {
     ("POST", "/executive/visit"): ("viewer", {}, 200),
     ("GET", TARGET): ("viewer", None, 200),
     ("GET", TARGET + "/state"): ("viewer", None, 200),
+    ("POST", "/deadlines"): ("admin", {"critical": 5, "high": 21}, 200),
+    ("GET", TARGET + "/coverage"): ("viewer", None, 200),
+    ("POST", TARGET + "/coverage"): ("analyst", {"text": "www.example.test"}, 200),
+    ("POST", TARGET + "/campaigns"): ("analyst", {"name": "Update", "owner": "Web", "due": "2099-01-01"}, 200),
+    ("POST", TARGET + "/watches"): ("analyst", {"kind": "coverage"}, 200),
+    ("GET", TARGET + "/compare"): ("viewer", None, 200),
+    ("GET", ISSUE + "/history"): ("viewer", None, 200),
+    ("POST", TARGET + "/preferences"): ("viewer", {"name": "Triage", "filters": {"severity": "HIGH"}}, 200),
+    ("POST", TARGET + "/triage"): ("analyst", {"action": "assign", "issues": ["one"], "owner": "Web"}, 200),
+    ("POST", TARGET + "/reviews"): ("analyst", {"before": "a", "after": "b", "key": "k", "status": "reviewed"}, 200),
     ("GET", TARGET + "/affected"): ("viewer", None, 200),
     ("GET", TARGET + "/export/{file}"): ("viewer", None, 200),
     ("GET", TARGET + "/shots/{run}/{file:path}"): ("viewer", None, 200),
@@ -392,6 +402,11 @@ class Everything(WebCase):
         before = self.state(tenant)
         for (method, path), (least, body, status) in ROUTES.items():
             with self.subTest(role=role, method=method, path=path):
+                if path in (TARGET + "/triage", TARGET + "/campaigns"):
+                    body = {**body, "issues": [ids["issue"]]}
+                if path == TARGET + "/reviews":
+                    pair = person.get(address(TARGET + "/compare", ids)).json()
+                    body = {**body, "before": pair["before"], "after": pair["after"], "key": pair["rows"][0]["key"]}
                 answer = person.request(method, address(path, ids), json=body)
                 allowed, after = accounts.allows(role, least), self.state(tenant)
                 if allowed:

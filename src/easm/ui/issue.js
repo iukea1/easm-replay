@@ -2,14 +2,10 @@
 // came from, how to close it, and a button that proves it is closed.
 
 import { askSheet } from "./ask.js";
-import { post } from "./api.js";
-import { X, can, mine, onLeave } from "./place.js";
+import { get, post } from "./api.js";
+import { X, can } from "./place.js";
 import { beckon, calm, foldAway, land, refuse, unfold } from "./motion.js";
-import { ago, copy, day, fill, h, scoreMark, toast } from "./ui.js";
-
-// Ticked steps are a note to yourself, kept until you leave the customer or close the tab.
-const STEPS = "steps:";
-onLeave(() => Object.keys(sessionStorage).filter((key) => key.startsWith(STEPS) && !key.startsWith(STEPS + mine())).forEach((key) => sessionStorage.removeItem(key)));
+import { ago, copy, day, dialog, download, fill, h, scoreMark, sheetHead, toast } from "./ui.js";
 
 // Several steps often happen on one host (name, port, page), so they share one stop.
 export function trail(path, domains = []) {
@@ -36,10 +32,72 @@ const CHECKED = {
   inconclusive: ["warn", "No clear answer"],
 };
 
+const EVENTS = {
+  found: "First detected", seen: "Seen again", unseen: "Not reached", checked: "Fix checked",
+  returned: "Exposure returned", reopened: "Reopened", accepted: "Risk accepted", assigned: "Owner changed",
+  priority: "Priority recalculated", confidence: "Confidence changed", step: "Checklist updated", note: "Note", fixed: "Proven fixed", ticket_opened: "Ticket opened", ticket_updated: "Ticket updated",
+};
+function eventTitle(e) {
+  if (e.event === "fixed" && e.actor) return "Closed by hand";
+  if (e.event === "seen" && e.detail.startsWith("Severity changed")) return "Severity changed";
+  return EVENTS[e.event] || e.event;
+}
+
+function historySheet(target, i) {
+  const body = h("div", { class: "stack", role: "status" }, "Reading history…");
+  const box = dialog("side", h("div", { class: "sheet" }, sheetHead("Issue history", () => box.dismiss()),
+    h("div", null, h("h3", null, i.playbook.title), h("p", { class: "host" }, i.place)), body));
+  get(`${X(target)}/issues/${i.id}/history`).then(({ events, states }) => {
+    const [when, status] = states.at(-1);
+    const proven = status === "fixed";
+    const proof = () => {
+      const report = [`Proof of fix · ${target}`, i.playbook.title, i.place, `Issue ${i.id}`, `First seen ${i.first_seen}`,
+        `Last seen ${i.last_seen}`, `Proven fixed ${when}`, `Source: ${i.module}`, i.description,
+        "", "History (UTC)", ...events.map((e) => [e.at, eventTitle(e), e.actor, e.detail, e.scan].filter(Boolean).join(" · "))];
+      download(`${target}-proof-of-fix.txt`, report.join("\n"));
+    };
+    fill(body, proven ? h("div", { class: "tools" }, h("strong", { class: "good" }, `Proven fixed ${day(when)}`),
+      h("button", { class: "link", onclick: proof }, "Download proof of fix")) :
+      status === "closed" ? h("p", { class: "warn" }, "Closed by hand. No scan has verified this fix.") : null,
+    h("ol", { class: "timeline" }, events.slice().reverse().map((e) => h("li", null,
+      h("time", { datetime: e.at, class: "soft" }, new Date(e.at).toLocaleString()),
+      h("h3", null, eventTitle(e)), h("p", null, e.detail), e.actor || e.scan ? h("small", { class: "soft" }, e.actor || e.scan) : null))));
+  }).catch((e) => fill(body, h("p", { class: "hot" }, e.message)));
+}
+
+function checklist(i, target, may) {
+  const steps = i.playbook.steps, progress = h("h4", { "aria-live": "polite" });
+  const draw = () => {
+    const count = steps.filter((text, n) => i.steps_done?.[n] === text).length;
+    fill(progress, `Shared checklist · ${count} of ${steps.length}`);
+    return count;
+  };
+  const tick = async (index, box) => {
+    const list = box.closest(".steps"), inputs = [...list.querySelectorAll("input")];
+    for (const input of inputs) input.disabled = true;
+    try {
+      const changed = await post(`${X(target)}/issues/${i.id}`, { action: "step", index, done: box.checked, text: steps[index] });
+      i.steps_done = changed.steps_done;
+      inputs.forEach((input, n) => { input.checked = i.steps_done?.[n] === steps[n]; });
+      const check = list.closest(".inside")?.querySelector(".acts .btn.main");
+      if (draw() === steps.length && check) beckon(check);
+    } catch (e) {
+      box.checked = !box.checked;
+      toast(e.message, "bad");
+    } finally {
+      for (const input of inputs) input.disabled = false;
+    }
+  };
+  draw();
+  return h("section", null, progress, h("ol", { class: "steps" }, steps.map((text, n) => h("li", null, h("label", null,
+    h("input", { type: "checkbox", checked: i.steps_done?.[n] === text, disabled: !may, onchange: (e) => tick(n, e.target) }),
+    h("span", null, h("span", { class: "strike" }, text)))))));
+}
+
 function ticket(i) {
   const p = i.playbook || {};
   return [`# ${p.title || i.name}`, "", `**Where:** ${i.place}`, `**Priority:** ${i.score.value}/100 (${i.score.reasons.map((r) => r.label).join(", ")})`,
-    i.cves.length ? `**CVE:** ${i.cves.join(", ")}` : null, `**First seen:** ${day(i.first_seen)}`, "", p.risk, "", "## How to close it", ...(p.steps || []).map((s) => `- [ ] ${s}`), "",
+    i.cves.length ? `**CVE:** ${i.cves.join(", ")}` : null, `**First seen:** ${day(i.first_seen)}`, "", p.risk, "", "## How to close it", ...(p.steps || []).map((s, n) => `- [${i.steps_done?.[n] === s ? "x" : " "}] ${s}`), "",
     "## How it was found", ...i.path.filter((s) => s.label).map((s) => `1. ${s.label}${s.value ? ` (${s.value})` : ""}`)].filter((l) => l !== null).join("\n");
 }
 
@@ -159,19 +217,19 @@ function inside(i, { target, domains, busy, supplier, state, openIssue, onjob, r
     show("confirm", h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); if (!go.disabled) verify(target); } }, h("p", null, "This check is as loud as a full scan, so a person has to confirm it."), name, h("div", null, go)));
   };
   const cant = state.demo ? "This company is made up, so there is nothing to check" : i.needs_confirm && !can("owner") ? "Only an owner can start this check, because it is as loud as a full scan" : null;
-  const key = `${STEPS}${mine()}${target}:${i.id}`, ticked = new Set(JSON.parse(sessionStorage.getItem(key) || "[]"));
-  const tick = (n, box) => {
-    box.checked ? ticked.add(n) : ticked.delete(n);
-    sessionStorage.setItem(key, JSON.stringify([...ticked]));
-    if (box.checked && ticked.size === p.steps.length) beckon(box.closest(".inside").querySelector(".acts .btn.main")); // all done, so prove it
-  };
   const check = i.last_check && CHECKED[i.last_check.result];
   return h("div", { class: "inside" },
     p.risk ? h("p", null, p.risk) : null,
     trail(i.path, domains),
-    closed ? null : h("ol", { class: "steps" }, (p.steps || []).map((s, n) => h("li", null, h("label", null,
-      h("input", { type: "checkbox", checked: ticked.has(n), onchange: (e) => tick(n, e.target) }), h("span", null, h("span", { class: "strike" }, s)))))),
-    check ? h("div", { class: `state ${check[0]}`, tip: i.last_check.detail }, `${check[1]}, ${ago(i.last_check.at)}`) : null,
+    closed || !p.steps?.length ? null : checklist(i, target, may),
+    h("div", { class: "acts" }, h("button", { class: "link", onclick: () => historySheet(target, i) }, "View history"),
+      closed ? h("span", { class: i.manual ? "warn" : "good" }, i.manual ? "Closed by hand" : "Proven fixed") : null),
+    h("details", { class: "evidence" }, h("summary", null, "Evidence and priority"),
+      h("p", null, i.description || i.name), h("p", { class: "soft" }, `${i.module} · ${i.confidence} confidence · Last seen ${day(i.last_seen)}`),
+      i.last_check ? h("p", null, i.last_check.detail) : null,
+      h("h4", null, `Priority today · ${i.score.value}/100`),
+      i.score.reasons.map((r) => h("div", { class: "tools" }, h("span", { class: "grow" }, r.label), h("b", null, r.points)))),
+    check && i.last_check.at >= i.judged_at ? h("div", { class: `state ${check[0]}`, tip: i.last_check.detail }, `${check[1]}, ${ago(i.last_check.at)}`) : null,
     i.status === "accepted" ? h("div", { class: "state", tip: i.reason }, `Accepted until ${day(i.accepted_until)}`) : null,
     i.status === "unseen" ? h("div", { class: "state warn", tip: "The last scan didn't reach this place, so it may still be there." }, "Not seen lately, not proven fixed") : null,
     h("div", { class: "acts" },
@@ -194,6 +252,5 @@ function inside(i, { target, domains, busy, supplier, state, openIssue, onjob, r
       h("span", { tip: `Last seen ${ago(i.last_seen)}` }, `Found ${ago(i.first_seen)}`),
       p.effort ? h("span", { tip: "Typical effort to close" }, `Takes ${p.effort}`) : null,
       i.likelihood ? h("span", { tip: "Chance of attack in the next 30 days (EPSS)" }, `${Math.min(99, Math.max(1, Math.round(i.likelihood * 100)))}% attack chance`) : null,
-      i.cves.length ? h("span", { tip: i.cves.join(", ") }, i.cves[0], i.cves.length > 1 ? ` +${i.cves.length - 1}` : "") : null,
-      h("span", { tip: () => h("div", null, i.description || i.name) }, "Evidence")));
+      i.cves.length ? h("span", { tip: i.cves.join(", ") }, i.cves[0], i.cves.length > 1 ? ` +${i.cves.length - 1}` : "") : null));
 }

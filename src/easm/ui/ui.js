@@ -270,3 +270,10 @@ export async function copy(text, button) {
     toast("The browser blocked copying", "bad");
   }
 }
+
+// Only plain text or serialized data is downloaded. No scan data enters an HTML document.
+export function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  h("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}

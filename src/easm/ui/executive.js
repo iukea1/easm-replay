@@ -1,7 +1,7 @@
 // The executive view: eight questions over all targets of a customer, each answered in a sentence. Every number opens
 // what is behind it. The time line takes the whole page back to an earlier scan. figures.js does the counting.
 
-import { RECENT, SOON, TARGET_DAYS, audits, ending, median, moment, read, routes, seenBy, series, trust, verdict } from "./figures.js";
+import { RECENT, SOON, audits, ending, median, moment, read, routes, seenBy, series, trust, verdict } from "./figures.js";
 import { calm, foldAway, unfold } from "./motion.js";
 import { X, can, link, onLeave } from "./place.js";
 import { copy, counter, fill, h, level, plural, scoreMark, svg, tip } from "./ui.js";
@@ -109,7 +109,7 @@ export function executiveView(answer, since, customer) {
       ["open", "Open problems", 1, who, "Seen by a scan, and not proven fixed since."],
       ["urgent", "Critical", 1, who, "Critical means a score of 80 or more."],
       ["wild", "Attacked in the wild", 1, who, "They use a weakness from CISA's list of the ones attackers use."],
-      ["late", "Past target", 1, (i) => `${plural(i.over, "day")} over`, `The targets are ${TARGET_DAYS.critical} days for critical and ${TARGET_DAYS.high} days for high.`],
+      ["late", "Past target", 1, (i) => `${plural(i.over, "day")} over`, `The targets are ${model.deadlines.critical} days for critical and ${model.deadlines.high} days for high.`],
       ["recent", `Proven fixed, ${RECENT} days`, -1, (i) => `${ownerOf(i) || "Owner unknown"}, ${on(i.gone)}`, "A later scan looked at the same place, and the problem was gone."],
     ];
     const numbers = h("div", { class: "numbers rise", vars: { "--n": 3 } }, figures.map(([key, text, bad, right, about]) => {
@@ -197,7 +197,7 @@ export function executiveView(answer, since, customer) {
     fill(chartBox, end > 0 ? chart() : h("p", { class: "soft" }, "Two scans are needed to draw a trend."));
     const oldest = m.urgent.length ? Math.max(...m.urgent.map((i) => i.age)) : null, typical = median(m.fixed);
     const cell = (value, text) => h("div", null, h("b", null, value), h("span", { class: "soft" }, text));
-    fill(three, scanned() ? [cell(oldest === null ? "None" : plural(oldest, "day"), oldest === null ? "No critical problem is open" : `Oldest critical problem, target ${TARGET_DAYS.critical}`),
+    fill(three, scanned() ? [cell(oldest === null ? "None" : plural(oldest, "day"), oldest === null ? "No critical problem is open" : `Oldest critical problem, target ${model.deadlines.critical}`),
       cell(typical === null ? "–" : plural(typical, "day"), typical === null ? "Nothing has been proven fixed yet" : `Typical time to fix, from ${plural(m.fixed.length, "fix", "fixes")}`),
       cell(m.back.length, "Open again after a fix")] : null);
   }

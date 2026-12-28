@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from urllib.parse import urlsplit
 
-from . import KitError, health, model, rules
+from . import KitError, health, model, rules, score
 from .assets import LeftOut
 
 FINDING = ('name', 'module', 'severity', 'confidence', 'host', 'port', 'url', 'place', 'description', 'cves', 'path')
@@ -33,7 +33,7 @@ ALWAYS_ON = {'dnsresolve', 'excavate', 'speculate'}  # BBOT runs these in every 
 LOCKED = (401, 403, 407)
 MAX_HISTORY = 100
 ROUTINE = ('seen', 'unseen', 'checked')  # dropped first when a history gets too long
-CHATTER = ('note', 'assigned')  # then these: notes are kept in `notes` too, and none of them proves anything
+CHATTER = ('note', 'assigned', 'step')  # then these: notes are kept in `notes` too, and none of them proves anything
 RESULTS = ('gone', 'still-there', 'unreachable', 'inconclusive')
 
 
@@ -123,6 +123,16 @@ def _probed(issue, snap, places):
     return (host, port) in pairs if port else host in hosts
 
 
+def judge_absence(before, after):
+    """Use the same proof for an arbitrary pair of scans as for the ongoing register."""
+    places = _places(after.snapshot)
+
+    def judge(finding):
+        return _verdict({**finding, 'needs': _needs(finding, before.snapshot)}, after, places)
+
+    return judge
+
+
 def _verdict(issue, run, places=None):
     """(answer, why) for an issue that is missing from the scan. The answer is "fixed", "unseen" or None."""
     snap = run.snapshot
@@ -153,7 +163,7 @@ def _verdict(issue, run, places=None):
 def _log(issue, at, event, detail='', actor=None):
     history = issue['history']
     history.append({'at': at, 'event': event, 'detail': detail} | ({'actor': actor} if actor else {}))
-    if len(history) > MAX_HISTORY:
+    if len(history) > MAX_HISTORY and not issue.get('_full_history'):
         for events in (ROUTINE, CHATTER):
             if (oldest := next((i for i, e in enumerate(history) if e['event'] in events), None)) is not None:
                 break
@@ -178,6 +188,7 @@ def _is_there(issue, at, detail):
     """New proof that the issue exists. Returns whether that was news."""
     before = issue['evidence']
     if before == 'fixed':
+        issue.pop('steps_done', None)
         issue['returned'] += 1
         issue['fixed_at'] = None
         if not issue['accepted_until']:
@@ -193,6 +204,8 @@ def _is_gone(issue, at, detail, actor=None):
     if issue['evidence'] != 'fixed':
         issue.update(evidence='fixed', fixed_at=at)
         _log(issue, at, 'fixed', detail, actor)
+    elif issue.get('_full_history') and issue['states'][-1][1] == 'closed' and not actor:
+        _log(issue, at, 'fixed', detail)
     issue['judged_at'] = at
 
 
@@ -225,6 +238,8 @@ def _new_issue(finding, snap):
 
 def _sighting(issue, finding, snap):
     """The scan shows a known issue."""
+    if issue.get('_full_history') and finding['confidence'] != issue['confidence']:
+        _log(issue, snap.at, 'confidence', f"Confidence changed from {issue['confidence']} to {finding['confidence']}")
     if finding['severity'] != issue['severity']:
         _log(issue, snap.at, 'seen', f"Severity changed from {issue['severity']} to {finding['severity']}")
         worse = model.SEVERITIES.index(finding['severity']) > model.SEVERITIES.index(issue['severity'])
@@ -263,7 +278,7 @@ def _expire(issues, today):
 # Telling the story
 
 
-def fold(target, runs, decisions, checks, today, rule_versions):
+def fold(target, runs, decisions, checks, today, rule_versions, *, full_history=None, current_intel=None):
     """{target, issues: {id: issue}, scans: [row], unreadable: [], states} from everything that is known, in any order.
 
     runs: [Run]. decisions: [{id, issue_id, action, fields, actor, at}]. checks: [{issue_id, result, detail, scan, at}].
@@ -274,23 +289,45 @@ def fold(target, runs, decisions, checks, today, rule_versions):
     with "closed" for a fix that somebody only said and nothing has proven yet.
     """
     issues, rows = {}, []
+    previous_score = None
     for kind, at, item in _in_order(target, runs, decisions, checks):
+        if full_history:
+            start = len(issues.get(full_history, {}).get('history', []))
         _expire(issues, at.date().isoformat())
         if kind == 'run':
-            _apply_run(issues, rows, item)
+            _apply_run(issues, rows, item, full_history)
         elif kind == 'end':
             _apply_end(issues, item, at)
         elif issue := issues.get(item['issue_id']):
             (_apply_check if kind == 'check' else _apply_decision)(issue, item, at)
             _settle(issue, _iso(at))
+        if full_history and (tracked := issues.get(full_history)):
+            if kind == 'run' or (kind == 'check' and item['issue_id'] == full_history):
+                if current_intel is not None:
+                    current = score.rate(tracked, current_intel)
+                    if previous_score and current != previous_score:
+                        _log(tracked, _iso(at), 'priority', _priority_change(previous_score, current))
+                    previous_score = current
+                for event in tracked['history'][start:]:
+                    if event['at'] == _iso(at) and event['event'] != 'reopened':
+                        event['scan'] = item.snapshot.name if kind == 'run' else item['scan']
     _count(issues, rows)
     _expire(issues, _day(today).isoformat())
     newest = rows[-1]['name'] if len(rows) > 1 else None  # after the first scan ever, nothing is "new"
     for issue in issues.values():
+        issue.pop('_full_history', None)
         issue['new'] = issue['first_scan'] == newest
     asked = {key: issue for key, issue in issues.items() if not rules.gone(issue, rule_versions)}
     states = {key: issue.pop('states') for key, issue in asked.items()}
     return {'target': target, 'issues': asked, 'scans': rows, 'unreadable': [], 'states': states}
+
+
+def _priority_change(before, after):
+    """Explain changes in the evidence while holding the public lists and scoring rules constant."""
+    old, new = ({r['label']: r['points'] for r in rating['reasons']} for rating in (before, after))
+    changed = [f"{key} {old.get(key, 0)} → {new.get(key, 0)}" for key in sorted(old.keys() | new.keys())
+               if old.get(key) != new.get(key)]
+    return f"{before['value']} → {after['value']} with today's scoring and intelligence. " + ', '.join(changed)
 
 
 def _in_order(target, runs, decisions, checks):
@@ -315,7 +352,7 @@ def _in_order(target, runs, decisions, checks):
     return [(kind, at, item) for at, *_, kind, item in sorted(found, key=lambda row: row[:5])]
 
 
-def _apply_run(issues, rows, run):
+def _apply_run(issues, rows, run, full_history=None):
     snap = run.snapshot
     present, places = {f['id']: f for f in snap.findings}, _places(snap)
     for key, finding in present.items():
@@ -323,6 +360,8 @@ def _apply_run(issues, rows, run):
             _sighting(issues[key], finding, snap)
         else:
             issues[key] = _new_issue(finding, snap)
+            if key == full_history:
+                issues[key]['_full_history'] = True
     for key, issue in issues.items():
         if key not in present:
             _absence(issue, run, places)
@@ -395,6 +434,13 @@ def check_action(action, fields, today, issue=None):
         if issue and issue['evidence'] == 'fixed':
             raise KitError('this issue is already fixed, so there is nothing to accept')
         return {'until': last_day.isoformat(), 'reason': _line(fields['reason'])}
+    if action == 'step':
+        index, text, done = (fields.get(k) for k in ('index', 'text', 'done'))
+        if type(index) is not int or not 0 <= index < 100 or not isinstance(text, str) or not text or type(done) is not bool:
+            raise KitError('choose a checklist step')
+        if issue and issue['status'] == 'fixed':
+            raise KitError('this issue is already closed')
+        return {'index': index, 'text': text, 'done': done}
     if action == 'assign':
         return {'owner': _line(fields.get('owner'), 100)}
     if action == 'note':
@@ -424,6 +470,8 @@ def _accept(issue, at, actor, *, until, reason):
 def _reopen(issue, at, actor):
     if issue['status'] in UNRESOLVED:
         return
+    if issue['evidence'] == 'fixed':
+        issue.pop('steps_done', None)
     _end_acceptance(issue)
     issue.update(evidence='open', fixed_at=None, judged_at=at)
     _log(issue, at, 'reopened', 'By hand', actor)
@@ -437,7 +485,7 @@ def _assign(issue, at, actor, *, owner):
 
 def _note(issue, at, actor, *, text):
     issue['notes'].append({'at': at, 'text': text} | ({'actor': actor} if actor else {}))
-    _log(issue, at, 'note', _line(text, 80), actor)
+    _log(issue, at, 'note', text if issue.get('_full_history') else _line(text, 80), actor)
 
 
 def _close(issue, at, actor, *, reason):
@@ -448,7 +496,17 @@ def _close(issue, at, actor, *, reason):
     issue['reason'] = reason
 
 
-ACTIONS = {'accept': _accept, 'reopen': _reopen, 'assign': _assign, 'note': _note, 'close': _close}
+def _step(issue, at, actor, *, index, text, done):
+    # Store the exact instruction too. A new playbook can reuse a position for a different job.
+    checked = issue.setdefault('steps_done', {})
+    if done:
+        checked[str(index)] = text
+    elif checked.get(str(index)) == text:
+        del checked[str(index)]
+    _log(issue, at, 'step', ('Completed' if done else 'Unchecked') + f' step {index + 1}: {text}', actor)
+
+
+ACTIONS = {'step': _step, 'accept': _accept, 'reopen': _reopen, 'assign': _assign, 'note': _note, 'close': _close}
 
 
 def _apply_decision(issue, decision, at):

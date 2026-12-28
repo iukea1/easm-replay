@@ -10,7 +10,7 @@ const GONE = ["fixed", "closed"]; // proven by a scan, or only said by a person
 const DOORS = 5; // other problems in one path, as in the app
 
 const time = (iso) => new Date(iso).getTime();
-const limitOf = (score) => (score >= 80 ? TARGET_DAYS.critical : score >= 60 ? TARGET_DAYS.high : null);
+export const limitOf = (score, days = TARGET_DAYS) => (score >= 80 ? days.critical : score >= 60 ? days.high : null);
 const lastOf = (list, at, key) => list.findLast((x) => key(x) <= at) || null;
 const evening = (at) => new Date(at).setHours(23, 59, 59, 999);
 
@@ -22,7 +22,7 @@ export function read(answer) {
     const first = time(i.first_seen);
     return { ...i, target: t, first, before: first === t.scans[0]?.at, states: i.states.map(([at, status]) => ({ at: time(at), status })) };
   })).sort((a, b) => b.score - a.score);
-  return { now, targets, issues, controls: answer.controls, days: days(targets, issues, now) };
+  return { now, targets, issues, deadlines: answer.deadlines || TARGET_DAYS, controls: answer.controls, days: days(targets, issues, now) };
 }
 
 // One stop for each day with a scan, and one for today if somebody decided or proved something since.
@@ -67,7 +67,7 @@ export function moment(model, when) {
   for (const i of model.issues) {
     const T = at(i.target), status = statusAt(i, T);
     if (!status) continue;
-    const { since, back } = opened(i, T), limit = limitOf(i.score), spent = (T - since) / DAY;
+    const { since, back } = opened(i, T), limit = limitOf(i.score, model.deadlines), spent = (T - since) / DAY;
     const row = { ...i, status, since, back, limit, age: Math.max(0, Math.floor(spent)), over: limit === null ? 0 : Math.max(0, Math.ceil(spent - limit)) };
     if (status === "accepted") accepted.push(row);
     else if (!GONE.includes(status)) open.push(row);

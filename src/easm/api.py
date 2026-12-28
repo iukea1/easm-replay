@@ -16,7 +16,7 @@ from fastapi import Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import db, executive, integrations, jobs, runs, state, targets
+from . import coverage, db, executive, integrations, inventory, jobs, operations, runs, state, targets, watches
 from .accounts import allows
 from .evidence import for_tenant
 from .recon import KitError, affected, analyst, assets, cloud, exports, family, owners, report, rules
@@ -61,6 +61,26 @@ class Action(Body):
     reason: Remark = None
     owner: Remark = None
     text: Remark = None
+    index: int | None = None
+    done: bool | None = None
+
+
+class Selection(Action):
+    issues: list[limited(200)]
+
+
+class Preference(Body):
+    name: limited(64) = ''
+    filters: dict[limited(20), limited(300)] | None = None
+    baseline: limited(200) | None = None
+    read_through: int | None = None
+
+
+class Review(Body):
+    before: limited(200)
+    after: limited(200)
+    key: limited(64)
+    status: limited(20)
 
 
 class Confirmation(Body):
@@ -208,7 +228,10 @@ def list_targets(member: Viewer, request: Request):
 
 @tenant_routes.get('/executive')
 def show_executive(member: Viewer, request: Request):
-    return _send(request, executive.shown(_scoped(request, member), request.app.state.store, member.tenant))
+    result = executive.shown(_scoped(request, member), request.app.state.store, member.tenant)
+    with _inventory(request, member) as conn:
+        result['deadlines'] = operations.deadlines(conn, member.tenant)
+    return _send(request, result)
 
 
 @tenant_routes.post('/executive/visit')
@@ -226,7 +249,14 @@ def show_target(member: Viewer, target: Target, request: Request):
 
 @tenant_routes.get('/targets/{target}/state')
 def show_state(member: Viewer, target: Target, request: Request):
-    return _send(request, _state(request, member, target))
+    shown = _state(request, member, target)
+    with _inventory(request, member) as conn:
+        preferences = state.workspace_record(conn, member.tenant, target, str(member.user.id))
+        limits = operations.deadlines(conn, member.tenant)
+        campaigns = operations.record(conn, member.tenant, target, 'campaigns')
+        notifications = watches.public(operations.record(conn, member.tenant, target, 'watches'))
+    return _send(request, {**shown, 'preferences': preferences, 'deadlines': limits, 'watches': notifications,
+                           'campaigns': operations.progress(campaigns, shown['issues'], shown['generated'][:10])})
 
 
 @tenant_routes.get('/targets/{target}/affected')
@@ -297,9 +327,12 @@ def _issue(found, issue):
 
 @tenant_routes.post('/targets/{target}/issues/{issue}')
 def decide_issue(member: Analyst, target: Target, issue: Issue, body: Action, request: Request):
-    if body.action not in DECISIONS:
+    if body.action == 'step':
+        fields = {'index': body.index, 'text': body.text, 'done': body.done}
+    elif body.action not in DECISIONS:
         raise KitError('unknown action')
-    fields = {name: getattr(body, name) or '' for name in DECISIONS[body.action]}
+    else:
+        fields = {name: getattr(body, name) or '' for name in DECISIONS[body.action]}
     with _inventory(request, member) as conn:
         state.act(conn, member.tenant, target, issue, body.action, fields, *_who(member))
     # The same shape as in State, so that the page can swap it in.
@@ -635,3 +668,172 @@ def stop_scans(member: Analyst, request: Request, body: Where = Where()):
 def resume_scans(member: Admin, request: Request, body: Where = Where()):
     with _inventory(request, member) as conn:
         return {'stopped': targets.resume(conn, member.tenant, body.target, *_who(member))}
+
+
+@tenant_routes.get('/targets/{target}/issues/{issue}/history')
+def issue_history(member: Viewer, target: Target, issue: Issue, request: Request):
+    return _found(state.issue_history, _scoped(request, member), member.tenant, target, issue)
+
+
+@tenant_routes.post('/targets/{target}/triage')
+def triage(member: Analyst, target: Target, body: Selection, request: Request):
+    fields = {key: getattr(body, key) or '' for key in DECISIONS.get(body.action, ())}
+    _found(state.bulk, _scoped(request, member), request.app.state.store, member.tenant, target,
+           body.issues, body.action, fields, *_who(member))
+    return {'updated': len(body.issues)}
+
+
+@tenant_routes.post('/targets/{target}/preferences')
+def preference(member: Viewer, target: Target, body: Preference, request: Request):
+    person = str(member.user.id)
+    if body.baseline and not any(s['name'] == body.baseline for s in _state(request, member, target)['scans']):
+        raise KitError('choose a finished scan of this target')
+
+    def change(record):
+        own = record.setdefault(person, {})
+        if body.read_through is not None:
+            if not 0 <= body.read_through <= 2**53:
+                raise KitError('choose a notification')
+            own['read_through'] = max(own.get('read_through', 0), body.read_through)
+        elif body.baseline is not None:
+            own['baseline'] = body.baseline
+        else:
+            name = body.name.strip()
+            if not name:
+                raise KitError('name the saved view')
+            views = own.setdefault('views', {})
+            if body.filters is None:
+                views.pop(name, None)
+            else:
+                if set(body.filters) - {'filter', 'owner', 'severity', 'tag', 'age', 'due', 'query', 'layout', 'group'}:
+                    raise KitError('unknown filter')
+                views[name] = body.filters
+                if len(views) > 30:
+                    raise KitError('remove an older view first. You can save 30 per target')
+        return record
+
+    return _record(request, member, target, 'workspace', 'preferences_changed', {}, change)[person]
+
+
+def _comparison(request, member, target, before, after):
+    return _found(state.comparison, _scoped(request, member), request.app.state.store,
+                  member.tenant, target, before, after)
+
+
+@tenant_routes.get('/targets/{target}/compare')
+def compare(member: Viewer, target: Target, request: Request, before: Annotated[str, Query(max_length=200)] = '',
+            after: Annotated[str, Query(max_length=200)] = ''):
+    return _send(request, _comparison(request, member, target, before, after))
+
+
+@tenant_routes.post('/targets/{target}/reviews')
+def review(member: Analyst, target: Target, body: Review, request: Request):
+    if body.status not in ('', 'expected', 'reviewed', 'investigate') or not body.before or not body.after:
+        raise KitError('choose a review status and two scans')
+    compared = _comparison(request, member, target, body.before, body.after)
+    if not any(row['key'] == body.key for row in compared['rows']):
+        raise KitError('choose a change in this comparison')
+    entry = {'status': body.status, 'actor': member.user.email}
+
+    def change(record):
+        reviews = record.setdefault('reviews', {})
+        if body.status:
+            reviews[body.key] = entry
+        else:
+            reviews.pop(body.key, None)
+        return record
+
+    _record(request, member, target, 'workspace', 'change_reviewed', body.model_dump(), change)
+    return entry
+
+
+class Deadlines(Body):
+    critical: int
+    high: int
+
+
+class Reference(Body):
+    text: limited(UPLOAD_LIMIT) = ''
+    clear: bool = False
+
+
+class Milestone(Body):
+    name: limited(150)
+    due: limited(10)
+
+
+class Campaign(Body):
+    action: limited(20) = 'save'
+    id: limited(50) = ''
+    version: int = 0
+    name: limited(120) = ''
+    owner: limited(100) = ''
+    due: limited(10) = ''
+    issues: list[limited(200)] = []
+    milestones: list[Milestone] = []
+    index: int = -1
+    done: bool = False
+
+
+class Watch(Body):
+    kind: limited(20) = ''
+    value: limited(150) = ''
+    frequency: limited(12) = 'instant'
+    channel: limited(10) = 'app'
+    remove: limited(50) = ''
+
+
+@tenant_routes.post('/deadlines')
+def change_deadlines(member: Admin, body: Deadlines, request: Request):
+    if not 1 <= body.critical <= body.high <= 3650:
+        raise KitError('choose 1 to 3650 days. Critical work must be due no later than high priority work')
+    with _inventory(request, member) as conn:
+        conn.execute('UPDATE tenants SET critical_days=%s, high_days=%s WHERE id=%s',
+                     (body.critical, body.high, member.tenant))
+        inventory.audit(conn, member.tenant, 'deadlines_changed', body.model_dump(), *_who(member))
+    return body.model_dump()
+
+
+@tenant_routes.get('/targets/{target}/coverage')
+def show_coverage(member: Viewer, target: Target, request: Request, run: Annotated[str, Query(max_length=200)] = ''):
+    return _send(request, _found(operations.coverage_report, _scoped(request, member), request.app.state.store,
+                                 member.tenant, target, run))
+
+
+@tenant_routes.post('/targets/{target}/coverage')
+def set_reference(member: Analyst, target: Target, body: Reference, request: Request):
+    known = {} if body.clear else coverage.read_inventory(body.text)
+    _record(request, member, target, 'reference', 'reference_changed', {'count': len(known)}, lambda _: known)
+    return {'count': len(known)}
+
+
+@tenant_routes.post('/targets/{target}/campaigns')
+def edit_campaign(member: Analyst, target: Target, body: Campaign, request: Request):
+    shown = _state(request, member, target)
+    ids = {i['id'] for i in shown['issues']}
+    detail = {'action': body.action, 'id': body.id, 'name': body.name}
+
+    def change(old):
+        return operations.change_campaign(old, body, ids, member.user.email)
+
+    result = _record(request, member, target, 'campaigns', 'campaign_changed', detail, change)
+    return operations.progress(result, shown['issues'], shown['generated'][:10])
+
+
+@tenant_routes.post('/targets/{target}/watches')
+def edit_watch(member: Analyst, target: Target, body: Watch, request: Request):
+    shown = _state(request, member, target)
+    admin = allows(member.role, 'admin')
+    with _inventory(request, member) as conn:
+        if body.channel == 'slack' and not body.remove:
+            if not admin or shown['demo'] or not integrations.load(conn, member.tenant, 'slack'):
+                raise KitError('Slack watches require an admin and a configured webhook on a real target')
+        lists, limits, failed_at = watches.settings(conn, member.tenant, target)
+        shown = {**shown, 'failed_at': failed_at}
+
+        def change(old):
+            return watches.change(old, body, admin, shown, state._utc(None), lists, limits)
+
+        result = state.change_record(conn, member.tenant, target, 'watches', change, *_who(member),
+                                     'watch_changed', body.model_dump())
+    return watches.public(result)

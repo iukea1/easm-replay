@@ -1,3 +1,6 @@
+import { campaignSheet, campaignsView, coverageView, inboxView, unread } from "./operations.js";
+import { FILTERS, PAGE, defaults, pageOf, queue, remedy, timing, unresolved } from "./queue.js";
+import { bulkSheet, filtersSheet } from "./triage.js";
 import { get, onSignedOut, post } from "./api.js";
 import { invited, nobody, passwordSheet, signIn } from "./account.js";
 import { askSheet } from "./ask.js";
@@ -13,7 +16,7 @@ import { targetSheet } from "./targets.js";
 import { assetSheet, assetsView, changesView, exportLinks, reportView } from "./views.js";
 import { ago, counter, day, dialog, fill, h, hideTip, icon, plural, sheetHead, strip, toast } from "./ui.js";
 
-const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["report", "Report"]];
+const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["coverage", "Coverage"], ["campaigns", "Campaigns"], ["inbox", "Inbox"], ["report", "Report"]];
 const ALL = "~executive"; // the view over all targets, which lies left of the others
 const main = document.getElementById("main"), bar = document.getElementById("bar");
 
@@ -21,7 +24,7 @@ const main = document.getElementById("main"), bar = document.getElementById("bar
 
 const S = { user: null, tenants: [] };
 let map = null, live = null, back = null, watching = 0, turns = 0;
-const nothing = () => ({ tenant: null, ready: null, targets: null, profiles: [], job: null, name: null, state: null, read: 0, view: "map", filter: "open", open: null, proven: null, section: null, detail: null, whole: null });
+const nothing = () => ({ tenant: null, ready: null, targets: null, profiles: [], job: null, name: null, state: null, read: 0, view: "map", options: defaults(), page: 0, selecting: false, open: null, proven: null, section: null, detail: null, whole: null });
 onLeave(() => {
   clearTimeout(watching);
   map?.destroy();
@@ -93,11 +96,14 @@ async function route() {
   S.open = issue || null;
   document.title = `${name} – ${S.tenant.name}`;
   if (S.name !== name) {
-    Object.assign(S, { name, state: null, filter: "open", job: null });
+    Object.assign(S, { name, state: null, options: defaults(), page: 0, selecting: false, job: null });
     back = null;
     waiting();
     poll();
     await load();
+  } else if (changed && ["inbox", "campaigns"].includes(S.view) && Date.now() - S.read > 60000) {
+    swap(render);
+    await load(true);
   } else if (changed) S.state ? swap(render) : (waiting(), load());
   else if (S.view === "map") focusIssue();
 }
@@ -141,7 +147,7 @@ function render(quiet) {
   }
   if (S.view === "map") home();
   else {
-    const view = { assets: assetsView, companies: companiesView, changes: changesView, report: reportView }[S.view];
+    const view = { assets: assetsView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
     fill(main, h("div", { class: `page${quiet === true ? " still" : ""}` }, view(S.state, { openIssue, scan, refresh })));
   }
 }
@@ -236,7 +242,7 @@ function header() {
     brand,
     placeMenu(t),
     h("nav", { class: "tabs", "aria-label": settled ? "Settings" : "Views" }, tabs.map(([v, label, href, on]) =>
-      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : null))),
+      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : v === "inbox" && unread(S.state) ? h("sup", null, unread(S.state)) : null))),
     S.section === ALL ? null : S.section ? h("a", { class: "btn main", href: S.targets?.length ? link(S.name || S.targets[0].name, S.view) : link() }, S.targets?.length ? "Back to results" : "Done") : t ? [
       h("button", { class: "find", onclick: palette, "aria-label": "Search or check a CVE" }, icon("search"), h("span", null, "Find a host or CVE"), h("kbd", null, "/")),
       canAsk() ? h("button", { class: "link", onclick: () => askSheet(S.state, null, openIssue) }, "Ask") : null,
@@ -317,15 +323,7 @@ function menu(button, items, right) {
 
 // ---- home: the map, and what to fix first ----
 
-const FILTERS = [
-  ["open", "Open", (i) => i.status === "open" || i.status === "unseen"],
-  ["new", "New", (i) => i.new && i.status === "open"],
-  ["exploited", "Exploited", (i) => i.exploited && i.status !== "fixed" && i.status !== "accepted"],
-  ["paths", "Worse together", (i) => i.paths.length > 0],
-  ["fixed", "Fixed", (i) => i.status === "fixed"],
-  ["accepted", "Accepted", (i) => i.status === "accepted"],
-];
-const matching = () => S.state.issues.filter(FILTERS.find(([f]) => f === S.filter)[2]);
+const matching = () => queue(S.state, S.options).list;
 
 function home() {
   map?.destroy();
@@ -367,23 +365,80 @@ function updateHome() {
       !s.target.stopped ? null : can("admin") ? h("button", { class: "link hot", onclick: resume }, "Scans are stopped. Resume") : h("span", { class: "hot" }, "Scans are stopped")));
   map.set(s.map, s.target.targets);
   fixList();
-  focusIssue(false);
+  focusIssue(!!S.open);
+}
+
+function changeQueue(options, page = 0, selecting = false) {
+  back = null;
+  Object.assign(S, { options, page, selecting, open: null });
+  history.replaceState(null, "", link(S.name, "map"));
+  map.select(null);
+  fixList(true);
 }
 
 function fixList(fresh = false) {
   hideTip();
-  const s = S.state, list = matching();
-  const chips = FILTERS.map(([f, label, test]) => [f, label, s.issues.filter(test).length]).filter(([f, , n]) => n || f === "open" || f === S.filter);
+  const s = S.state, options = S.options, { filter, layout, group } = options;
+  const { list, groups, chips } = queue(s, options);
+  const { index, rows } = pageOf(list, S.page, S.open);
+  S.page = index;
   const box = document.getElementById("fix"), at = box.querySelector(".list")?.scrollTop || 0;
   const verifying = active(S.job) && S.job.kind === "verify" ? S.job.issue_id : null;
+  const button = (text, onclick, disabled = false) => h("button", { class: "link", onclick, disabled }, text);
+  const advanced = ["owner", "severity", "tag", "query", "age", "due", "group"].filter((k) => options[k]).length;
+  const select = S.selecting && can("analyst"), eligible = rows.filter(unresolved);
+  const bulk = h("div", { class: "queue-tools" });
+  const chosen = new Set();
+  const controls = () => {
+    const all = chosen.size === eligible.length;
+    const act = (action) => bulkSheet(S.name, rows.filter((i) => chosen.has(i.id)), action, () => {
+      S.selecting = false;
+      refresh();
+    });
+    fill(bulk, button(all ? "Clear" : "Select page", () => {
+      for (const input of box.querySelectorAll(".select-row input")) {
+        input.checked = !all;
+        if (all) chosen.delete(input.value);
+        else chosen.add(input.value);
+      }
+      controls();
+    }, !eligible.length), h("span", { class: "soft", "aria-live": "polite" }, chosen.size),
+    button("Assign", () => act("assign"), !chosen.size), button("Accept risk", () => act("accept"), !chosen.size),
+    button("Campaign", () => campaignSheet(s, refresh, null, [...chosen]), !chosen.size));
+  };
+  if (select) controls();
+  const draw = (i, n) => {
+    const card = issueCard(i, { target: S.name, domains: s.target.targets, open: i.id === S.open, busy: verifying === i.id, supplier: s.target.kind === "supplier", state: s, openIssue, onjob: started, ontoggle: (id) => (S.open === id ? go(S.name, "map") : openIssue(id)), refresh });
+    if (layout === "table") {
+      const t = timing(i, Date.parse(s.generated), s.deadlines);
+      card.firstChild.append(h("span", { class: "cut soft" }, i.owner || "—"), h("span", { class: "num", tip: "Age in days" }, `${t.age}d`));
+    }
+    if (select && unresolved(i)) card.prepend(h("label", { class: "select-row tick" },
+      h("input", { type: "checkbox", value: i.id, "aria-label": `Select ${i.name} on ${i.host}`, onchange: (e) => {
+        e.target.checked ? chosen.add(i.id) : chosen.delete(i.id);
+        controls();
+      } })));
+    if (!group || n && remedy(rows[n - 1]) === remedy(i)) return card;
+    return [h("h3", { class: "fix-group" }, i.playbook.title, h("span", { class: "soft" }, ` · ${groups.get(remedy(i)).length}`)), card];
+  };
+  const tabs = chips.filter(([f, , count]) => count || f === "open" || f === filter);
+  const page = (delta) => changeQueue(options, index + delta, select);
   fill(box,
     h("header", null,
-      h("div", null, h("h2", null, S.filter === "fixed" ? "Fixed" : S.filter === "accepted" ? "Accepted for now" : "Fix first"),
-        menu(h("button", { class: "link soft" }, "Export"), () => exportLinks(S.name), true)),
-      h("div", { class: "filters" }, chips.map(([f, label, n]) => h("button", { "aria-pressed": String(S.filter === f), onclick: () => { S.filter = f; back = null; fixList(true); } }, label, h("span", { class: "num" }, n))))),
-    h("div", { class: `list${fresh ? " fresh" : ""}` }, list.length
-      ? list.slice(0, 200).map((i) => issueCard(i, { target: S.name, domains: s.target.targets, open: i.id === S.open, busy: verifying === i.id, supplier: s.target.kind === "supplier", state: s, openIssue, onjob: started, ontoggle: (id) => (S.open === id ? go(S.name, "map") : openIssue(id)), refresh }))
-      : h("div", { class: "empty" }, s.scans.length ? (S.filter === "open" ? "Nothing open. Nice work." : "Nothing here.") : active(S.job) ? "The first scan is on its way. What it finds appears here." : can("admin") ? "Run a first scan to see your exposure." : "No scan yet. An admin can start one.",
+      h("div", null, h("h2", null, filter === "fixed" ? "Fixed" : filter === "accepted" ? "Accepted for now" : "Fix first"),
+        h("div", { class: "queue-tools" },
+          button(advanced ? `Filters (${advanced})` : "Filters", () => filtersSheet(s, options, changeQueue)),
+          can("analyst") && (eligible.length || select) ? button(select ? "Done" : "Select", () => changeQueue(options, index, !select)) : null,
+          menu(h("button", { class: "link soft" }, "Export"), () => exportLinks(S.name), true))),
+      h("div", { class: "filters" }, tabs.map(([f, label, count]) => h("button", { "aria-pressed": String(filter === f), onclick: () => changeQueue({ ...options, filter: f }) }, label, h("span", { class: "num" }, count)))),
+      select ? bulk : null,
+      list.length > PAGE ? h("div", { class: "queue-tools paging" }, button("Previous", () => page(-1), !index),
+        h("span", { class: "num" }, `${index * PAGE + 1}–${index * PAGE + rows.length} of ${list.length}`),
+        button("Next", () => page(1), (index + 1) * PAGE >= list.length)) : null),
+    h("div", { class: `list${fresh ? " fresh" : ""}${layout === "table" ? " compact" : ""}` }, list.length
+      ? [layout === "table" ? h("div", { class: "columns soft" }, ["Score", "Exposure / host", "Owner", "Age"].map((name) => h("span", null, name))) : null, rows.map(draw)]
+      : h("div", { class: "empty" }, advanced ? ["No matches. ", button("Reset filters", () => changeQueue(defaults()))] :
+        s.scans.length ? (filter === "open" ? "Nothing open. Nice work." : "Nothing here.") : active(S.job) ? "The first scan is on its way. What it finds appears here." : can("admin") ? "Run a first scan to see your exposure." : "No scan yet. An admin can start one.",
         s.scans.length || active(S.job) || !can("admin") ? null : h("button", { class: "btn main", onclick: () => scan() }, "Scan"))));
   box.querySelector(".list").scrollTop = fresh ? 0 : at;
   if (S.proven) box.querySelector(`.card[data-id="${CSS.escape(S.proven)}"]`)?.classList.add("done");
@@ -391,10 +446,11 @@ function fixList(fresh = false) {
   underline("filters", box.querySelector('.filters [aria-pressed="true"]'));
 }
 
-// Opening a fixed issue shows the fixed list; closing it returns to where you were.
+// A deep link can point outside the current view. Restore the previous filters when it closes.
 function show(filter) {
-  back = back || S.filter;
-  S.filter = filter;
+  back ||= { options: S.options, page: S.page };
+  S.options = { ...defaults(), filter, layout: S.options.layout };
+  S.selecting = false;
 }
 
 function openIssue(id) {
@@ -406,9 +462,9 @@ function focusIssue(scroll = true) {
   const box = document.getElementById("fix");
   if (S.open && !box.querySelector(`[data-id="${CSS.escape(S.open)}"]`)) {
     const it = S.state.issues.find((i) => i.id === S.open), f = it && FILTERS.find(([, , t]) => t(it));
-    if (f) { show(f[0]); fixList(); }
+    if (f) { if (!matching().includes(it)) show(f[0]); fixList(); }
   } else if (!S.open && back) {
-    S.filter = back;
+    Object.assign(S, back);
     back = null;
     fixList();
   }

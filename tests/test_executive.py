@@ -177,7 +177,7 @@ class RollUp(ApiCase):
 
     def test_every_target_with_what_the_page_needs(self):
         found = self.get(self.url)
-        self.assertEqual(found.keys(), {'generated', 'controls', 'targets'})
+        self.assertEqual(found.keys(), {'generated', 'controls', 'targets', 'deadlines'})
         self.assertEqual([t['name'] for t in found['targets']], [REAL, SMALL, SUPPLIER])  # suppliers last
         self.assertEqual([t['supplier'] for t in found['targets']], [False, False, True])
         self.assertEqual(found['targets'][0]['title'], 'Northwind Robotics')

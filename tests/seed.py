@@ -327,6 +327,7 @@ def story(conn, store):
             ("raced", "close", -10 + 1 / 48, {"reason": "Done"}), ("accepted", "accept", -40, until),
             ("lapsed", "accept", -40, {**until, "until": f"{at(-20):%Y-%m-%d}"}),
             ("assigned", "assign", -39, {"owner": "Web team"}), ("assigned", "note", -38, {"text": "Two\nlines"}),
+            ("assigned", "step", -37, {"index": 0, "text": "A former instruction", "done": True}),
             ("worse", "accept", -37, until), ("unseen", "accept", -37, {"until": "soon"}), ("never-found", "note", -36, {"text": "Its rule is gone"})):
         insert(conn, "issue_decisions", {
             "tenant": SHAPES, "target": "everything", "issue_id": issue(name), "action": action, "fields": fields,
@@ -365,6 +366,12 @@ def records(conn):
                     issue("gone"): ticket("servicenow", "fixed", "https://seed-example.service-now.com"),
                     issue("lapsed"): ticket("demo", "accepted"),
                     issue("raced"): {"busy": {"at": at(-9).isoformat(), "by": "a worker that died"}}},
+        "reference": {"www.everything.example": {"answer": "yes", "sources": ["DNS"]}},
+        "campaigns": {"one": {"id": "one", "name": "Web", "owner": "Web team", "due": "2099-01-01",
+                              "issues": [issue("assigned"), issue("never-found")], "milestones": [], "version": 1}},
+        "watches": {"rules": {"one": {"id": "one", "kind": "coverage", "value": "", "channel": "app",
+                                      "frequency": "daily"}}, "inbox": []},
+        "workspace": {str(fixed("analyst")): {"views": {"Urgent": {"severity": "HIGH"}}}},
         "feed": {"splunk-000000000000": ["00000000000000000000"]},
     }
     for kind, body in bodies.items():
@@ -473,6 +480,8 @@ def journal(conn):
     ticket = {**target, "issue": issue("assigned"), "ticket": "JIRA-1", "system": "jira"}
     planned = {**target, "profile": "standard"}
     entries = {
+        "deadlines_changed": {"critical": 1, "high": 30}, "campaign_changed": target,
+        "reference_changed": target, "watch_changed": target,
         "asset_decided": {"kind": "domain", "key": "www.everything.example", "label": "owned"},
         "assets_marked": target, "cloud_export_added": target, "companies_changed": target,
         "companies_looked_up": {**target, "company": "q1"}, "demo_created": {"targets": []}, "domain_decided": target,
@@ -512,6 +521,8 @@ def shapes(dsns, store):
         conn.execute("SET LOCAL search_path=easm,public")
         insert(conn, "tenants", {"id": SHAPES, "name": "Shapes", "max_intensity": "full"},
                {"id": LONGEST, "name": "A name\x1b[2J that\nmoves the cursor"})
+        conn.execute("UPDATE tenants SET critical_days=1 WHERE id=%s", (SHAPES,))
+        conn.execute("UPDATE tenants SET critical_days=3650, high_days=3650 WHERE id=%s", (LONGEST,))
         nets = {"aws": [("2001:db8:a::/48", "eu-central-1", False)], "google": [("2001:db8:b::/48", "", False)],
                 "cloudflare": [("2001:db8:c::/48", "", True)]}
         epss = {"at": f"{noon():%Y-%m-%dT%H:%M:%SZ}", "scores": {"CVE-1999-0001": 0.5}}

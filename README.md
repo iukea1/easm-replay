@@ -39,6 +39,12 @@ Open the link, create your account, and press the issue at the top of **Fix firs
 
 Every issue has a score from 0 to 100, with the points that make it up. Confirmed bugs that attackers are known to use, according to CISA's list, go to the top. The rest depends on severity, the published likelihood of an attack (EPSS), the kind of problem and where it was found. Issues that are worse together are shown as a path.
 
+**Working through a long queue?** Open *Filters* to combine owner, severity, asset tag, age and deadline. Save the result as a personal view, switch to a compact table, or group exposures that have the same fix. *Select* lets an analyst assign several issues or accept a risk with a reason and an end date.
+
+Open an exposure to see the shared checklist. *View history* shows who did what, which checks ran and when a problem came back. Once a fix is proven, download its evidence from there.
+
+**Campaigns** groups related issues by owner and deadline and counts verified fixes. **Coverage** compares saved results with an independent inventory. In **Inbox**, watch for changes or schedule a daily or weekly digest. [How the analyst tools work](docs/analyst.md)
+
 ## A new CVE is in the news. Does it affect you?
 
 **Press `/`, type it, and see the hosts light up.** The answer comes from scans you already have.
@@ -56,6 +62,8 @@ Every issue has a score from 0 to 100, with the points that make it up. Confirme
 **Drag to compare.** Last week a blog about robots, today somebody else's message. You also see each host, port and exposure that appeared or vanished since the last scan.
 
 ![Dragging a slider between the pictures of a website before and after it was defaced](docs/images/gifs/changes.gif)
+
+Choose two scans with the same profile in *Changes*, or pin a baseline for next time. Mark individual changes as expected, reviewed or worth investigating and export the filtered comparison.
 
 ## One page for the board
 
@@ -117,7 +125,7 @@ In the app, add a target under *Settings → Targets*, add the DNS record that i
 
 ## Know before you rely on it
 
-This is version 0.4.0. The [test results](docs/TEST_RESULTS.md) say what has been checked and what has not.
+This is version 0.6.0. The [test results](docs/TEST_RESULTS.md) say what has been checked and what has not.
 
 - There is no second factor, single sign-on, invitation by email or API token yet. So recon-recursion's GitHub Action isn't here either.
 - BBOT is the only scanner. There is no ProjectDiscovery adapter.

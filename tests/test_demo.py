@@ -62,6 +62,9 @@ def expected(reference, tenant, found, made):
         picture(row["after"], "src")
     # Several people share a tenant, so an issue says who did something.
     for issue in want["issues"]:
+        for event in issue["history"]:
+            if event["event"] == "returned":
+                issue["opened_at"] = event["at"]
         for row in issue["notes"] + [row for row in issue["history"] if row["event"] in PEOPLE]:
             row["actor"] = demo.PERSON
     # A scan needs proof of control, and the UI has to know whether it may offer one. A demo is never scanned.
