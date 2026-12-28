@@ -1,5 +1,6 @@
 SET search_path=easm,public;
--- A cache like target_states: one row for each host and port, made from run_snapshots and people's answers.
+-- A cache: one row for each host and port, made from run_snapshots and people's answers. It may be emptied at any time
+-- together with target_states, never alone: the signature there vouches for both.
 CREATE TABLE services(
  tenant text NOT NULL, target text NOT NULL, host text NOT NULL,
  port integer NOT NULL CHECK (port BETWEEN 1 AND 65535),

@@ -1,6 +1,7 @@
 """The services of a target in the table `services`, to search and page through.
 
-A cache like target_states: made from the scans and people's answers, so it can be emptied at any time.
+A cache, made from the scans and people's answers. It may be emptied at any time together with target_states, never
+alone: the signature there vouches for both, so an empty table would pass as up to date.
 """
 import json
 
@@ -37,16 +38,19 @@ def save(conn, t, target, rows):
     batches = [json.dumps(made[start:start + BATCH]) for start in range(0, len(made), BATCH)]
     with conn.transaction():
         # Whoever saves the same target at the same time waits, or the rows of both would be mixed.
-        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"{t}/{target}",))
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"services/{t}/{target}",))
         changed = 0
         for batch in batches:
             names = list(made[0])  # from `columns`, never from outside
+            values = [name for name in names if name not in ("host", "port")]
             changed += conn.execute(
                 f"INSERT INTO services(tenant, target, {', '.join(names)}) "
                 f"SELECT %s, %s, {', '.join(names)} FROM jsonb_populate_recordset(NULL::services, %s::jsonb) "
                 "ON CONFLICT (tenant, target, host, port) DO UPDATE SET "
-                f"{', '.join(f'{name}=excluded.{name}' for name in names)} "
-                "WHERE services.body IS DISTINCT FROM excluded.body", (t, target, batch)).rowcount
+                f"{', '.join(f'{name}=excluded.{name}' for name in values)} "
+                # Not the body alone: a new version of `columns` may read the same body differently.
+                f"WHERE ({', '.join(f'services.{name}' for name in values)}) IS DISTINCT FROM "
+                f"({', '.join(f'excluded.{name}' for name in values)})", (t, target, batch)).rowcount
         kept = {(row["host"], row["port"]) for row in rows}
         gone = [(t, target, *key) for key in conn.execute(
             "SELECT host, port FROM services WHERE tenant=%s AND target=%s", (t, target)).fetchall() if key not in kept]

@@ -101,7 +101,7 @@ def _code():
     """Changes with every version of the code and of the texts and rules that come with it."""
     here = Path(__file__).parent
     digest = hashlib.sha256()
-    for path in sorted([Path(__file__), here / 'demo.py', *here.glob('recon/*.py'), *here.glob('recon/*.yml')]):
+    for path in sorted([Path(__file__), here / 'demo.py', here / 'services.py', *here.glob('recon/*.py'), *here.glob('recon/*.yml')]):
         digest.update(path.name.encode() + b'\0' + path.read_bytes())
     return digest.hexdigest()
 

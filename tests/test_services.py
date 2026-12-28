@@ -1,6 +1,7 @@
 """The table of services: written together with the State, and only where something changed."""
 import contextlib
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import psycopg
@@ -149,6 +150,26 @@ class Saving(Case):
             self.ready()
         with self.assertRaises(LookupError):  # as for the State
             self.ready()
+
+    def test_a_release_that_reads_a_row_differently_reaches_the_table(self):
+        rows = [row("a.corp.test", 443), row("b.corp.test", 443)]
+        services.save(self.conn, self.t, "corp", rows)
+        before, real = self.kept(), services.columns
+
+        def columns(row):  # the same body, but another column. Only one of the rows has a value there
+            return {**real(row), "network": "aws" if row["host"] == "a.corp.test" else None}
+
+        with mock.patch.object(services, "columns", columns):
+            self.assertEqual(services.save(self.conn, self.t, "corp", rows), 1)
+        self.assertEqual({k for k, v in self.kept().items() if before[k] != v}, {"a.corp.test:443"})
+        self.assertEqual(self.conn.execute("SELECT network FROM services WHERE tenant=%s ORDER BY host",
+                                           (self.t,)).fetchall(), [("aws",), (None,)])
+
+    def test_a_release_that_changes_the_columns_makes_every_state_old(self):
+        read, real = [], Path.read_bytes
+        with mock.patch.object(Path, "read_bytes", lambda path: read.append(path) or real(path)):
+            state._code.__wrapped__()  # without what it remembers
+        self.assertIn(Path(services.__file__), read)
 
     def test_an_address_with_a_zone_does_not_stop_the_others(self):
         self.assertEqual(services.save(self.conn, self.t, "corp", [row("fe80::1%eth0", 22, ips=["fe80::1%eth0"])]), 1)
