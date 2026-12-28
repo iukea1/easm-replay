@@ -93,6 +93,14 @@ class Rows(unittest.TestCase):
         row = found["2001:db8::1", 8080]
         self.assertEqual((row["domain"], row["tech"]), ("", [{"name": "jetty", "version": ""}]))
 
+    def test_a_host_that_is_an_address_is_its_own(self):
+        lists = [("192.0.2.0/24", "eu-1", False), ("2001:db8::/32", "eu-2", False)]
+        edge = ranges.Ranges({"aws": ranges.table(lists)})
+        found = rows(scan("20260101-000000", port("192.0.2.7", 22), port("2001:db8::1", 8080)), ranges=edge)
+        for key, region in ((("192.0.2.7", 22), "eu-1"), (("2001:db8::1", 8080), "eu-2")):
+            self.assertEqual(found[key]["ips"], [key[0]])
+            self.assertEqual(found[key]["network"], {"provider": "aws", "region": region, "shared": False})
+
     def test_the_asset_says_whose_it_is_and_where_it_runs(self):
         record = {"assets": {"www.corp.test": {"mine": "yes", "tags": ["shop"]}}}
         edge = ranges.Ranges({"cloudflare": ranges.table([("192.0.2.0/24", "", True)])})

@@ -43,7 +43,8 @@ def rows(ws, body):
     for host, port in sorted(key for key in keys if key[0] and key[1] and 0 < key[1] < 65536):
         key, asset = (host, port), assets.get(host, {})
         mine, found = asset.get("mine", {}), issues.get((host, port), [])
-        ips = sorted(ip for ip in asset.get("ips", ()) if cloud._is_ip(ip))  # the other names are aliases
+        # The other names are aliases. A host that is an address has no DNS answer: it is its own address.
+        ips = sorted({ip for ip in (host, *asset.get("ips", ())) if cloud._is_ip(ip)})
         shown = sorted(sites.get(key, {}).values(), key=_preference)
         site = shown[0] if shown else {"url": "", "title": "", "status": None, "src": ""}
         since = first.get(key) or min(issue["first_seen"] for issue in found)  # only an issue knows of it
