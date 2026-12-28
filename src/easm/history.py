@@ -98,13 +98,16 @@ def ownership_history(events):
             for raw in detail.get('hosts', []):
                 host = assets._host(raw)
                 if detail.get('forget'):
-                    marks.pop(host, None)
+                    if hidden := marks.pop(host, {}).get('hidden'):
+                        marks[host] = {'hidden': hidden}
                 else:
                     row = marks.setdefault(host, {})
                     if detail.get('mine') is not None:
                         row['mine'] = detail['mine']
                     row['tags'] = assets.retag(row.get('tags', []), detail.get('tags'), detail.get('add') or (),
                                                detail.get('drop') or ())
+                    if hidden := assets.relabel(row.pop('hidden', ()), detail.get('hide'), detail.get('show')):
+                        row['hidden'] = hidden
     while True:
         through = yield records
 
@@ -148,7 +151,8 @@ def frame(parts, events, current, day, targets=()):
     folded = register.fold(target, selected, [d for d in decisions if d['at'][:10] <= day],
                            [c for c in checks if c['at'][:10] <= day], day, None)
     latest = {r.snapshot.profile: r.snapshot for r in selected}
-    hosts = {host for host in past.get('assets', {}) if not denied(host)}
+    tracked = past.get('assets', {})
+    hosts = {host for host in tracked if assets.is_tracked(tracked, host) and not denied(host)}
     addresses, ports = defaultdict(set), defaultdict(set)
     for snap in latest.values():
         hosts.update(snap.hosts)

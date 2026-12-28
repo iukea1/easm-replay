@@ -24,7 +24,8 @@ def columns(row):
     """The table's columns for a row of recon.services.rows. The only place that says what comes from where."""
     # The proper spelling and those of the scan, because people search for either
     software = [f"{name} {tech['version']}".strip() for tech in row["tech"] for name in _spellings(tech)]
-    words = [row["host"], row["url"], row["title"], *row["ips"], *software, *row["tags"],
+    labels = [label["name"] for label in row.get("labels", [])]  # without those that a person hid
+    words = [row["host"], row["url"], row["title"], *row["ips"], *software, *row["tags"], *labels,
              *(issue["title"] for issue in row["issues"])]
     return {
         **{name: row[name] for name in ("host", "port", "domain", "title", "status", "tags", "cloud", "score",
@@ -36,7 +37,8 @@ def columns(row):
         "issues": len(row["issues"]),
         "is_new": row["new"],
         "present": row.get("present", True),
-        **{name: row.get(name, []) for name in ("cname", "categories", "labels")},
+        **{name: row.get(name, []) for name in ("cname", "categories")},
+        "labels": labels,
         "tls_state": row.get("tls_state", "unknown"),
         **{name: row.get(name) for name in ("tls_not_after", "tls_issuer", "tls_sha256", "tls_self_signed",
                                             "changed_at")},

@@ -1,0 +1,183 @@
+# What the automatic labels go by. Read by labels.py, which refuses the file if something in it is misspelled.
+#
+# A pattern can be a list, of which any may fit.
+#
+# labels: in the order in which people see them, the most urgent first. People's "Not right" is saved with the id, so
+#   an id never changes. The name may.
+#   ports: open ports that say it, with the reason that people read. {} is the port.
+#   words: whole words of the host's name in front of the registered domain, without digits at their end: dev2 is dev.
+#   every_port: the words tell something about the machine. Those of the others only count for a website.
+#   tech: software, by any of its names. Upper case, dots and dashes make no difference.
+#   title, not_title: patterns for the title of the page. If the second one fits too, the title says nothing.
+#   findings: what a check found, by its module, with the reason that people read. * stands for anything.
+# Change a rule only together with its cases in tests/fixtures/label_cases.json. Never tune it on their second list.
+
+labels:
+  - id: database
+    name: Database
+    ports:
+      - are: [1433, 1521, 3306, 5432, 5984, 6379, 7474, 8086, 9042, 9200, 11211, 27017, 27018]
+        why: "Port {} is open, which databases use"
+    words: db database
+    tech: [phpmyadmin, adminer, pgadmin, mongo express, elasticsearch, couchdb, influxdb]
+    title: '^(phpmyadmin|adminer|mongo express)\b.{0,20}$|\bdatabase server$'
+
+  - id: remote-access
+    name: Remote access
+    ports:
+      - {are: [22], why: "Port {} is open: SSH"}
+      - {are: [23], why: "Port {} is open: Telnet"}
+      - {are: [1194], why: "Port {} is open: OpenVPN"}
+      - {are: [3389], why: "Port {} is open: Remote Desktop"}
+      - {are: [5900, 5901], why: "Port {} is open: VNC"}
+      - {are: [5985, 5986], why: "Port {} is open: Windows remote management"}
+    words: vpn sslvpn rdp rdweb citrix bastion jumphost
+    tech: [openvpn, globalprotect, fortinet, fortigate, citrix gateway, netscaler, pulse secure, ivanti connect, anyconnect,
+           guacamole, sonicwall]
+    title: '\b(ssl[ -]?vpn|vpn (portal|login|gateway)|remote (access|desktop)|globalprotect|citrix gateway)\b'
+
+  - id: internal-tool
+    name: Internal tool
+    ports:
+      - {are: [2375, 2376], why: "Port {} is open: Docker control"}
+      - {are: [2379], why: "Port {} is open: etcd"}
+      - {are: [10250], why: "Port {} is open: Kubernetes control"}
+    words: admin intranet internal corp backoffice jenkins ci gitlab git grafana kibana prometheus jira sonarqube phpmyadmin
+      portainer
+    every_port: true
+    tech: [phpmyadmin, adminer, jenkins, grafana, kibana, prometheus, portainer, webmin, cockpit, rabbitmq, airflow, gitea,
+           gitlab, sonarqube, jira, confluence, teamcity, argo cd, argocd, graylog, splunk, zabbix, nagios, alertmanager,
+           rancher, consul, harbor]
+    # A product starts or ends the title. In the middle it is news about it.
+    title:
+      - '^(phpmyadmin|adminer|jenkins|grafana|kibana|portainer|webmin|rabbitmq management)\b.{0,20}$'
+      - '[-|–:] *(phpmyadmin|adminer|jenkins|grafana|kibana|portainer|webmin)$'
+      - '\bintranet$'
+      - '\binternal use only\b'
+      - '\badmin(istration)? (panel|console|area|login|sign[ -]?in)\b'
+
+  - id: test-or-old
+    name: Test or old
+    words: staging stage stg dev devel development test testing uat qa preprod sandbox demo beta old legacy tmp temp backup
+      deprecated
+    every_port: true
+    title:
+      - '(?<![\w-])(staging|sandbox|uat|preprod|legacy|deprecated)(?![\w-])'
+      - '[\[(](dev|test|old|beta|demo)[\])]'
+      - '\bdo not use\b'
+      - '^(dev|test)\b(?! drive| results?)'
+
+  - id: sign-in
+    name: Sign-in
+    words: login signin logon sso auth idp adfs oauth
+    tech: [keycloak, okta, auth0, authentik, adfs, active directory federation services, authelia, shibboleth]
+    title: '\b(log[ -]?in|log[ -]?on|sign[ -]?in|sign[ -]?on|anmeld(en|ung)|connexion|iniciar sesi[oó]n|inloggen|accedi)\b'
+    not_title: '\b(how to|help|problems?|sheet|guide|trouble|cannot|can.t)\b'
+    findings:
+      ntlm: It asks for a Windows login
+      oauth: It offers OpenID Connect sign-in
+
+  - id: payments
+    name: Payments
+    words: pay payment payments checkout billing shop store webshop
+    tech: [woocommerce, magento, adobe commerce, prestashop, opencart, shopify, shopware, bigcommerce]
+    title: '\b(checkout|web ?shop|online (shop|store))\b'
+
+  - id: api
+    name: API
+    words: api apis graphql webhook webhooks hooks
+    tech: [swagger ui, graphql, kong, redoc]
+    title: '\b(swagger ui|api (documentation|reference|explorer)|graphi?ql)\b|\bapi$'
+    findings:
+      graphql_introspection: It answers GraphQL questions
+
+  - id: mail
+    name: Mail
+    ports:
+      - {are: [25], why: "Port {} is open: mail delivery"}
+      - {are: [465, 587], why: "Port {} is open: mail sending"}
+      - {are: [110, 143, 993, 995], why: "Port {} is open: mail reading"}
+    words: mail webmail smtp imap owa autodiscover mx
+    tech: [microsoft exchange, roundcube, zimbra, outlook web, outlook on the web, postfix, exim, dovecot]
+    title: '\b(webmail|outlook web|roundcube)\b'
+
+  - id: files
+    name: Files
+    ports:
+      - {are: [21], why: "Port {} is open: FTP"}
+      - {are: [139, 445], why: "Port {} is open: Windows file sharing"}
+      - {are: [873], why: "Port {} is open: rsync"}
+      - {are: [2049], why: "Port {} is open: NFS"}
+    words: cdn static assets img images files file ftp sftp download downloads
+    tech: [minio, amazon s3, nextcloud, owncloud]
+    title: '^index of /|\bfile (drop|share|sharing|server|transfer)\b|\bdownloads$'
+    findings:
+      "bucket_*": It is a cloud storage bucket
+
+  - id: public-site
+    name: Public site
+    words: www blog careers jobs news press investors docs help support status about
+
+  - id: error-page
+    name: Error page
+
+  - id: empty-page
+    name: Empty page
+
+# Parts of names in which our words mean something else
+other_meaning:
+  - '(book|request|get)-(a-)?demo'
+  - 'demo-(request|booking)'
+  - 'internal-(medicine|audit-report)'
+  - '(drug|blood|covid|eye|speed)-test'
+  - 'test-(results?|drive|centers?|centres?)'
+  - 'old-(town|city)'
+  - 'stage-(door|lighting)'
+  - 'shop-floor'
+  - '(app|play)-store'
+  - 'press-(shop|brake)'
+  - 'dev-(?=rel|docs|portal|blog|community)'
+  - 'pay-(gap|scale)'
+  - '(file|patent)-a-'
+  - 'help-wanted'
+
+# Words that don't count under such a title
+unless_title:
+  qa: 'q ?& ?a|questions|faq'
+
+# Where a redirect leads if it goes to a login page: one part of the path
+login_path: '(^|/)((wp-)?log[-_]?[io]n|sign[-_]?[io]n|sso|auth|oauth2?|saml2?|adfs)(?=[/.;]|$)'
+
+# Titles of a check for bots. What is behind it, we did not see.
+blocked:
+  - 'just a moment'
+  - 'attention required'
+  - 'access denied'
+  - 'request (blocked|rejected)'
+  - 'are you (a )?(human|robot)'
+  - 'captcha'
+  - 'checking your browser'
+  - 'security check'
+  - 'too many requests'
+
+# Whole titles of the page that a new web server shows
+welcome:
+  - 'welcome to (nginx|openresty|centos|jboss|wildfly|xampp|caddy)\b(!| on .*| to .*|[ \d.]*)?'
+  - '(apache2? .*)?it works!?'
+  - '(apache2? )?(ubuntu |debian )?(apache2? )?default page(: it works)?'
+  - '(apache )?(http server )?test page( for the| powered by|$).*'
+  - 'iis ?[\d.]*( windows( server)?)?'
+  - '(microsoft )?internet information services( [\d.]+)?'
+  - 'apache tomcat(/[\d.]+)?'
+  - 'default web ?site page'
+  - 'web server''s default page'
+  - 'domain default page'
+
+# Titles of a name that is for sale or was switched off
+parked:
+  - '[\w-]+\.[a-z]{2,} (is |may be )(for sale|parked)\b'
+  - '\bdomain( name)? (is |may be )?(for sale|parked|parking|expired)\b'
+  - '\bparked (domain|free|page)\b'
+  - '^parked$'
+  - '\bbuy this domain\b'
+  - '\b(account|website|site) (has been |is )?suspended\b'

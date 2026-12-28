@@ -382,6 +382,8 @@ def records(conn):
     marks = assets.mark({}, allowed, ours, mine="yes", tags=["Berlin"], today=at(-9))
     marks = assets.mark(marks, allowed, ["not-ours.everything.example", "listed.example"], mine="no", today=at(-9))
     marks = assets.mark(marks, allowed, ["never-seen.everything.example"], mine="", tags=["Old"], today=at(-9))
+    marks = assets.mark(marks, allowed, ["www.everything.example", "forgotten.everything.example"], hide=["public-site"], today=at(-9))
+    marks = assets.forget(marks, ["forgotten.everything.example"])
     who = {}
     for what in ("www.everything.example", "*.everything.example", "tag:Berlin"):
         who = owners.save(who, what, f"Team of {what}")
@@ -520,7 +522,8 @@ def journal(conn):
         "deadlines_changed": {"critical": 1, "high": 30}, "campaign_changed": target,
         "reference_changed": target, "watch_changed": target,
         "asset_decided": {"kind": "domain", "key": "www.everything.example", "label": "owned"},
-        "assets_marked": {**target, "hosts": ["www.everything.example"], "add": ["Shop"], "drop": ["Berlin"]},
+        "assets_marked": {**target, "hosts": ["www.everything.example"], "add": ["Shop"], "drop": ["Berlin"],
+                          "hide": ["public-site"], "show": ["mail"]},
         "cloud_export_added": target, "companies_changed": target,
         "companies_looked_up": {**target, "company": "q1"}, "demo_created": {"targets": []}, "domain_decided": target,
         "integration_deleted": {"kind": "github"}, "invitation_revoked": {"email": "revoked@example.test"},
@@ -577,8 +580,10 @@ def service_table(conn):
         tech=[{"name": "Nginx", "category": "server", "text": "Serves websites.", "version": "1.2.3", "raw": ["nginx"]}],
         issues=[{"id": issue("assigned"), "title": "Assigned", "severity": "CRITICAL", "score": 80}],
         body={**site, "sites": [site], "network": {"provider": "aws", "region": "eu-central-1", "shared": False},
-              "mine": "confirmed", "tags": ["Berlin"], "tracked": True, "cloud": "yours"},
-        cname=["edge.everything.example"], categories=["server"], labels=["login"], changed_at=at(-10),
+              "mine": "confirmed", "tags": ["Berlin"], "tracked": True, "cloud": "yours",
+              "labels": [{"id": "sign-in", "name": "Sign-in", "why": "It sends you to /login"}],
+              "hidden_labels": [{"id": "public-site", "name": "Public site", "why": "The name contains “www”"}]},
+        cname=["edge.everything.example"], categories=["server"], labels=["Sign-in"], changed_at=at(-10),
         tls_not_after=at(80), tls_issuer="Seed CA", tls_sha256="a" * 64, tls_self_signed=True)
     row("cdn.everything.example", 443, "read", -10, -1, ips=["2001:db8:c::1"],
         body={"network": {"provider": "cloudflare", "region": "", "shared": True}},

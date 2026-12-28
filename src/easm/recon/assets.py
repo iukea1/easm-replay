@@ -18,13 +18,15 @@ Being ours is no permission. Only assets that the permission covers become seeds
 that again on its own. Others are tracked, and wait until somebody adds them to a permission.
 What a person rejected is left out of the next scan, see `leave_out`.
 
-The record is {host: {mine: "yes", "no" or "", tags, at}}, only for assets that somebody touched.
+The record is {host: {mine: "yes", "no" or "", tags, at}}, only for assets that somebody touched. `hidden` has the ids
+of the automatic labels that somebody called wrong, if there are any. They stay when the rest is forgotten, and an
+asset with nothing else is not tracked.
 """
 
 import datetime as dt
 import ipaddress
 
-from . import KitError, cloud, model
+from . import KitError, cloud, labels, model
 from .diff import VERIFY
 from .family import _key, registered
 from .scope import HOST, Border
@@ -80,6 +82,16 @@ def retag(old, tags=None, add=(), drop=()):
     return list(found.values())
 
 
+def relabel(old, hide=(), show=()):
+    """The hidden labels of an asset after a marking. As `retag`, without the check, because history.py replays with it."""
+    return sorted(set(old) - set(show or ()) | set(hide or ()))
+
+
+def is_tracked(record, host):
+    """Whether the record has more about this asset than hidden labels."""
+    return host in record and record[host].keys() != {"hidden"}
+
+
 def _limited(tags):
     if any(len(tag) > 40 for tag in tags):
         raise KitError("a tag can have at most 40 characters")
@@ -88,34 +100,44 @@ def _limited(tags):
     return tags
 
 
-def mark(record, allowed, hosts, *, mine=None, tags=None, add=(), drop=(), today=None):
+def mark(record, allowed, hosts, *, mine=None, tags=None, add=(), drop=(), hide=(), show=(), today=None):
     """The record with these assets tracked. `mine`: "yes", "no" or "" (undecided); None leaves it as it is.
+    `hide` and `show` are ids of automatic labels.
 
     All or nothing. `today` is the moment, or the day, to write down."""
     if mine not in (None, "", "yes", "no"):
         raise KitError("say yes, no or nothing")
     if mine == "yes" and allowed.kind == "supplier":
         raise KitError(f"'{allowed.name}' is a supplier, so its assets can't be yours")
+    for label in (*hide, *show):
+        if label not in labels.IDS:
+            raise KitError(f"there is no label '{str(label)[:40]}'")
     hosts = list(dict.fromkeys(map(_host, hosts)))
     if not hosts:
         raise KitError("name at least one asset")
     at = (today or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
     data = dict(record)
     for host in hosts:
-        row = data.get(host, {"mine": "", "tags": []})
+        row = {"mine": "", "tags": [], **data.get(host, {})}
+        hidden = relabel(row.get("hidden", ()), hide, show)
         data[host] = {"mine": row["mine"] if mine is None else mine,
-                      "tags": _limited(retag(row["tags"], tags, add, drop)), "at": at}
+                      "tags": _limited(retag(row["tags"], tags, add, drop)), "at": at,
+                      **({"hidden": hidden} if hidden else {})}
     if len(data) > MAX_TRACKED:
         raise KitError(f"at most {MAX_TRACKED} assets can be tracked")
     return data
 
 
 def forget(record, hosts):
-    """The record without the tags and the answer. The next scan decides again whether the asset exists."""
+    """The record without the tags and the answer. The next scan decides again whether the asset exists.
+
+    A label that was wrong stays hidden."""
     data = dict(record)
     for host in map(_host, hosts):
-        if data.pop(host, None) is None:
+        if not is_tracked(data, host):
             raise KitError(f"{host} is not tracked")
+        if hidden := data.pop(host).get("hidden"):
+            data[host] = {"hidden": hidden}
     return data
 
 
@@ -128,7 +150,7 @@ def _tracked(rows, marks):
     step = {"type": "DNS_NAME", "module": "confirmed", "text": "", "label": "Added by you"}
     blank = {"ips": [], "ports": [], "sites": [], "tech": [], "first_seen": None, "last_seen": None, "new": False,
              "open_issues": 0, "top_score": 0, "cloud": None}  # fmt: skip
-    return rows + [{"host": h, **blank, "path": [{**step, "value": h}]} for h in sorted(set(marks) - known)]
+    return rows + [{"host": h, **blank, "path": [{**step, "value": h}]} for h in sorted(set(marks) - known) if is_tracked(marks, h)]
 
 
 def gather(rows, marks, *, certificates=(), companies=(), others=(), ranges=None, unproven=()):
@@ -343,7 +365,7 @@ def judge(allowed, rows, issues, domains, marks, now=None):
             "name": name,
             "server": server,
             "tags": said.get("tags", []),
-            "tracked": bool(said),
+            "tracked": is_tracked(marks, host),
             "scope": "excluded" if refused else "inside" if covered else "outside",
             "seed": bool(covered) and allowed.kind != "supplier" and (state == "confirmed" or start and not answer),
         }

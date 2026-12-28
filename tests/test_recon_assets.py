@@ -302,6 +302,38 @@ class AssetsTest(unittest.TestCase):
         with self.assertRaisesRegex(KitError, 'not tracked'):
             assets.forget({}, ['a.acme.com'])
 
+    def test_hidden_labels(self):
+        marks = assets.mark({}, allowed(), ['a.acme.com', 'b.acme.com'], hide=['sign-in', 'mail', 'mail'], today=NOW)
+        self.assertEqual(marks['b.acme.com'], {'mine': '', 'tags': [], 'hidden': ['mail', 'sign-in'], 'at': '2029-01-01T00:00:00Z'})
+        marks = assets.mark(marks, allowed(), ['a.acme.com'], show=['mail', 'api'])
+        self.assertEqual([marks[h]['hidden'] for h in ('a.acme.com', 'b.acme.com')], [['sign-in'], ['mail', 'sign-in']])
+        for change in ({'mine': 'yes'}, {'mine': 'no'}, {'tags': ['Berlin']}, {'add': ['PCI']}, {'drop': ['Berlin']}):
+            marks = assets.mark(marks, allowed(), ['a.acme.com'], **change)
+            self.assertEqual(marks['a.acme.com']['hidden'], ['sign-in'], change)
+        marks = assets.mark(marks, allowed(), ['a.acme.com'], show=['sign-in'])
+        self.assertEqual((marks['a.acme.com']['tags'], 'hidden' in marks['a.acme.com']), (['PCI'], False))
+
+    def test_labels_are_hidden_on_all_hosts_or_on_none(self):
+        for bad in ({'hide': ['Sign-in']}, {'hide': ['mail', 'made-up']}, {'show': ['']}, {'hide': [['mail']]}):
+            with self.assertRaisesRegex(KitError, 'no label'):
+                assets.mark({}, allowed(), ['a.acme.com'], **bad)
+        with self.assertRaises(KitError):
+            assets.mark({}, allowed(), ['a.acme.com', 'nonsense'], hide=['mail'])
+        with self.assertRaisesRegex(KitError, 'at most 5000'):
+            assets.mark({}, allowed(), [f'h{n}.acme.com' for n in range(5001)], hide=['mail'])
+
+    def test_a_forgotten_asset_keeps_its_hidden_labels_and_is_not_tracked(self):
+        marks = assets.mark({}, allowed(), ['a.acme.com', 'b.acme.com'], mine='yes', tags=['One'], hide=['mail'])
+        marks = assets.forget(marks, ['a.acme.com'])
+        self.assertEqual((marks['a.acme.com'], marks['b.acme.com']['mine']), ({'hidden': ['mail']}, 'yes'))
+        found = judge(row('b.acme.com'), marks=marks)
+        self.assertEqual({host: mine['tracked'] for host, mine in found.items()}, {'b.acme.com': True})
+        self.assertFalse(judge(row('a.acme.com'), marks=marks)['a.acme.com']['tracked'])
+        with self.assertRaisesRegex(KitError, 'not tracked'):
+            assets.forget(marks, ['a.acme.com'])
+        marks = assets.mark(marks, allowed(), ['a.acme.com'], add=['Two'], today=NOW)
+        self.assertEqual(marks['a.acme.com'], {'mine': '', 'tags': ['Two'], 'hidden': ['mail'], 'at': '2029-01-01T00:00:00Z'})
+
     def test_only_plain_hosts(self):
         for host in ('', 'acme', 'https://acme.com/', 'a b.com', '10.0.0.0/8', '*.acme.com', '../x.com', 'fe80::1%<b>'):
             with self.subTest(host), self.assertRaises(KitError):

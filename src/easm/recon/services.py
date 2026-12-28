@@ -2,7 +2,7 @@
 
 Like view.py, this module only arranges what it is given.
 """
-from . import cloud, model, technology, view
+from . import cloud, labels, model, technology, view
 from .scope import registrable
 
 
@@ -12,13 +12,14 @@ def rows(ws, body):
     newest = {}
     for snap in scans:
         newest.setdefault(snap.profile, snap)
-    sites, software, keys = {}, {}, set()
+    sites, pages, software, keys = {}, {}, {}, set()
     for snap in newest.values():  # newest first, so newer details win
         keys.update((seen["host"], seen["port"]) for seen in snap.ports.values())
         for origin, site in snap.sites.items():
             found = sites.setdefault((site["host"], site["port"]), {})
             shown = {key: site[key] for key in ("url", "title", "status")}
             old = found.setdefault(origin, {**shown, "src": ""})
+            pages.setdefault(site["url"], site)
             old["src"] = old["src"] or view.shot(ws.tenant, ws.target, snap.name, site["screenshot"])
         # Only the newest scan that saw software on a service counts, or a patched server would keep its old version.
         for key, names in _software(snap).items():
@@ -34,6 +35,11 @@ def rows(ws, body):
         for key in _seen(snap):
             first[key] = snap.at
             last.setdefault(key, snap.at)
+    there = {}  # like `issues`, with the accepted ones: they tell what a service is, too
+    for issue in body["issues"]:
+        if issue["status"] not in ("fixed", "closed"):
+            there.setdefault((issue["host"], issue["port"]), []).append(issue)
+    marks = ws.records.get("assets") or {}
     several = len(scans) > 1
     assets = {asset["host"]: asset for asset in body["assets"]}
     addresses = cloud.with_own(ws.records.get("cloud") or {}, ws.ranges)
@@ -80,7 +86,15 @@ def rows(ws, body):
                 "new": several and since == scans[0].at,
             }
         )
+        done[-1] |= _labels(done[-1], pages.get(site["url"], {}), there.get(key, ()), marks.get(host, {}).get("hidden", ()))
     return done
+
+
+def _labels(row, page, findings, hidden):
+    """The automatic labels, and apart from them those that a person called wrong for this host."""
+    found = labels.find({**row, "redirect": page.get("redirect"), "login": page.get("login")}, findings)
+    return {"labels": [label for label in found if label["id"] not in hidden],
+            "hidden_labels": [label for label in found if label["id"] in hidden]}
 
 
 def _software(snap):
