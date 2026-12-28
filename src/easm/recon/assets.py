@@ -66,17 +66,26 @@ def _host(text):
     raise KitError(f"'{model.mask(host)[:80]}' is not a host name or IP address")
 
 
-def _tags(names):
+def retag(old, tags=None, add=(), drop=()):
+    """The tags of an asset after a marking. `tags` replaces the old ones; None keeps them.
+
+    Without the limits, which `mark` checks: history.py replays with this what was accepted long ago."""
+    dropped = {str(name).strip().lower() for name in drop}
+    kept = [name for name in (old if tags is None else tags) if str(name).strip().lower() not in dropped]
     found = {}
-    for name in names:
+    for name in [*kept, *add]:
         name = " ".join("".join(c if c.isprintable() else " " for c in str(name)).split())
-        if len(name) > 40:
-            raise KitError("a tag can have at most 40 characters")
         if name:
             found.setdefault(name.lower(), name)
-    if len(found) > MAX_TAGS:
-        raise KitError(f"an asset can have at most {MAX_TAGS} tags")
     return list(found.values())
+
+
+def _limited(tags):
+    if any(len(tag) > 40 for tag in tags):
+        raise KitError("a tag can have at most 40 characters")
+    if len(tags) > MAX_TAGS:
+        raise KitError(f"an asset can have at most {MAX_TAGS} tags")
+    return tags
 
 
 def mark(record, allowed, hosts, *, mine=None, tags=None, add=(), drop=(), today=None):
@@ -90,13 +99,12 @@ def mark(record, allowed, hosts, *, mine=None, tags=None, add=(), drop=(), today
     hosts = list(dict.fromkeys(map(_host, hosts)))
     if not hosts:
         raise KitError("name at least one asset")
-    dropped = {str(name).strip().lower() for name in drop}
     at = (today or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
     data = dict(record)
     for host in hosts:
         row = data.get(host, {"mine": "", "tags": []})
-        kept = [t for t in (row["tags"] if tags is None else tags) if str(t).strip().lower() not in dropped]
-        data[host] = {"mine": row["mine"] if mine is None else mine, "tags": _tags([*kept, *add]), "at": at}
+        data[host] = {"mine": row["mine"] if mine is None else mine,
+                      "tags": _limited(retag(row["tags"], tags, add, drop)), "at": at}
     if len(data) > MAX_TRACKED:
         raise KitError(f"at most {MAX_TRACKED} assets can be tracked")
     return data

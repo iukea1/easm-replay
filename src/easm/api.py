@@ -16,12 +16,13 @@ from fastapi import Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import coverage, db, executive, history, integrations, inventory, jobs, operations, runs, state, targets, watches
+from . import (coverage, db, executive, history, integrations, inventory, jobs, operations, runs, services, state,
+               targets, watches)
 from .accounts import allows
 from .evidence import for_tenant
 from .recon import KitError, affected, analyst, assets, cloud, exports, family, owners, report, rules
-from .web import (NOT_FOUND, STREAM, UPLOAD_LIMIT, Admin, Analyst, Body, Viewer, _inventory, accepts_gzip, refuse,
-                  limited, tenant_routes)
+from .web import (BIGINT, NOT_FOUND, STREAM, UPLOAD_LIMIT, Admin, Analyst, Body, Viewer, _inventory, accepts_gzip,
+                  limited, refuse, tenant_routes)
 
 log = logging.getLogger('easm.web')
 # A model needs a whole computer, so few questions at once, one per customer, and none for ever.
@@ -91,7 +92,9 @@ class Confirmation(Body):
 class Marks(Body):
     hosts: list[limited(300)]
     mine: limited(10) | None = None
-    tags: list[limited(300)] | None = None
+    tags: list[limited(300)] | None = None  # all that they have from now on
+    add: list[limited(300)] | None = None
+    drop: list[limited(300)] | None = None
     forget: bool = False
 
 
@@ -281,6 +284,58 @@ def export(member: Viewer, target: Target, file: Annotated[str, Path(max_length=
     return _send(request, body, kind, headers)
 
 
+def _ready(request, member, target):
+    """The table of services is up to date afterwards. So the target exists, and its name is safe in a header."""
+    _found(state.ready, _scoped(request, member), request.app.state.store, member.tenant, target)
+
+
+def _filters(request, *own):
+    """{name: [values]} of what was asked for, without the route's `own` parameters. `services` refuses other names."""
+    asked = request.query_params
+    return {name: asked.getlist(name) for name in asked if name not in own}
+
+
+@tenant_routes.get('/targets/{target}/services')
+def list_services(member: Viewer, target: Target, request: Request, sort: str = 'priority', way: str | None = None,
+                  offset: Annotated[int, Query(ge=0, le=BIGINT)] = 0,
+                  limit: Annotated[int, Query(ge=1, le=services.MOST_ROWS)] = 50):
+    filters = _filters(request, 'sort', 'way', 'offset', 'limit')
+    _ready(request, member, target)
+    with _inventory(request, member) as conn:
+        found = services.search(conn, member.tenant, target, filters, sort, way, offset, limit)
+        found['scanned'] = state.last_scan(conn, member.tenant, target)
+    return _send(request, found)
+
+
+@tenant_routes.get('/targets/{target}/services/groups')
+def group_services(member: Viewer, target: Target, request: Request, by: str = ''):
+    filters = _filters(request, 'by')
+    _ready(request, member, target)
+    with _inventory(request, member) as conn:
+        found = services.groups(conn, member.tenant, target, filters, by)
+    return _send(request, {'groups': found})
+
+
+@tenant_routes.get('/targets/{target}/services.csv')
+def export_services(member: Viewer, target: Target, request: Request, sort: str = 'priority', way: str | None = None):
+    filters = _filters(request, 'sort', 'way')
+    _ready(request, member, target)
+    with _inventory(request, member) as conn:  # until the text is complete, never while somebody downloads it
+        body = exports.services_csv(services.every(conn, member.tenant, target, filters, sort, way))
+    return _send(request, body, CSV, {'Content-Disposition': f'attachment; filename="{target}-services.csv"'})
+
+
+@tenant_routes.get('/targets/{target}/services/{host}/{port}')
+def show_service(member: Viewer, target: Target, host: Annotated[str, Path(max_length=300)],
+                 port: Annotated[int, Path(ge=1, le=65535)], request: Request):
+    _ready(request, member, target)
+    with _inventory(request, member) as conn:
+        row = services.one(conn, member.tenant, target, host, port)
+    if row is None:
+        raise refuse(404, 'not_found', 'There is no such service.')
+    return row
+
+
 @tenant_routes.get('/targets/{target}/shots/{run}/{file:path}')
 def picture(member: Viewer, target: Target, run: Annotated[str, Path(max_length=200)],
             file: Annotated[str, Path(max_length=1000)], request: Request):
@@ -369,13 +424,16 @@ def _allowed(conn, t, target):
 @tenant_routes.post('/targets/{target}/assets')
 def mark_assets(member: Analyst, target: Target, body: Marks, request: Request):
     """Tags, and whether assets are ours. This never changes the permission and starts no scan."""
+    if body.tags is not None and (body.add is not None or body.drop is not None):
+        raise KitError('send either all tags, or those to add and to drop')
     t, today = member.tenant, state._utc(None)
-    detail = {'hosts': body.hosts, 'mine': body.mine, 'tags': body.tags, 'forget': body.forget}
+    detail = body.model_dump()  # history.py replays it
     with _inventory(request, member) as conn:
         allowed = _allowed(conn, t, target)
         state.change_record(
             conn, t, target, 'assets', lambda record: assets.forget(record, body.hosts) if body.forget else
-            assets.mark(record, allowed, body.hosts, mine=body.mine, tags=body.tags, today=today),
+            assets.mark(record, allowed, body.hosts, mine=body.mine, tags=body.tags, add=body.add or (),
+                        drop=body.drop or (), today=today),
             *_who(member), 'assets_marked', detail)
     named = set(map(assets._host, body.hosts))
     return {a['host']: a['mine'] for a in _state(request, member, target)['assets'] if a['host'] in named}
@@ -715,7 +773,8 @@ def preference(member: Viewer, target: Target, body: Preference, request: Reques
             if body.filters is None:
                 views.pop(name, None)
             else:
-                if set(body.filters) - {'filter', 'owner', 'severity', 'tag', 'age', 'due', 'query', 'layout', 'group'}:
+                if body.filters.keys() - services.FILTERS.keys() - {'filter', 'owner', 'severity', 'tag', 'age', 'due',
+                                                                    'query', 'layout', 'group'}:
                     raise KitError('unknown filter')
                 views[name] = body.filters
                 if len(views) > 30:

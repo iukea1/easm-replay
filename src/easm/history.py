@@ -103,8 +103,8 @@ def ownership_history(events):
                     row = marks.setdefault(host, {})
                     if detail.get('mine') is not None:
                         row['mine'] = detail['mine']
-                    if detail.get('tags') is not None:
-                        row['tags'] = assets._tags(detail['tags'])
+                    row['tags'] = assets.retag(row.get('tags', []), detail.get('tags'), detail.get('add') or (),
+                                               detail.get('drop') or ())
     while True:
         through = yield records
 

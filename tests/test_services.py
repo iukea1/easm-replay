@@ -369,6 +369,19 @@ class Finding(Case):
         self.assertEqual(names(offset=10**30), [])
         self.assertEqual(names(limit=-1), [])
 
+    def test_every_row_as_one_list_while_somebody_saves(self):
+        rows = [row(f"h{n}.corp.test", 443, score=n) for n in range(5)]
+        self.keep(*rows)
+        with db.pool(support.database()["app"], max_size=1) as pool, db.scope(pool, tenant=self.t) as conn, \
+                mock.patch.object(services, "BATCH", 2):
+            found = services.every(conn, self.t, "corp", {}, "priority", "up")
+            first = next(found)
+            self.keep(*({**r, "score": 9 - r["score"]} for r in rows[1:]), row("new.corp.test", 443, score=3))
+            self.assertEqual([first, *found], rows)
+            self.assertEqual(len(list(services.every(conn, self.t, "corp", {"host": ["new.corp.test"]}))), 1)
+            with self.assertRaisesRegex(KitError, "sort must be"):
+                list(services.every(conn, self.t, "corp", {}, "body"))
+
     def test_each_sort_and_its_usual_way(self):
         self.three({"score": 5, "title": "b", "status": 404, "ips": ["198.51.100.1"], "domain": "x.test",
                     "tls_not_after": in_days(1), "first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-01-02T00:00:00Z"},

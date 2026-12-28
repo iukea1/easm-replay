@@ -169,6 +169,7 @@ RECORDS = {
     ("target_states", "an accepted issue that got worse"): "body @? '$.state.issues[*].history[*].detail ? (@ == \"It became more severe\")'",
     ("target_states", "a \"not ours\" that keeps a host"): "body @? '$.state.excluded[*].keeps[*]'",
     ("target_states", "a rejection of an explicit target"): "body @? '$.state.excluded[*] ? (@.host == \"listed.example\" && @.held == \"\")'",
+    ("audit_log", "tags added and dropped"): "action='assets_marked' AND detail ?& '{add,drop}'",
 }  # fmt: skip
 
 

@@ -433,6 +433,20 @@ def ready(connection, store, t, target, now=None):
             _build(connection, store, t, target, now)
 
 
+def last_scan(conn, t, target):
+    """When the newest finished scan began, or None. As `last_scan` in the State, but without reading that."""
+    for run, projection, at in conn.execute(
+            'SELECT s.run, s.projection, s.at FROM run_snapshots s '
+            'JOIN tenants x ON x.id=s.tenant AND x.active_projection=s.projection '
+            "JOIN scan_runs r ON r.tenant=s.tenant AND r.id=s.run AND r.purpose='scan' "
+            'WHERE s.tenant=%s AND s.target=%s ORDER BY s.at DESC', (t, target)).fetchall():
+        # One by one, because a snapshot can have megabytes and nearly always the first one is it.
+        if conn.execute("SELECT body->'snapshot'->'finished' FROM run_snapshots "
+                        'WHERE tenant=%s AND projection=%s AND run=%s', (t, projection, run)).fetchone()[0]:
+            return view.iso(at)
+    return None
+
+
 def fresh_part(connection, store, t, target, now):
     """What the executive view needs of a target, made anew unless somebody else just did."""
     with _lock(t, target):

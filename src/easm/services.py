@@ -259,17 +259,34 @@ def where(t, target, filters):
     return " AND ".join(parts), params
 
 
-def search(conn, t, target, filters, sort="priority", way=None, offset=0, limit=50):
-    """One page of the services that fit, and how many there are on all pages."""
+def _order(sort, way):
     keys, usual = _pick(SORTS, sort, "sort")
     way = _pick(WAYS, usual if way is None else way, "way")
-    order = ", ".join([*(f"{key} {way} NULLS LAST" for key in keys), "host", "port"])
+    return ", ".join([*(f"{key} {way} NULLS LAST" for key in keys), "host", "port"])
+
+
+def search(conn, t, target, filters, sort="priority", way=None, offset=0, limit=50):
+    """One page of the services that fit, and how many there are on all pages."""
+    order = _order(sort, way)
     sql, params = where(t, target, filters)
     total = conn.execute(f"SELECT count(*) FROM services WHERE {sql}", params).fetchone()[0]
     offset, limit = min(max(offset, 0), total), min(max(limit, 0), MOST_ROWS)
     rows = conn.execute(f"SELECT body FROM services WHERE {sql} ORDER BY {order} OFFSET %s LIMIT %s",
                         [*params, offset, limit]).fetchall()
     return {"rows": [body for body, in rows], "total": total}
+
+
+def every(conn, t, target, filters, sort="priority", way=None):
+    """All the services that fit, one after the other. Needs a transaction.
+
+    One query with a cursor on the server: it sees the table as it was when it began, whoever saves meanwhile, and
+    only a batch at a time is in memory."""
+    order = _order(sort, way)
+    sql, params = where(t, target, filters)
+    with conn.cursor(name="services") as cur:
+        cur.itersize = BATCH
+        for body, in cur.execute(f"SELECT body FROM services WHERE {sql} ORDER BY {order}", params):
+            yield body
 
 
 def groups(conn, t, target, filters, by):

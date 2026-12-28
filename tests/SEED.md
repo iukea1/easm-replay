@@ -63,7 +63,7 @@ Tests count the rows of the first three, so leave them as they are.
 | `public_lists` | networks of three clouds, for each verdict about a host; one list is due for an update | `cloud._judge`, `worker._refresh` |
 | `target_states` | up to date, and of an older version | `state._kept` |
 | `services` | each `tls_state`; a certificate that signed itself, and one that has ended; the lowest and highest port; an IPv6 host; a service that is gone, and one with every column empty that may be | `008_services.sql` |
-| `audit_log` | each action, with and without a customer | the calls of `audit` |
+| `audit_log` | each action, with and without a customer; tags added to and dropped from assets | the calls of `audit`, `history.ownership_history` |
 
 `NOT_SEEDED` in the test lists what is missing on purpose, with the reason.
 

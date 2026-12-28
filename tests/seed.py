@@ -72,10 +72,11 @@ def companies(dsns, store, tenant):
     with contextlib.closing(db.connect(dsns["app"], tenant)) as conn:
         found = {name: state.state(conn, store, tenant, name) for name in ("northwind-robotics", "quillfeather-freight")}
     real, made_up = found.values()
-    quiet = next(i for i in real["issues"] if i["status"] == "open" and i["profile"] == "standard")
+    quiet = next(i for i in real["issues"] if i["status"] == "open" and i["profile"] == "standard" and i["port"])
     src = next(part for part in json.dumps(real["assets"]).split('"') if "/shots/" in part)
     run, _, shot = src.partition("/shots/")[2].partition("/")
     return {"target": "northwind-robotics", "issue": quiet["id"], "run": run, "shot": shot, "kind": "github",
+            "host": quiet["host"], "port": quiet["port"],
             "demo": "quillfeather-freight", "demo_issue": made_up["issues"][0]["id"]}
 
 
@@ -483,7 +484,8 @@ def journal(conn):
         "deadlines_changed": {"critical": 1, "high": 30}, "campaign_changed": target,
         "reference_changed": target, "watch_changed": target,
         "asset_decided": {"kind": "domain", "key": "www.everything.example", "label": "owned"},
-        "assets_marked": target, "cloud_export_added": target, "companies_changed": target,
+        "assets_marked": {**target, "hosts": ["www.everything.example"], "add": ["Shop"], "drop": ["Berlin"]},
+        "cloud_export_added": target, "companies_changed": target,
         "companies_looked_up": {**target, "company": "q1"}, "demo_created": {"targets": []}, "domain_decided": target,
         "integration_deleted": {"kind": "github"}, "invitation_revoked": {"email": "revoked@example.test"},
         "issue_decided": {**target, "action": "accept"}, "member_invited": {**person, "role": "viewer"},

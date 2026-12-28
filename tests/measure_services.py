@@ -13,6 +13,7 @@ os.environ["EASM_TEST_DATABASE_URL"] = os.getenv("EASM_TEST_DATABASE_URL") or se
 import support  # noqa: E402  it reads the address when it is imported
 
 from easm import db, services, targets  # noqa: E402
+from easm.recon import exports  # noqa: E402
 
 SOFTWARE = ("nginx", "PHP", "WordPress", "jQuery", "Apache", "Bootstrap", "OpenSSH", "Grafana")
 FILTERS = ({}, {"q": ["shop -tech:php"]}, {"q": ["tech:nginx title:page"]}, {"q": ["nowhere"]},
@@ -63,6 +64,8 @@ def measure(conn, t, count):
         found = timed(f"list with {str(filters)[:70]}", lambda: services.search(conn, t, "corp", filters))
         print(f"             found {found['total']:,}")
         timed("  its groups by tech", lambda: services.groups(conn, t, "corp", filters, "tech"))
+    with conn.transaction():
+        timed("all as CSV", lambda: exports.services_csv(services.every(conn, t, "corp", {})))
     timed("one service", lambda: services.one(conn, t, "corp", rows[-1]["host"], rows[-1]["port"]))
 
 
