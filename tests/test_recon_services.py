@@ -390,6 +390,12 @@ class History(unittest.TestCase):
         row = rows(day(1, host("www.corp.test"), problem("www.corp.test")), day(2, host("www.corp.test")))[WEB]
         self.assertEqual((row["seen"], row["seen_why"]), ("unseen", "No scan has seen its port or website"))
 
+    def test_a_service_known_from_a_problem_alone_keeps_the_aliases_of_its_host(self):
+        """No scan showed its port or website, so there is no last look that they could be from."""
+        named = {"extra": {"tools": {"names": {"www.corp.test": {"cname": ["edge.cdn.test"]}}}}}
+        row = rows(day(1, host("www.corp.test"), problem("www.corp.test"), **named), day(2, host("www.corp.test")))[WEB]
+        self.assertEqual((row["seen"], row["cname"]), ("unseen", ["edge.cdn.test"]))
+
     def test_a_service_that_came_back_tells_of_the_gap(self):
         found = rows(day(1, *www()), day(2), day(3), day(4, *www()))
         self.assertEqual((found[WEB]["seen"], found[WEB]["changed_at"]), ("here", at(4)))
@@ -444,6 +450,11 @@ class History(unittest.TestCase):
         self.assertEqual([c["sure"] for c in row["changes"]], [False, False])
         # A scan that recognised no software at all is not in between.
         self.assertTrue(self.versions(["nginx:1.14"], ["nginx:1.24"], [], ["nginx:1.24"])["changes"][0]["sure"])
+        # Only the next scan of the same profile confirms it, as the page says of a change that was "seen once".
+        row = self.versions(["nginx:1.24"], ["nginx:1.25"], ["nginx:1.25"], day3={"profile": "full"})
+        self.assertEqual([c["sure"] for c in row["changes"]], [False])
+        row = self.versions(["nginx:1.24"], ["nginx:1.25"], ["nginx:1.24"], ["nginx:1.25"])
+        self.assertEqual([c["sure"] for c in row["changes"]], [False, False, False])
 
     def test_software_that_came_and_went(self):
         row = self.versions(["nginx:1.14", "php:8.1"], ["nginx:1.14"], ["nginx:1.14"], ["nginx:1.14", "jquery"])

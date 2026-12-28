@@ -11,7 +11,7 @@ const code = (value) => (value ? status({ status: Number(value) }) : value);
 export function changeLine({ what, before, after, sure }, key) {
   const [from, to] = what === "status" ? [code(before), code(after)] : [before, after];
   const once = sure ? null : h("span", { class: "soft", tabindex: 0, "data-key": `once ${key}` }, "Seen once");
-  if (once) tip(once, "Only one scan showed this. No later scan has confirmed it.");
+  if (once) tip(once, "This counts once the next scan of the same profile shows it too. That has not happened.");
   const said = what === "service" ? h("b", { class: after === "gone" ? "warn" : "" }, after === "gone" ? "Gone" : "Back again")
     : what === "fingerprint" ? h("b", null, "Another certificate")
     : [h("b", null, KINDS[what] || sentence(what)), " ", from && to ? [h("span", { class: "soft" }, from), h("span", { role: "img", "aria-label": "became" }, " → "), to] : from ? [from, " is no longer seen"] : [to, " is new"]];

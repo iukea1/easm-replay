@@ -72,7 +72,8 @@ def rows(ws, body):
                 "domain": registrable(host),
                 "ips": ips,
                 "network": next(filter(None, map(addresses.owner, ips)), None) or _network(ips, networks),
-                "cname": last_aliases.get(key, []) if key in until else aliases.get(host, []),  # in order. None: there are some, but nobody knows their order
+                # In order. None: there are some, but nobody knows their order. What only a finding names has no last look.
+                "cname": last_aliases.get(key, []) if key in until and known["scan"] else aliases.get(host, []),
                 **site,
                 "sites": shown,
                 "tls": certificates[key],
