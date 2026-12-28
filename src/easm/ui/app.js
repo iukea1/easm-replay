@@ -1,3 +1,4 @@
+import { timelineView, durabilityView } from "./history.js";
 import { campaignSheet, campaignsView, coverageView, inboxView, unread } from "./operations.js";
 import { FILTERS, PAGE, defaults, pageOf, queue, remedy, timing, unresolved } from "./queue.js";
 import { bulkSheet, filtersSheet } from "./triage.js";
@@ -16,7 +17,7 @@ import { targetSheet } from "./targets.js";
 import { assetSheet, assetsView, changesView, exportLinks, reportView } from "./views.js";
 import { ago, counter, day, dialog, fill, h, hideTip, icon, plural, sheetHead, strip, toast } from "./ui.js";
 
-const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["coverage", "Coverage"], ["campaigns", "Campaigns"], ["inbox", "Inbox"], ["report", "Report"]];
+const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["timeline", "Time Machine"], ["coverage", "Coverage"], ["campaigns", "Campaigns"], ["durability", "Fix durability"], ["inbox", "Inbox"], ["report", "Report"]];
 const ALL = "~executive"; // the view over all targets, which lies left of the others
 const main = document.getElementById("main"), bar = document.getElementById("bar");
 
@@ -147,7 +148,7 @@ function render(quiet) {
   }
   if (S.view === "map") home();
   else {
-    const view = { assets: assetsView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
+    const view = { timeline: timelineView, durability: durabilityView, assets: assetsView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
     fill(main, h("div", { class: `page${quiet === true ? " still" : ""}` }, view(S.state, { openIssue, scan, refresh })));
   }
 }

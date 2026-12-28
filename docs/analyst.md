@@ -2,7 +2,7 @@
 
 These tools use saved results within one customer and target. Opening history or comparing scans sends no requests to the scanned systems.
 
-Your saved views, pinned baseline and read position in the inbox are personal, even if you're a viewer. Analysts and higher roles can change shared work, including checklists, review labels, campaigns, reference inventories and inbox watches. Administrators also control customer deadlines and Slack watches.
+Your saved views, Time Machine bookmarks, pinned baseline and read position in the inbox are personal, even if you're a viewer. Analysts and higher roles can change shared work, including checklists, review labels, campaigns, reference inventories and inbox watches. Administrators also control customer deadlines and Slack watches.
 
 ## Make a personal queue
 
@@ -84,3 +84,24 @@ Open **Inbox → New watch**. Each target can have up to 30 shared watches. Choo
 ## Upgrading
 
 Rebuild the application images and start the updated services as described in [Setup](setup.md). Migration 006 extends the allowed values for issue decisions and target records. Migration 007 adds customer deadlines and records for campaigns, inventories and watches. Existing evidence and decisions stay in place.
+
+## Explore a target in Time Machine
+
+Choose a recorded UTC day from the menu, click an activity bar or drag the slider. **Play** advances through recorded days and stops at the latest one. Starting playback at the end begins again at the first day. The bars count scans, checks and decisions. The change summary compares the selected day with the last day you viewed. Name a day and press **Bookmark** to save it for yourself. Use **Bookmarks** to jump back to a saved day. Choose **Rename** after editing the name or **Remove bookmark** to clear it. You can keep one label per day and up to 100 per target.
+
+Inventory combines the most recent finished scan of each profile available by the end of that day with tracked assets. A missing host may simply be outside the latest scan's coverage. Issues follow the recorded scans, checks and decisions, including findings from rules since removed. Search filters the lists while totals continue to describe the whole target.
+
+- **What we knew then** uses recorded assignments, ownership changes and catalog entries dated by the selected day. An older ownership decision without an audit entry may be unknown.
+- **What we know now** applies current ownership and intelligence to the same historical evidence. Later scans do not overwrite earlier observations.
+
+Both modes use the active replay and today's scoring code. The earlier view omits historical EPSS values because they are overwritten. Catalog dates approximate when information became public. Neither mode reproduces an archived screen.
+
+## Measure fix durability
+
+**Fix durability** follows each verified fix until the same issue is observed again. A later verified fix starts another period. Manual closure, an unreachable system and an inconclusive check supply no proof. Average days to return uses observed returns only.
+
+For each of 30, 60 and 90 days, divide held fixes by held plus returned fixes. A period younger than the threshold is shown separately. A mature fix counts as returned if seen again on or before the threshold. It counts as held if a clean observation reached or passed the threshold before any return. Everything else lacks follow-up. For example, a return on day 45 with no intervening checks leaves day 30 uncertain and counts as a return at day 60 once that period matures.
+
+A dash means no periods qualify for the percentage. Expand **How we count a lasting fix** to check the calculation.
+
+The issue list puts frequent returns first. Select a linked issue name to open its current details. Patterns combine issues with the same name across locations or teams, using the assignment or ownership rule recorded at each verification. A sustained issue has at least 90 days between its latest fix and a clean observation with no later observed return. Several sustained fixes suggest a broader improvement but cannot establish a shared cause or continuous coverage between scans.

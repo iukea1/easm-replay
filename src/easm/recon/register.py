@@ -186,6 +186,8 @@ def _end_acceptance(issue):
 
 def _is_there(issue, at, detail):
     """New proof that the issue exists. Returns whether that was news."""
+    if '_proof' in issue:
+        issue['_proof'](issue, at, False)
     before = issue['evidence']
     if before == 'fixed':
         issue.pop('steps_done', None)
@@ -200,7 +202,9 @@ def _is_there(issue, at, detail):
     return before != 'open'
 
 
-def _is_gone(issue, at, detail, actor=None):
+def _is_gone(issue, at, detail, actor=None, *, verified=True):
+    if verified and '_proof' in issue:
+        issue['_proof'](issue, at, True)
     if issue['evidence'] != 'fixed':
         issue.update(evidence='fixed', fixed_at=at)
         _log(issue, at, 'fixed', detail, actor)
@@ -278,13 +282,14 @@ def _expire(issues, today):
 # Telling the story
 
 
-def fold(target, runs, decisions, checks, today, rule_versions, *, full_history=None, current_intel=None):
+def fold(target, runs, decisions, checks, today, rule_versions, *, full_history=None, current_intel=None, proof=None):
     """{target, issues: {id: issue}, scans: [row], unreadable: [], states} from everything that is known, in any order.
 
     runs: [Run]. decisions: [{id, issue_id, action, fields, actor, at}]. checks: [{issue_id, result, detail, scan, at}].
     today: a date; acceptances that ended before it are over. rule_versions: see rules.versions. Issues of a rule
     that is gone are left out, unless it is None: then nobody knows, and all stay.
 
+    proof: optional callback (issue, timestamp, gone) for every conclusive follow-up, even without a status change.
     states: {id: [[since when, status]]}, oldest first. It is the status that each scan, check and decision left behind,
     with "closed" for a fix that somebody only said and nothing has proven yet.
     """
@@ -295,7 +300,7 @@ def fold(target, runs, decisions, checks, today, rule_versions, *, full_history=
             start = len(issues.get(full_history, {}).get('history', []))
         _expire(issues, at.date().isoformat())
         if kind == 'run':
-            _apply_run(issues, rows, item, full_history)
+            _apply_run(issues, rows, item, full_history, proof)
         elif kind == 'end':
             _apply_end(issues, item, at)
         elif issue := issues.get(item['issue_id']):
@@ -315,6 +320,7 @@ def fold(target, runs, decisions, checks, today, rule_versions, *, full_history=
     _expire(issues, _day(today).isoformat())
     newest = rows[-1]['name'] if len(rows) > 1 else None  # after the first scan ever, nothing is "new"
     for issue in issues.values():
+        issue.pop('_proof', None)
         issue.pop('_full_history', None)
         issue['new'] = issue['first_scan'] == newest
     asked = {key: issue for key, issue in issues.items() if not rules.gone(issue, rule_versions)}
@@ -352,7 +358,7 @@ def _in_order(target, runs, decisions, checks):
     return [(kind, at, item) for at, *_, kind, item in sorted(found, key=lambda row: row[:5])]
 
 
-def _apply_run(issues, rows, run, full_history=None):
+def _apply_run(issues, rows, run, full_history=None, proof=None):
     snap = run.snapshot
     present, places = {f['id']: f for f in snap.findings}, _places(snap)
     for key, finding in present.items():
@@ -360,6 +366,8 @@ def _apply_run(issues, rows, run, full_history=None):
             _sighting(issues[key], finding, snap)
         else:
             issues[key] = _new_issue(finding, snap)
+            if proof:
+                issues[key]['_proof'] = proof
             if key == full_history:
                 issues[key]['_full_history'] = True
     for key, issue in issues.items():
@@ -492,7 +500,7 @@ def _close(issue, at, actor, *, reason):
     if issue['evidence'] == 'fixed' and not issue['accepted_until']:
         return
     _end_acceptance(issue)
-    _is_gone(issue, at, f'Closed by hand: {reason}', actor)
+    _is_gone(issue, at, f'Closed by hand: {reason}', actor, verified=False)
     issue['reason'] = reason
 
 

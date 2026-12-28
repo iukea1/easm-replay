@@ -107,6 +107,16 @@ class SavedResults(unittest.TestCase):
 
 @support.needs_postgres
 class OperationsApi(ApiCase):
+    def test_time_machine_bookmarks(self):
+        frame = self.get(self.real + '/timeline')
+        day = frame['dates'][0]
+        self.assertEqual(self.get(self.real + '/timeline', params={'day': day})['day'], day)
+        path = self.real + '/preferences'
+        self.post(path, {'bookmark': day, 'name': 'Launch'})
+        self.assertEqual(self.get(self.real + '/state')['preferences']['bookmarks'], {day: 'Launch'})
+        self.assertFalse(self.post(path, {'bookmark': day})['bookmarks'])
+        self.assertEqual(len(self.get(self.real + '/durability')['periods']), 3)
+
     def test_campaign_edit_requires_latest_version(self):
         path = self.real + '/campaigns'
         body = {'name': 'Spring', 'owner': 'Web', 'due': '2099-06-01', 'issues': [self.ids['issue']],

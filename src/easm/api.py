@@ -16,7 +16,7 @@ from fastapi import Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import coverage, db, executive, integrations, inventory, jobs, operations, runs, state, targets, watches
+from . import coverage, db, executive, history, integrations, inventory, jobs, operations, runs, state, targets, watches
 from .accounts import allows
 from .evidence import for_tenant
 from .recon import KitError, affected, analyst, assets, cloud, exports, family, owners, report, rules
@@ -72,6 +72,7 @@ class Selection(Action):
 class Preference(Body):
     name: limited(64) = ''
     filters: dict[limited(20), limited(300)] | None = None
+    bookmark: limited(10) | None = None
     baseline: limited(200) | None = None
     read_through: int | None = None
 
@@ -695,6 +696,15 @@ def preference(member: Viewer, target: Target, body: Preference, request: Reques
             if not 0 <= body.read_through <= 2**53:
                 raise KitError('choose a notification')
             own['read_through'] = max(own.get('read_through', 0), body.read_through)
+        elif body.bookmark is not None:
+            day = operations.date(body.bookmark)
+            marks = own.setdefault('bookmarks', {})
+            if body.name.strip():
+                if len(marks) >= 100 and day not in marks:
+                    raise KitError('remove a bookmark first')
+                marks[day] = body.name.strip()
+            else:
+                marks.pop(day, None)
         elif body.baseline is not None:
             own['baseline'] = body.baseline
         else:
@@ -792,6 +802,16 @@ def change_deadlines(member: Admin, body: Deadlines, request: Request):
                      (body.critical, body.high, member.tenant))
         inventory.audit(conn, member.tenant, 'deadlines_changed', body.model_dump(), *_who(member))
     return body.model_dump()
+
+
+@tenant_routes.get('/targets/{target}/timeline')
+def timeline(member: Viewer, target: Target, request: Request, day: Annotated[str, Query(max_length=10)] = ''):
+    return _send(request, _found(history.report, _scoped(request, member), member.tenant, target, day))
+
+
+@tenant_routes.get('/targets/{target}/durability')
+def durability(member: Viewer, target: Target, request: Request):
+    return _send(request, _found(history.report, _scoped(request, member), member.tenant, target, None))
 
 
 @tenant_routes.get('/targets/{target}/coverage')

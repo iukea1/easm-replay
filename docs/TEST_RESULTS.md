@@ -2,6 +2,16 @@
 
 What was checked, on what, and what nobody has checked yet. Read the *Not verified* parts before you rely on something.
 
+## Time Machine and Fix durability (2026-12-28)
+
+Checked the web app with made-up targets at desktop width and a 375 × 780 browser viewport. No live systems were scanned.
+
+- **Time Machine** loaded all 17 recorded Northwind dates in both interpretations. Checked playback, pause, stopping on the last day, the activity chart, date picker, slider, search and bookmark creation, persistence after reload, rename, navigation and removal.
+- **Fix durability** showed three fixes holding at 30 days and three too recent for that milestone on Northwind. The observed return took 49 days. The linked issue opened in Exposure. Pocket Heron had only a recent fix and Quillfeather had no verified fixes.
+- **Automated checks** passed lint and 1,121 tests with 44 skipped. Tests cover manual closures, missing follow-up, incomplete scans, multiple verification periods, changes in ownership and dated intelligence.
+
+The narrow viewport check used the desktop browser. The cross-team pattern calculation was covered by automated tests. The demo had no shared pattern to inspect in the browser.
+
 ## Faster tests, and a faster platform (2026-12-28)
 
 On x86_64 Linux with 4 cores, Python 3.12, PostgreSQL 16 and BBOT 3.1.1. [testing.md](testing.md) says how the tests work now.

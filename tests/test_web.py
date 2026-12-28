@@ -35,6 +35,8 @@ ROUTES = {
     ("GET", TARGET): ("viewer", None, 200),
     ("GET", TARGET + "/state"): ("viewer", None, 200),
     ("POST", "/deadlines"): ("admin", {"critical": 5, "high": 21}, 200),
+    ("GET", TARGET + "/timeline"): ("viewer", None, 200),
+    ("GET", TARGET + "/durability"): ("viewer", None, 200),
     ("GET", TARGET + "/coverage"): ("viewer", None, 200),
     ("POST", TARGET + "/coverage"): ("analyst", {"text": "www.example.test"}, 200),
     ("POST", TARGET + "/campaigns"): ("analyst", {"name": "Update", "owner": "Web", "due": "2099-01-01"}, 200),
