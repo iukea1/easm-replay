@@ -41,7 +41,7 @@ class Leftovers(unittest.TestCase):
 
     def left(self, requests=None, head="c1", **about):
         note = {"project": "easm-dev-00000001", "worktree": "/w/gone", "clone": "/repo/.git", "branch": "b", "active": False,
-                "quiet": 9999, **about}
+                "quiet": 9999, "since_up": 9999, **about}
 
         def git(*command, **_):
             if command[:2] == ("worktree", "list"):
@@ -64,7 +64,13 @@ class Leftovers(unittest.TestCase):
 
     def test_what_is_in_use_waits(self):
         self.assertEqual(self.left(active=True), [("its worktree is gone", "something runs in it")])
-        self.assertEqual(self.left(quiet=10), [("its worktree is gone", "it was just used")])
+        self.assertEqual(self.left(since_up=10), [("its worktree is gone", "it was just used")])
+        merged = {"b": [{"state": "MERGED", "number": 1, "headRefOid": "c1"}]}
+        self.assertEqual(self.left(merged, worktree=tempfile.gettempdir(), quiet=10),
+                         [("pull request #1 is merged", "it was just used")])
+
+    def test_a_worker_that_was_left_running_does_not_keep_its_database(self):
+        self.assertEqual(self.left(quiet=1), [("its worktree is gone", None)])
 
     def test_a_pull_request_that_is_over(self):
         here = tempfile.gettempdir()

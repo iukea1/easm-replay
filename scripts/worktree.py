@@ -170,8 +170,9 @@ def databases():
         with contextlib.suppress(ValueError, TypeError, KeyError):  # without our note it isn't ours
             note = json.loads(row["note"])
             if PROJECT.fullmatch(note["project"]):
-                found[row["name"]] = {**row, **note, "quiet": min(
-                    time.time() - note["used"], row["idle"] if row["idle"] is not None else float("inf"))}
+                quiet = time.time() - note["used"]
+                found[row["name"]] = {**row, **note, "since_up": quiet,
+                                      "quiet": quiet if row["idle"] is None else min(quiet, row["idle"])}
     return found
 
 
@@ -334,15 +335,16 @@ def leftovers():
         folder = about["worktree"]
         if about["project"] == this:
             continue
-        why = None
+        why, quiet = None, about["quiet"]
         if is_gone(folder) or (about["clone"] == here and folder not in listed):
-            why = "its worktree is gone"
+            # Its worker may still be running, and asks for jobs all the time. That is nobody's use
+            why, quiet = "its worktree is gone", about["since_up"]
         elif about["clone"] == here:
             requests = requests if requests is not None else pull_requests() or {}
             branch = out("git", "-C", folder, "rev-parse", "--abbrev-ref", "HEAD", check=False)
             why = finished(branch, out("git", "-C", folder, "rev-parse", "HEAD", check=False), requests)
         if why:
-            wait = "something runs in it" if about["active"] else "it was just used" if about["quiet"] < BUSY else None
+            wait = "something runs in it" if about["active"] else "it was just used" if quiet < BUSY else None
             found.append((about["project"], name, why, wait))
     with_database = {about["project"] for about in there.values()}
     for project, folder in projects().items():
