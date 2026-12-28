@@ -117,6 +117,27 @@ class OperationsApi(ApiCase):
         self.assertFalse(self.post(path, {'bookmark': day})['bookmarks'])
         self.assertEqual(len(self.get(self.real + '/durability')['periods']), 3)
 
+    def test_review_uses_one_current_verdict_per_host(self):
+        path = self.real + '/assets'
+        host = 'undecided.example.test'
+        self.post(path, {'hosts': [host.upper(), host], 'tags': ['Web']})
+        self.addCleanup(self.post, path, {'hosts': [host], 'forget': True})
+
+        def pending():
+            return [a['host'] for a in self.get(self.real + '/state')['assets'] if a['mine']['review']]
+
+        self.assertEqual(pending().count(host), 1)
+        viewer = self.person(self.tenant, 'viewer')
+        self.assertEqual(viewer.post(path, json={'hosts': [host], 'mine': 'yes'}).status_code, 403)
+        analyst = self.person(self.tenant, 'analyst')
+        for answer in ('yes', 'no'):
+            self.assertEqual(pending().count(host), 1)
+            decision = self.ok(analyst.post(path, json={'hosts': [host], 'mine': answer}))[host]
+            self.assertFalse(decision['review'])
+            self.assertNotIn(host, pending())
+            self.post(path, {'hosts': [host], 'mine': ''})
+        self.assertEqual(pending().count(host), 1)
+
     def test_campaign_edit_requires_latest_version(self):
         path = self.real + '/campaigns'
         body = {'name': 'Spring', 'owner': 'Web', 'due': '2099-06-01', 'issues': [self.ids['issue']],
@@ -140,6 +161,12 @@ class OperationsApi(ApiCase):
         self.assertEqual(report['counts']['known'], 1)
         self.assertEqual(report['not_allowed'][0]['sources'], ['CMDB'])
         self.assertEqual(len(self.get(path, params={'run': report['runs'][0]['run']})['runs']), 1)
+        answer = {'hosts': ['new.example.test'], 'mine': 'no'}
+        self.post(self.real + '/assets', answer)
+        self.addCleanup(self.post, self.real + '/assets', {'hosts': answer['hosts'], 'forget': True})
+        self.assertNotIn('new.example.test', str(self.get(path)))
+        self.post(self.real + '/assets', {**answer, 'mine': ''})
+        self.assertEqual(self.get(path)['counts']['known'], 1)
         self.post(path, {'clear': True})
         self.assertFalse(self.get(path)['reference'])
 

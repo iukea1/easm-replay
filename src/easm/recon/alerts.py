@@ -17,7 +17,7 @@ MIN_SEVERITY = "MEDIUM"
 def news(register, scan_name, intel, not_ours=lambda host: False):
     """[(score, issue, came back?)] for unresolved issues that this scan brought, the worst first.
 
-    `not_ours(host)`: did a person say that? Such issues stay on the page, but nobody needs a message about them.
+    `not_ours(host)`: did a person say that? Those findings are suppressed, including in Slack.
     """
     at = next((row["at"] for row in register["scans"] if row["name"] == scan_name), None)
     found = []
@@ -25,7 +25,7 @@ def news(register, scan_name, intel, not_ours=lambda host: False):
         back = any(e["event"] == "returned" and e["at"] == at for e in issue["history"])
         loud = model.SEVERITIES.index(issue["severity"]) >= model.SEVERITIES.index(MIN_SEVERITY)
         fresh = issue["status"] == "open" and (back or issue["first_scan"] == scan_name)
-        if loud and fresh and not not_ours(issue["host"]):
+        if loud and fresh and not assets.finding_denied(issue, not_ours):
             found.append((score.rate(issue, intel)["value"], issue, back))
     return sorted(found, key=lambda row: (-row[0], row[1]["name"], row[1]["host"]))
 

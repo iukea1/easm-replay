@@ -31,6 +31,36 @@ def calls(text):
 
 
 class Page(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_pending_ownership_survives_read_receipts_until_a_decision(self):
+        script = """
+import assert from 'node:assert/strict';
+globalThis.addEventListener = () => {};
+globalThis.document = {addEventListener};
+globalThis.ResizeObserver = class {};
+const {inboxCount} = await import(process.argv[2]);
+const {setRole} = await import(process.argv[3]);
+const state = {preferences: {}, watches: {inbox: [{id: 1}]}, assets: [
+  {host: 'cdn.example', mine: {state: 'vendor', review: true}},
+  {host: 'web.example', mine: {state: 'unsure', review: true}},
+  {host: 'app.example', mine: {state: 'verified', review: false}},
+]};
+assert.equal(inboxCount(null), 0);
+setRole('viewer');
+assert.equal(inboxCount(state), 1);
+setRole('analyst');
+assert.equal(inboxCount(state), 3);
+state.preferences.read_through = 1;
+assert.equal(inboxCount(state), 2);
+state.assets[0].mine = {state: 'rejected', review: false};
+assert.equal(inboxCount(state), 1);
+state.assets[1].mine = {state: 'confirmed', review: false};
+assert.equal(inboxCount(state), 0);
+"""
+        done = subprocess.run(['node', '--input-type=module', '-', (UI / 'operations.js').as_uri(),
+                               (UI / 'place.js').as_uri()], input=script, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_scan_text_can_never_become_html(self):
         unsafe = (r'innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|document\.write'
                   r'|\beval\(|new Function|srcdoc|DOMParser|javascript:')

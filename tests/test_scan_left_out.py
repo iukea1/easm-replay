@@ -12,7 +12,7 @@ if not importlib.util.find_spec("bbot"):
 
 from easm.recon import KitError, assets, scope
 from easm.scan import PRESETS, checks, gate
-from test_scan_checks import GOOD_MAIL, found, lookalike, run
+from test_scan_checks import GOOD_MAIL, dns, found, lookalike, make_snapshot
 from test_scan_scanner import GIT, Case, make_scope
 
 NAME = "x.passive.20300101-000000"
@@ -103,20 +103,19 @@ class Bbot(unittest.TestCase):
 
 class OwnChecks(unittest.TestCase):
     def test_certificates_are_not_read_there(self):
-        from test_scan_checks import make_snapshot
-
         allowed = gate.without(scope.Scope("x", "J", dt.date(2099, 1, 1), ["example.com"]), SHOP)
         snap = make_snapshot(hosts={"www.example.com": ["192.0.2.7"]}, ports=[
             ("shop.example.com", 443), ("api.shop.example.com", 443), ("www.example.com", 443)])
         self.assertEqual(set(checks.places(allowed, snap)), {("api.shop.example.com", 443)})
 
-    def test_a_lookalike_that_is_not_ours_is_still_a_lookalike(self):
-        """Of course it is not ours. Without the lookup, the scan would call the finding fixed."""
+    def test_a_denied_lookalike_is_not_queried_again(self):
         records = {**GOOD_MAIL, ("examp1e.com", "NS"): ["ns1.evil.test"], ("examp1e.com", "A"): ["198.51.100.1"]}
         allowed = gate.without(scope.Scope("x", "J", dt.date(2099, 1, 1), ["example.com"]),
                                [{"host": "examp1e.com", "keeps": []}])
-        result = run(records, scope=allowed, known=[lookalike("examp1e.com")])
-        self.assertTrue(found(result, "lookalike"))
+        lookup = dns(records)
+        result = checks.run(allowed, make_snapshot(), False, lookup=lookup, known=[lookalike("examp1e.com")])
+        self.assertNotIn("examp1e.com", [name for name, _ in lookup.asked])
+        self.assertFalse(found(result, "lookalike"))
 
 
 class Scanner(Case):

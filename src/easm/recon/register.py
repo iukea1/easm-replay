@@ -25,7 +25,7 @@ from functools import cached_property
 from urllib.parse import urlsplit
 
 from . import KitError, health, model, rules, score
-from .assets import LeftOut
+from .assets import LeftOut, finding_denied
 
 FINDING = ('name', 'module', 'severity', 'confidence', 'host', 'port', 'url', 'place', 'description', 'cves', 'path')
 UNRESOLVED = ('open', 'unseen')
@@ -139,7 +139,7 @@ def _verdict(issue, run, places=None):
     ran = (set(snap.modules) | ALWAYS_ON) - set(run.health['skipped'])
     if issue['module'] not in ran:
         return None, ''
-    if run.left_out.by(issue['host']):  # nobody looked there, whatever the rest of the scan suggests
+    if finding_denied(issue, run.left_out.by):  # nobody looked there, whatever the rest of the scan suggests
         return 'unseen', 'Left out as not yours'
     finders = {issue['module']} | _beyond(issue, run)
     if 'rule' in issue:

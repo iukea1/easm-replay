@@ -18,12 +18,12 @@ const keep = { query: "", filter: "all" };
 onLeave(() => Object.assign(keep, { query: "", filter: "all" }));
 export const showOnly = (filter) => Object.assign(keep, { query: "", filter }); // for links that lead here
 
-const unsure = (s) => (a) => s.target.kind !== "supplier" && a.mine.state === "unsure" && a.mine.scope !== "excluded";
+export const needsReview = (a) => a.mine.review;
 const mark = (s, hosts, body) => post(`${X(s.target.name)}/assets`, { hosts, ...body });
 
 export function assetsView(s, { openIssue, refresh }) {
   const retire = new Map(s.retire.map((r) => [r.host, r]));
-  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)], ["unsure", "To confirm", unsure(s)], ["tracked", "Tracked", (a) => a.mine.tracked], ["rejected", "Not yours", (a) => a.mine.state === "rejected"], ["cloud", "Not in your cloud", (a) => STRAY.includes(a.cloud?.verdict)]];
+  const filters = [["all", "All", (a) => a.mine.state !== "rejected"], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)], ["unsure", "To confirm", needsReview], ["tracked", "Tracked", (a) => a.mine.tracked && a.mine.state !== "rejected"], ["rejected", "Not yours", (a) => a.mine.state === "rejected"], ["cloud", "Not in your cloud", (a) => STRAY.includes(a.cloud?.verdict)]];
   const unseen = s.cloud?.unseen || [], may = can("analyst"), supplier = s.target.kind === "supplier";
   const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div"), bulk = h("div");
   const made = new Map(); // kept, so that pictures don't load again and cards can slide
@@ -36,7 +36,7 @@ export function assetsView(s, { openIssue, refresh }) {
     const all = only ? [] : list();
     fill(chips, ...[...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]), ["unseen", "Only in your cloud", unseen.length]].filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
     underline("assets", chips.querySelector('[aria-pressed="true"]'));
-    fill(bulk, may && keep.filter === "unsure" && all.length > 1 ? h("button", { class: "btn small", tip: "Everything in this list is yours", onclick: async (e) => {
+    fill(bulk, may && keep.filter === "unsure" && all.length > 1 && all.every((a) => a.mine.state === "unsure" && a.mine.scope !== "excluded") ? h("button", { class: "btn small", tip: "Everything in this list is yours", onclick: async (e) => {
       const button = e.currentTarget;
       button.disabled = true;
       try {
@@ -54,7 +54,7 @@ export function assetsView(s, { openIssue, refresh }) {
       return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue, refresh }) },
         h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, a.last_seen ? "No website" : "Not scanned yet"), a.open_issues ? scoreMark(a.top_score) : null),
         h("div", { class: "host cut" }, a.host),
-        h("div", { class: "soft cut" }, [...a.mine.tags, a.mine.state === "rejected" && (a.mine.held ? "Not yours, still scanned" : "Not yours"), a.mine.state === "vendor" && "Vendor's server", a.mine.state !== "rejected" && a.mine.left_out && "Left out of scans", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
+        h("div", { class: "soft cut" }, [a.mine.review && `Ownership ${a.mine.score}/100`, ...a.mine.tags, a.mine.state === "rejected" && "Not yours", a.mine.state === "vendor" && "Vendor's server", a.mine.state !== "rejected" && a.mine.left_out && "Left out of scans", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
     };
     grid.classList.toggle("lines", !!only);
     if (only) return fill(more), rearrange(grid, () => fill(grid, onlyInCloud(unseen)));
@@ -79,14 +79,20 @@ const SURE = { confirmed: "Confirmed as yours", verified: "Verified as yours", v
 // Whether an asset is ours, and its tags. Answers are saved at once.
 function ownership(s, a, refresh) {
   const box = h("div", { class: "stack own" }), supplier = s.target.kind === "supplier", may = can("analyst");
+  let saving = false;
   const save = async (body) => {
+    if (saving) return;
+    saving = true;
     try {
       a.mine = (await mark(s, [a.host], body))[a.host] || a.mine;
       paint();
       land(box.firstChild, 2);
+      if ("mine" in body) refresh();
     } catch (e) {
       refuse(box);
       toast(e.message, "bad");
+    } finally {
+      saving = false;
     }
   };
   const paint = () => {
@@ -94,11 +100,13 @@ function ownership(s, a, refresh) {
     const input = h("input", { type: "text", placeholder: "Add tag", "aria-label": "Add tag", maxlength: 40, autocomplete: "off" });
     fill(box,
       supplier ? null : h("div", { class: "tools" },
-        h("h3", { class: "grow" }, SURE[m.state], said ? null : h("span", { class: "soft", tabindex: 0, tip: () => h("div", { class: "hops" }, m.why.length ? m.why.map((w) => h("div", null, w)) : "Nothing points to you") }, ` ${m.state === "vendor" ? "Why?" : `${m.score}% sure`}`)),
+        h("h3", { class: "grow" }, SURE[m.state], said ? null : h("span", { class: "soft" }, ` · Ownership score ${m.score}/100`)),
         !may ? null : said ? h("button", { class: "btn small", onclick: () => save({ mine: "" }) }, "Undo")
           : [m.state === "unsure" || m.state === "vendor" ? h("button", { class: `btn small${m.state === "unsure" ? " main" : ""}`, onclick: () => save({ mine: "yes" }) }, "Yes, ours") : null, h("button", { class: "btn small", onclick: () => save({ mine: "no" }) }, "Not ours")]),
-      m.held ? h("p", { class: "warn" }, `Scans still go there. ${m.held}.`)
-        : m.left_out ? h("p", { class: "soft" }, m.state === "rejected" ? "The next scan leaves it out, with everything below it that nobody confirmed. No new alerts are sent. Open exposures stay open." : `The next scan leaves it out. ${m.left_out}.`)
+      !supplier && !said ? h("div", { class: "soft" }, m.why.length ? m.why.map((w) => h("p", null, w)) : "No evidence of ownership yet.") : null,
+      m.review && may ? h("p", { class: "soft" }, "Confirming ownership leaves scan permissions unchanged. Choosing “Not ours” excludes this host from future scans and reports.") : null,
+      m.state === "rejected" ? h("p", { class: "soft" }, "Excluded from future scans and reports. Undo to reconsider ownership.")
+        : m.left_out ? h("p", { class: "soft" }, `The next scan leaves it out. ${m.left_out}.`)
         : m.seed ? h("p", { class: "soft" }, "The next scan starts here too")
         : m.scope === "outside" && m.state !== "rejected" ? h("div", { class: "tools" }, h("p", { class: "soft grow" }, "Never scanned, because no permission covers it"), supplier ? null : can("admin") ? h("button", { class: "btn small", tip: "Prove it, then say that it may be scanned", onclick: () => additionSheet(s.target.name, a.host, refresh) }, "Add to permission") : h("span", { class: "soft" }, "An admin can add it"))
           : m.scope === "excluded" ? h("p", { class: "soft" }, "Never scanned, because it is off limits") : null,

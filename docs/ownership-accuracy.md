@@ -78,6 +78,8 @@ docker compose run --rm -T -v "$PWD/private:/private:ro" admin \
 
 **It shows regressions, not real-world accuracy.** We chose the cases, and nobody knows how often each kind happens at a real customer. So don't quote its numbers as the quality of the product.
 
+The current baseline (`ownership-3`) verifies 11 of 43 assets, all correctly, leaving 32 for review. The previous version (`ownership-2`) verified 13, including one mistake, and left 30 for review. The difference comes from two IP addresses whose only ownership evidence was their approved network. One still belonged to the company and one had been reassigned. Both now need independent evidence or a human answer. The 70-point threshold is a decision rule. These cases cannot establish that a score of 70 means a 70% chance of ownership.
+
 The baseline of the scoring as it was when this check was added ("unversioned"):
 
 | | Count |

@@ -168,7 +168,7 @@ RECORDS = {
     ("target_states", "out of date"): "length(signature)<64",
     ("target_states", "an accepted issue that got worse"): "body @? '$.state.issues[*].history[*].detail ? (@ == \"It became more severe\")'",
     ("target_states", "a \"not ours\" that keeps a host"): "body @? '$.state.excluded[*].keeps[*]'",
-    ("target_states", "a \"not ours\" that isn't followed"): "body @? '$.state.excluded[*] ? (@.held != \"\")'",
+    ("target_states", "a rejection of an explicit target"): "body @? '$.state.excluded[*] ? (@.host == \"listed.example\" && @.held == \"\")'",
 }  # fmt: skip
 
 

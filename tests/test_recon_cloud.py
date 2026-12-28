@@ -61,6 +61,11 @@ class CloudTest(unittest.TestCase):
         self.assertIsNone(self.verdict('203.0.113.1'))  # no known cloud
         self.assertIsNone(cloud.compare(self.record, [], [], None, KNOWN))
 
+    def test_bare_ip_is_matched_directly_even_without_dns_answers(self):
+        self.add(enis('192.0.2.1'))
+        self.assertEqual(self.verdict(host='192.0.2.1'), 'yours')
+        self.assertEqual(self.verdict('192.0.2.1', host='192.0.2.2'), 'missing')
+
     def test_missing_is_only_said_with_a_complete_and_recent_export(self):
         self.add(enis('192.0.2.1', region='us-east-1'))
         self.assertEqual(self.verdict('192.0.2.2'), 'unknown')  # that region was not exported

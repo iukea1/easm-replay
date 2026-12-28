@@ -58,7 +58,7 @@ def _ways(state):
     """{host: how it was found}, e.g. "certificate logs" or "link on www.example.com"."""
     from .view import found_through
 
-    known = {asset["host"] for asset in state["assets"]}
+    known = {asset["host"] for asset in state["assets"] if asset["mine"]["state"] != "rejected"}
     return {asset["host"]: found_through(asset["host"], asset["path"], known)[1] for asset in state["assets"]}
 
 
@@ -96,7 +96,7 @@ def assets_csv(state):
                 "confidence": asset["mine"]["score"],
                 "tags": asset["mine"]["tags"],
             }
-            for asset in state["assets"]
+            for asset in state["assets"] if asset["mine"]["state"] != "rejected"
         ),
     )
 

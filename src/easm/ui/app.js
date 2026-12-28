@@ -1,5 +1,5 @@
 import { timelineView, durabilityView } from "./history.js";
-import { campaignSheet, campaignsView, coverageView, inboxView, unread } from "./operations.js";
+import { campaignSheet, campaignsView, coverageView, inboxCount, inboxView } from "./operations.js";
 import { FILTERS, PAGE, defaults, pageOf, queue, remedy, timing, unresolved } from "./queue.js";
 import { bulkSheet, filtersSheet } from "./triage.js";
 import { get, onSignedOut, post } from "./api.js";
@@ -234,6 +234,7 @@ function header() {
   const t = S.targets?.find((x) => x.name === S.name) || S.state?.target;
   const brand = h("a", { class: "home-link", href: S.section && S.name ? link(S.name, S.view) : "#/", "aria-label": "Start" }, h("img", { class: "brand", src: "/icon.svg", alt: "" }));
   if (!S.tenant) return fill(bar, brand, h("strong", { class: "grow" }, "easm-replay"), S.user && accountMenu());
+  const pending = inboxCount(S.state);
   const changes = S.state ? S.state.changes : null;
   const fresh = changes ? Object.values(changes.new || {}).reduce((n, l) => n + l.length, 0) : 0;
   const settled = S.section && S.section !== ALL, at = S.name || S.targets?.[0]?.name;
@@ -243,7 +244,7 @@ function header() {
     brand,
     placeMenu(t),
     h("nav", { class: "tabs", "aria-label": settled ? "Settings" : "Views" }, tabs.map(([v, label, href, on]) =>
-      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : v === "inbox" && unread(S.state) ? h("sup", null, unread(S.state)) : null))),
+      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : v === "inbox" && pending ? h("sup", null, pending) : null))),
     S.section === ALL ? null : S.section ? h("a", { class: "btn main", href: S.targets?.length ? link(S.name || S.targets[0].name, S.view) : link() }, S.targets?.length ? "Back to results" : "Done") : t ? [
       h("button", { class: "find", onclick: palette, "aria-label": "Search or check a CVE" }, icon("search"), h("span", null, "Find a host or CVE"), h("kbd", null, "/")),
       canAsk() ? h("button", { class: "link", onclick: () => askSheet(S.state, null, openIssue) }, "Ask") : null,
@@ -515,7 +516,7 @@ function palette() {
       ? [
           ...(q.length > 1 ? [{ text: `Are we affected by “${q}”?`, hint: "saved scans", go: () => affected(q) }] : []),
           ...s.issues.filter((i) => `${i.playbook?.title} ${i.name} ${i.host} ${i.cves}`.toLowerCase().includes(low)).slice(0, 5).map((i) => ({ text: i.playbook?.title || i.name, hint: i.host, go: () => openIssue(i.id) })),
-          ...s.assets.filter((a) => a.host.includes(low)).slice(0, 6).map((a) => ({ text: a.host, hint: a.open_issues ? plural(a.open_issues, "exposure") : "", go: () => assetSheet(s, a.host, { openIssue, refresh }) })),
+          ...s.assets.filter((a) => a.mine.state !== "rejected" && a.host.includes(low)).slice(0, 6).map((a) => ({ text: a.host, hint: a.open_issues ? plural(a.open_issues, "exposure") : "", go: () => assetSheet(s, a.host, { openIssue, refresh }) })),
           ...commands.filter((c) => c.text.toLowerCase().includes(low)).slice(0, 5),
         ]
       : commands.slice(0, 20);

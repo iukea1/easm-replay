@@ -132,11 +132,10 @@ def issue(conn, t, target, issue_id):
     return found[0]
 
 
-def may_look(excluded, host):
-    """KitError if a person said that this host is not theirs. `excluded` is the State's."""
-    if by := assets.LeftOut(excluded).by(host):
-        where = host if by == host else f'{by}, which {host} is a part of,'
-        raise KitError(f'{where} is marked as not yours. Take that back before you check this again')
+def may_look(excluded, issue):
+    """KitError if a person denied a host involved in this issue. `excluded` is the State's."""
+    if by := assets.finding_denied(issue, assets.LeftOut(excluded).by):
+        raise KitError(f'{by} is marked as not yours. Take that back before you check this again')
 
 
 def _allowed_recheck(conn, t, target, issue_id, confirmed, role, now):
@@ -148,7 +147,7 @@ def _allowed_recheck(conn, t, target, issue_id, confirmed, role, now):
     found = issue(conn, t, target, issue_id)
     _at_least(role, 'analyst', 'a recheck')
     may_look(conn.execute("SELECT body->'state'->'excluded' FROM target_states WHERE tenant=%s AND target=%s",
-                          (t, target)).fetchone()[0], found.get('host'))
+                          (t, target)).fetchone()[0], found)
     if targets.get(conn, t, target)['kind'] == 'supplier':
         raise KitError(f"'{target}' is a supplier. Its systems may only be watched, so ask them to confirm the fix")
     profile = found.get('profile')

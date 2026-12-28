@@ -212,7 +212,7 @@ class RollUp(ApiCase):
         whose = {state: {a['host'] for a in assets if a['mine']['state'] == state and a['last_seen']}
                  for state in ('vendor', 'unsure', 'rejected')}
         self.assertEqual(set(real['vendor']['some']), whose['vendor'])
-        self.assertEqual(real['unsure']['count'], len(whose['unsure']))
+        self.assertEqual(real['unsure']['count'], sum(a['mine']['review'] for a in assets))
         self.assertEqual((real['systems'], real['rejected']), (sum(bool(a['last_seen']) for a in assets), 0))
         host = real['retire']['some'][0]['host']
         self.post(self.real + '/assets', {'hosts': [host], 'mine': 'no'})

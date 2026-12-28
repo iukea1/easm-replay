@@ -3,7 +3,7 @@ import datetime as dt
 import uuid
 
 from . import coverage, executive, state
-from .recon import KitError, view
+from .recon import KitError, assets, view
 
 
 def deadlines(conn, tenant):
@@ -21,6 +21,8 @@ def coverage_report(connection, store, tenant, target, run):
     ws = state.fresh_workspace(connection, store, tenant, target)
     with connection() as conn:
         known = record(conn, tenant, target, 'reference')
+        denied = assets.not_ours(ws.scope.targets if ws.scope else (), ws.records.get('assets', {}))
+        known = {host: row for host, row in known.items() if not denied(host)}
         info = {'reference': known, 'failed_at': executive._failed(conn, tenant, target)}
     if not run and not ws.register['scans']:
         return {**info, 'runs': [], 'left_out': ws.register['unreadable']}
