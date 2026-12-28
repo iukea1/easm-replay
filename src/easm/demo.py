@@ -13,13 +13,12 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import yaml
 from psycopg.errors import InsufficientPrivilege
 from psycopg.types.json import Jsonb
 
 from . import runs, targets
 from .inventory import audit
-from .recon import KitError, assets, cloud, health, model, owners, ranges, register, rules, scope, tickets
+from .recon import KitError, assets, bundled, cloud, health, model, owners, ranges, register, rules, scope, tickets
 
 STORY = Path(__file__).with_name("recon") / "demo_story.yml"
 SHOTS = STORY.with_name("demo_shots")
@@ -498,7 +497,7 @@ def _records(company, now, known, issues):
 
 
 def _companies():
-    story = yaml.safe_load(STORY.read_text())
+    story = bundled.read(STORY)
     return [_expand(company, story) for company in story["companies"]]
 
 
@@ -507,7 +506,7 @@ def lists(now=None):
 
     Demo targets are judged by these, and no other target ever is: their addresses belong to nobody.
     """
-    story, at = yaml.safe_load(STORY.read_text()), f"{(now or dt.datetime.now(UTC)).astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
+    story, at = bundled.read(STORY), f"{(now or dt.datetime.now(UTC)).astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
     exploited = {
         cve: {"cve": cve, "vendor": vendor, "product": product, "name": name, "ransomware": known == "Known",
               "added": str(added)}

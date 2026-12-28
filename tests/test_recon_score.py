@@ -7,6 +7,7 @@ import http.client
 import io
 import json
 import re
+import random
 import unittest
 import zlib
 from itertools import product
@@ -483,6 +484,33 @@ class Kinds(unittest.TestCase):
         assets[1]['ips'] = ['192.0.2.2']
         self.assertEqual(kinds.paths(issues, assets, ['corp.test']), [])
         self.assertEqual(kinds.paths(issues, [], ['corp.test']), [])
+
+    def test_paths_are_those_of_looking_at_every_pair(self):
+        def near(how, one, two, addresses, domains):
+            if one == two:
+                return True
+            if how == 'address':
+                return bool(addresses.get(one, set()) & addresses.get(two, set()))
+            return how == 'domain' and any(kinds._below(one, d) and kinds._below(two, d) for d in domains)
+
+        chance, titles = random.Random(1), [t for kind in kinds.book()['kinds'].values() for t in kind['titles']]
+        hosts, count = ['', 'x.test', 'a.x.test', 'b.a.x.test', 'c.x.test', 'y.test', 'a.y.test'], 0
+        for _ in range(150):
+            issues = [sort_of(str(n), chance.choice(titles), chance.choice(hosts)) for n in range(chance.randrange(30))]
+            addresses = {host: set(chance.sample('123', chance.randrange(3))) for host in hosts[1:]}
+            domains, most = chance.sample(['x.test', 'a.x.test', 'y.test'], chance.randrange(4)), chance.choice((1, 5))
+            expected = set()
+            for rule in kinds.book()['paths']:
+                for start in issues:
+                    if start['host'] and set(kinds.of(start)) & set(rule['from']):
+                        others = [i['id'] for i in issues if i is not start and set(kinds.of(i)) & set(rule['to'])
+                                  and near(rule['near'], start['host'], i['host'], addresses, domains)][:most]
+                        expected |= {(rule['title'], start['id'], *others)} if others else set()
+            assets = [{'host': host, 'ips': ips} for host, ips in addresses.items()]
+            paths = kinds.paths(issues, assets, domains, most)
+            self.assertEqual({(p['title'], p['start'], *p['others']) for p in paths}, expected)
+            count += len(expected)
+        self.assertGreater(count, 100)
 
     def test_an_own_rule_counts_as_a_door(self):
         self.assertEqual(kinds.of(sort_of('1', LEAK, module='rule-anything')), ['door'])
