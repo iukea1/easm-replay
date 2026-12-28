@@ -10,6 +10,7 @@ another job.
 """
 
 import argparse
+import contextlib
 import ipaddress
 import json
 import os
@@ -133,7 +134,8 @@ def supervise(box, patience=scanner.GRACE + PATIENCE):
                 why, deadline = reason, time.monotonic() + patience  # the scan sees it too and ends itself
             if deadline and time.monotonic() > deadline:
                 break
-            time.sleep(POLL)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(POLL)
         why = why if deadline else None
     finally:  # also when Docker stops this container: then the worker doesn't have to wait
         try:
