@@ -18,7 +18,7 @@ from unittest import mock
 import support
 from easm import db, demo, jobs, replay, runs, state, targets
 from easm.evidence import LocalEvidence
-from easm.recon import KitError
+from easm.recon import KitError, view
 
 NOW = dt.datetime(2026, 12, 23, 12, 0, tzinfo=dt.timezone.utc)
 FIXTURE = Path(__file__).with_name("fixtures") / "demo_state.json.gz"
@@ -72,8 +72,11 @@ def expected(reference, tenant, found, made):
     want["target"] |= {"can_scan": False, "unproven": found["target"]["unproven"]}
     # What people said is not theirs is left out of scans here. Nobody in the story said so about anything.
     want["excluded"], want["target"]["left_out"] = [], 0
+    # Whether a host has a row in the list of services. In the story a port is always seen as one, or has an issue.
+    ports = {i["host"] for i in want["issues"] if i["port"] and i["status"] in view.UNRESOLVED}
     for asset in want["assets"]:
         asset["mine"] |= {"left_out": "", "held": ""}
+        asset["listed"] = bool(asset["ports"]) or asset["host"] in ports
     for row in want["scans"]:
         row["left_out"] = {"count": 0, "hosts": []}
     # The story's public lists are as old as the target.
@@ -187,6 +190,26 @@ class Demo(unittest.TestCase):
                     self.assertEqual(row["path"][-1]["value"], host)
                     self.assertTrue(len(row["path"]) <= 6 and all(step["text"] for step in row["path"]))
         self.assertEqual(self.conn.execute("SELECT count(*) FROM quarantine").fetchone(), (0,))
+
+    def test_certificates_of_every_kind(self):
+        history = self.snapshots(MAIN)
+        newest = history[-1]
+        left = {place.split(".")[0]: (dt.datetime.fromisoformat(row["not_after"]) - NOW).days
+                for place, row in newest.tls.items() if "northwind" in place}
+        self.assertEqual([left[host] for host in ("training", "support", "docs", "api")], [-6, 8, 11, 79])
+        own = [place for place, row in newest.tls.items() if row["self_signed"]]
+        self.assertEqual(own, ["dev.northwind-robotics.example:443"])
+        shared = {}
+        for row in newest.tls.values():
+            shared.setdefault(row["sha256"], []).append(row["host"].split(".")[0])
+        self.assertEqual([hosts for hosts in shared.values() if len(hosts) > 1], [["careers", "investors"]])
+        self.assertEqual(newest.silent, {"media.northwind-robotics.example:443"})
+        for snap in history:
+            places = {f"{site['host']}:{site['port']}" for key, site in snap.sites.items() if key.startswith("https:")}
+            self.assertTrue(snap.tls_read and places <= snap.tls.keys() | snap.silent)
+            self.assertFalse(snap.tls.keys() & snap.silent)
+            self.assertTrue(all(row["not_before"] < snap.at for row in snap.tls.values()))
+        self.assertEqual([(snap.tls, snap.tls_read) for snap in self.snapshots(SUPPLIER)], [({}, False)] * 3)
 
     def test_main_company_is_big_enough_and_recent(self):
         newest = self.snapshots(MAIN)[-1]

@@ -20,7 +20,7 @@ BBOT asks the permission on its own; these tools know nothing about it. So this 
 - No update checks, no cloud account, no lookups at ProjectDiscovery, and nothing of our environment.
 
 New hosts, ports and websites become events like BBOT's, so everything after the scan treats them like the rest. What
-else the tools know goes to `facts`, which today's reader ignores.
+else the tools know goes to `facts`, which `model.read` puts into the Snapshot.
 """
 import ipaddress
 import json

@@ -53,6 +53,9 @@ Tests count the rows of the first three, so leave them as they are.
 | Checks of a fix | each result, and one that was stopped | `runs.RESULTS` |
 | A check in the second in which a scan starts | the check counts as later. The worker avoids it now, but older rows have it | ad19ba2 |
 | A source that did not answer | it is a blind spot | 4d176fe |
+| Certificates | ended, ending in 12 days, good for 80 days, signed by itself, shared by two services, with more names than are kept, of a host that isn't ours; one place that did not answer, and scans that kept none | `model._certificates` |
+| Aliases | in order, and in an order that nobody knows | `model._in_order` |
+| What the tools after BBOT know | a page that sends people to a login, its server, each kind of network, an old version of TLS | `scan/tools.py`, `model._add_tools` |
 | What a scan left out, answers "not ours" | one that keeps a host below it, one that rejects a target listed in the permission | be18469 |
 | Operations | Reference DNS list, campaign with one unavailable issue, daily coverage watch and both bounds of fix deadlines | `operations.py`, `watches.py` |
 | Shared work | A checked step from an older playbook; a personal view of exposures, with one text per filter, and one of services, with lists | `register._step`, `api.preference` |
@@ -62,6 +65,7 @@ Tests count the rows of the first three, so leave them as they are.
 | `ownership_decisions` | each label; a changed mind; an asset that is gone | schema, `inventory.OWNERSHIP` |
 | `public_lists` | networks of three clouds, for each verdict about a host; one list is due for an update | `cloud._judge`, `worker._refresh` |
 | `target_states` | up to date, and of an older version | `state._kept` |
+| Software on a port that nothing else names | such a host has a service, though its asset names no port | `state._build` |
 | `services` | each `tls_state`; one that a person confirmed and tagged; a technology with its type and the name the scan gave it; a certificate that signed itself, and one that has ended; the lowest and highest port; an IPv6 host; a service that is gone, and one with every column empty that may be | `008_services.sql` |
 | `audit_log` | each action, with and without a customer; tags added to and dropped from assets | the calls of `audit`, `history.ownership_history` |
 
