@@ -1,8 +1,8 @@
 # Service inventory: production design
 
 Status: approved by the owner on 2026-12-28, with the table (B). The [plan](../plans/2026-12-28-service-inventory.md) says how it gets built.
-Part 1a and part 0 are built in a pull request of their own ("ProjectDiscovery's tools"), because every scan without them
-loses facts for good. Nothing else is.
+Parts 0 to 5 are built: the tools, certificates, the table and its API, the page, labels and technologies, and history.
+Part 6 is not. Where the text below and the code differ, the code and the [guide for analysts](../../analyst.md) are right.
 
 Prototype: `docs/superpowers/mockups/ui-redesign/` (Assets). Study: `FEASIBILITY.md` in the same folder.
 

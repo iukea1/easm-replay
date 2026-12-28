@@ -260,8 +260,8 @@ Processing version 1.4.0 also reads certificates, aliases, redirects and network
 - **The first scan with the new tools can report old hosts as new.** They look in more places, so they find names, ports and websites that were there all along.
 - Certificates of scans made before the scanner kept them stay "Not read" until the next active scan.
 - **Going back** means starting the earlier release.
-  - If no admin has switched a customer to 1.4.0 yet, that is all: their old inventory is still the active one.
-  - Otherwise that release can't read the active inventory, and one that was replaced can't be switched on again. Build one of its own version with `easm start` and `easm run`, look at it with `easm compare`, and promote it. Until then this customer's results can't be shown, so plan for a break. If some records were quarantined, `easm promote` refuses until you have looked at them and add `--allow-quarantine`.
+  - If a customer has an older inventory and no admin has switched them to 1.4.0 yet, that is all: the old one is still active.
+  - Otherwise, and for every customer first scanned under 1.4.0, whose inventory went live without an admin, that release can't read the active inventory, and one that was replaced can't be switched on again. Build one of its own version with `easm start` and `easm run`, look at it with `easm compare`, and promote it. Until then this customer's results can't be shown, so plan for a break. If some records were quarantined, `easm promote` refuses until you have looked at them and add `--allow-quarantine`.
   - Scans and decisions stay as they are.
 
 ## Upgrading from 0.2
