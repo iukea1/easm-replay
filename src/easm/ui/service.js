@@ -50,7 +50,8 @@ export function serviceSheet(s, host, port, { openIssue, refresh, onclose }) {
     const { tls, protocols } = row, { text, tone, about } = ends(row), versions = protocols ? (protocols.versions.length ? protocols.versions : [protocols.version]).filter(Boolean) : [];
     const said = h("p", null, h("b", { class: tone }, text), about && tls.state === "read" ? h("span", { class: "soft" }, ` · ${about}`) : null);
     const speaks = versions.length ? [["Accepts", versions.map(version).join(", ")]] : [];
-    if (tls.state !== "read") return section("Certificate", said, soft(tls.state === "none" ? "The scan saw only plain http on this port." : unread(row)), speaks.length ? facts(speaks) : null);
+    if (tls.state !== "read") return section("Certificate", said, soft(tls.state === "none" ? "The last scan that looked here saw only plain http." : unread(row)),
+      tls.before ? soft(`Older reading, from ${day(tls.before.at)}: that certificate ${new Date(tls.before.not_after) < new Date() ? "ended" : "ends"} on ${day(tls.before.not_after)}.`) : null, speaks.length ? facts(speaks) : null);
     const names = tls.names || [], lost = tls.more_names ? ` ${tls.more_names} more names weren't kept.` : "";
     return [section("Certificate", said, facts([
       [new Date(tls.not_after) < new Date() ? "Ended" : "Ends", day(tls.not_after)], ...(tls.not_before ? [["Began", day(tls.not_before)]] : []),

@@ -147,9 +147,10 @@ const said = [
   [at(5, 15, 9), 'Ended today', 'hot'], [at(5, 14, 23), 'Ended yesterday', 'hot'], [at(5, 5), 'Ended 10 days ago', 'hot'],
   [at(5, 15, 20), 'Ends today', 'warn'], [at(5, 16, 1), '1 day left', 'warn'], [at(6, 15, 11), '30 days left', 'warn'],
   [at(6, 15, 13), '30 days left', ''], [at(7, 24), '70 days left', ''],
-  [unread('none', ''), 'Not encrypted', 'soft'], [unread('silent', 'no_answer'), 'Not read', 'soft', 'No answer'],
+  [unread('none', ''), 'Not encrypted', 'soft'], [unread('silent', 'no_certificate'), 'Not read', 'soft'],
   [unread('unknown', 'no_scan'), 'Not read', 'soft', 'No scan yet'], [unread('unknown', 'failed'), 'Not read', 'soft', 'The check failed'],
   [unread('unknown', 'old_scan'), 'Not read', 'soft', 'Older scan'], [unread('unknown', 'no_website'), 'Not read', 'soft', 'No website seen'],
+  [unread('unknown', 'not_since'), 'Not read', 'soft', 'Not looked since'], [at(6, 15, 12), '30 days left', 'warn'],
   [unread('unknown', 'unreadable'), 'Not read', 'soft', 'Not readable'],
 ];
 for (const [row, text, tone, about = ''] of said) assert.deepEqual(ends(row, now), {text, tone, about});

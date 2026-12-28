@@ -24,7 +24,9 @@ const noon = (days) => { const at = new Date(); return new Date(at.getFullYear()
 const tls = (more) => ({ state: "read", why: "", at: inDays(-9), host: WWW, port: 443, issuer: "Example CA", subject: WWW, names: Array.from({ length: 12 }, (_, n) => `n${n}.corp.test`), more_names: 20, not_before: "2025-12-01T12:00:00Z", not_after: noon(20), self_signed: false, sha256: "a".repeat(64), ...more });
 const ROWS = [
   service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, tech: [{ name: "nginx", version: "1.24" }], host_tech: [{ name: "openssh", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70, tls: tls(), cname: ["shop.cdn.test", "edge.cdn.test"], protocols: { version: "tls13", versions: ["tls10", "tls13"] } }),
-  service(WWW, 8443), service(SIX, 8080, { cname: null, tls: tls({ self_signed: true, names: [], more_names: undefined, not_after: "2025-12-24T12:00:00Z", at: inDays(-1) }) }), service("gone.corp.test", 22),
+  service(WWW, 8443), service("plain.corp.test", 80, { tls: { state: "none", why: "", at: inDays(-1) } }),
+  service("silent.corp.test", 443, { tls: { state: "silent", why: "no_certificate", at: inDays(-1), before: { at: "2025-12-01T12:00:00Z", not_after: "2025-12-24T12:00:00Z" } } }),
+  service("quiet.corp.test", 443, { tls: { state: "silent", why: "no_certificate", at: inDays(-1), before: { at: inDays(-9), not_after: noon(20) } } }), service(SIX, 8080, { cname: null, tls: tls({ self_signed: true, names: [], more_names: undefined, not_after: "2025-12-24T12:00:00Z", at: inDays(-1) }) }), service("gone.corp.test", 22),
 ];
 const issue = (id, host, port, title, status = "open") => ({ id, host, port, status, score: { value: 50 }, playbook: { title }, name: title });
 const fresh = () => ({
@@ -215,6 +217,17 @@ sheet().querySelector("button").focus();
 await draw(); // a refresh replaces the row that was pressed
 await close();
 assert.ok(document.activeElement === find("[data-row]", "www.corp.test:443")); // back where one came from
+
+// What the last look saw, and an older reading only as such
+const reads = async (name) => {
+  await press("[data-row]", name);
+  const found = sheet().textContent;
+  await close();
+  return found;
+};
+assert.ok((await reads("plain.corp.test")).includes("Not encryptedThe last scan that looked here saw only plain http."));
+assert.ok(/Not readThe last scan that looked here got no certificate\.Older reading, from [^:]*2025: that certificate ended on [^.]*2025\./.test(await reads("silent.corp.test")));
+assert.ok(/Older reading, from [^:]*: that certificate ends on /.test(await reads("quiet.corp.test")));
 
 // IPv6, a service that is gone by now, one whose host no scan at hand has, and an answer that fails
 await press("[data-row]", "[2001:db8::7]:8080");

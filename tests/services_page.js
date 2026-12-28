@@ -84,10 +84,10 @@ assert.equal(rows().length, 100);
 assert.equal(lists().at(-1).p.get("offset"), "50");
 
 // Certificates: each state in its words. Nobody read any, so the quick filter would say 0 of what nobody knows.
-const kept = ALL.map((r) => r.tls), states = [["none", ""], ["silent", "no_answer"], ["read", "", new Date(Date.now() - 36e5).toISOString()]];
+const kept = ALL.map((r) => r.tls), states = [["none", ""], ["silent", "no_certificate"], ["read", "", new Date(Date.now() - 36e5).toISOString()]];
 states.forEach(([state, why, not_after], n) => (ALL[n].tls = { state, why, at: new Date().toISOString(), not_after }));
 await draw();
-assert.deepEqual(main.querySelectorAll("tbody .c-cert").slice(0, 4).map((td) => td.textContent.replace(/today|yesterday/, "x")), ["Not encrypted", "Not readNo answer", "Ended x", "Not readNo website seen"]);
+assert.deepEqual(main.querySelectorAll("tbody .c-cert").slice(0, 4).map((td) => td.textContent.replace(/today|yesterday/, "x")), ["Not encrypted", "Not read", "Ended x", "Not readNo website seen"]);
 assert.ok(find("button", "Certificate ends soon").hidden);
 extra = ["issuer", "cert"];
 await draw();

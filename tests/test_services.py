@@ -367,6 +367,15 @@ class Finding(Case):
         self.assertEqual({(value, count) for value, count, _ in self.groups("cert")},
                          {("ended", 1), ("soon", 1), ("later", 1), ("self", 1), ("plain", 1), ("unread", 2)})
 
+    def test_the_border_of_30_days(self):
+        self.three(read(), read(), read())
+        with self.conn.transaction():  # in which now() stands still
+            for name, left in (("a", "30 days"), ("b", "30 days 1 microsecond"), ("c", "0")):
+                self.conn.execute("UPDATE services SET tls_not_after=now() + %s::interval WHERE tenant=%s AND host=%s",
+                                  (left, self.t, f"{name}.corp.test"))
+            self.check("cert", ("soon", [A, C]), ("later", [B]), ("ended", []))
+            self.assertEqual(self.groups("cert"), [("soon", 2, 0), ("later", 1, 0)])
+
     def test_a_certificate_comes_nearer_to_its_end_without_a_new_row(self):
         """The day of the request counts. No row is written because a day has passed."""
         rows = [row("a.corp.test", 443, **read(31)), row("b.corp.test", 443, **read(29))]

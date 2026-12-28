@@ -12,7 +12,7 @@ def rows(ws, body):
     newest = {}
     for snap in scans:
         newest.setdefault(snap.profile, snap)
-    sites, software, aliases, networks, protocols, keys = {}, {}, {}, {}, {}, set()
+    sites, software, networks, protocols, keys = {}, {}, {}, {}, set()
     for snap in newest.values():  # newest first, so newer details win
         keys.update((seen["host"], seen["port"]) for seen in snap.ports.values())
         for origin, site in snap.sites.items():
@@ -23,8 +23,6 @@ def rows(ws, body):
         # Only the newest scan that saw software on a service counts, or a patched server would keep its old version.
         for key, names in _software(snap).items():
             software.setdefault(key, names)
-        for host in snap.hosts:  # without an entry nothing is known, which is not the same as having no alias
-            aliases.setdefault(host, snap.aliases.get(host, []))
         networks = snap.networks | networks
         protocols = snap.protocols | protocols
     issues = {}
@@ -33,8 +31,9 @@ def rows(ws, body):
             issues.setdefault((issue["host"], issue["port"]), []).append(issue)
     keys |= sites.keys() | software.keys() | issues.keys()
 
-    first, last = {}, {}
+    first, last, aliases = {}, {}, {}
     for snap in scans:
+        aliases = snap.aliases | aliases  # a scan without an entry says nothing, so an older one stays
         for key in _seen(snap):
             first[key] = snap.at
             last.setdefault(key, snap.at)
@@ -64,7 +63,8 @@ def rows(ws, body):
                 **site,
                 "sites": shown,
                 "tls": certificates[key],
-                "protocols": protocols.get(f"{host}:{port}"),
+                # They have no date of their own, and may be older than a website without encryption.
+                "protocols": None if certificates[key]["state"] == "none" else protocols.get(f"{host}:{port}"),
                 "tech": _named(software.get(key, ())),
                 "host_tech": _named(software.get((host, None), ())),
                 "issues": [
@@ -92,38 +92,57 @@ def rows(ws, body):
 def _certificates(keys, sites, scans, reports):
     """{(host, port): {state, why, at, and the facts of its certificate}}, for scans with the newest first.
 
-    The newest scan decides whose certificate check looked at the place. `state` is one of read, silent (it gave no
-    certificate), none (only websites without encryption) and unknown, with a code in `why` for those without facts.
+    The newest scan decides whose certificate check looked at the place. `state` is one of read, silent (the check got
+    no certificate, or did not come to this place), none (only websites without encryption) and unknown, with a code in
+    `why` for those without facts. `before` of a silent place is what an older scan read there.
     """
-    found, waiting, unsure, sound, broken = {}, {key for key in keys if key[1]}, {}, None, None
+    found, waiting, silent, encrypted, unsure = {}, {key for key in keys if key[1]}, set(), {}, {}
+    sound = broken = None
     for snap in scans:
-        if "certificate" not in snap.modules or not waiting:
-            continue
-        failed = health.broke(reports[snap.name], "certificate")  # it counts as run, but not all places had their turn
-        sound, broken = (sound, broken or snap.at) if failed else (sound or snap.at, broken)
-        seen, http = _seen(snap), {(site["host"], site["port"]) for site in snap.sites.values()}
+        if not waiting and not silent:
+            break
+        for key in list(silent):
+            if older := snap.tls.get(f"{key[0]}:{key[1]}"):
+                found[key]["before"] = {"at": snap.at, "not_after": older["not_after"]}
+                silent.remove(key)
+        checked = "certificate" in snap.modules
+        # It counts as run, but not all places had their turn
+        failed = checked and health.broke(reports[snap.name], "certificate")
+        if checked:
+            sound, broken = (sound, broken or snap.at) if failed else (sound or snap.at, broken)
+        web = {(site["host"], site["port"]) for site in snap.sites.values()}
         https = {(site["host"], site["port"]) for site in snap.sites.values() if site["url"].startswith("https:")}
-        https |= {(row["host"], row["port"]) for row in snap.ports.values() if row["port"] == 443}  # as checks.places
+        opened = {(row["host"], row["port"]) for row in snap.ports.values() if row["port"] == 443}
+        seen = _seen(snap) if checked else set()
         for key in list(waiting):
             place, about = f"{key[0]}:{key[1]}", {"at": snap.at}  # no brackets around IPv6
-            if place in snap.tls:
+            if checked and place in snap.tls:
                 about |= {"state": "read", "why": "", **snap.tls[place]}
-            elif place in snap.silent:
-                about |= {"state": "silent", "why": "no_answer"}
+            elif checked and place in snap.silent:
+                about |= {"state": "silent", "why": "no_certificate"}
+                silent.add(key)
+            elif failed or not checked:
+                if key in https:
+                    encrypted.setdefault(key, {"state": "unknown", "why": "failed" if failed else "not_since", "at": snap.at})
+                if key in seen:
+                    unsure.setdefault(key, snap.at)
+                continue
             elif key not in seen:
                 continue
-            elif failed:
-                unsure.setdefault(key, snap.at)
-                continue
-            elif key in https:
+            elif key in https or key in opened:  # as checks.places
                 about |= {"state": "unknown", "why": "unreadable" if snap.tls_read else "old_scan"}
-            elif key in http or key in sites and all(url.startswith("http:") for url in sites[key]):
+            elif key in encrypted:  # a newer scan saw it, so what this one says about websites is over
+                about = encrypted[key]
+            elif key in web or key in sites and all(url.startswith("http:") for url in sites[key]):
                 about |= {"state": "none", "why": ""}
             else:
                 about |= {"state": "unknown", "why": "no_website"}
             found[key] = about
             waiting.remove(key)
     for key in waiting:
+        if key in encrypted and sound and encrypted[key]["at"] > sound:
+            found[key] = encrypted[key]
+            continue
         at = unsure.get(key) or sound or broken
         why = "no_scan" if not at else "no_website" if sound and key not in unsure else "failed"
         found[key] = {"state": "unknown", "why": why, "at": at}

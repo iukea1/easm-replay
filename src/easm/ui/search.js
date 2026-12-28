@@ -147,7 +147,8 @@ export function date(iso) {
 
 // Why a certificate was not read: in the list, and in the drawer.
 const UNREAD = {
-  no_answer: ["No answer", "No scan got a certificate from this place."],
+  no_certificate: ["", "The last scan that looked here got no certificate."], // perhaps it didn't come to this place
+  not_since: ["Not looked since", "A newer scan saw an encrypted website here, but didn't read certificates."],
   no_scan: ["No scan yet", "No scan that reads certificates has run yet."],
   failed: ["The check failed", "The check for certificates failed, so nothing is known about this place."],
   old_scan: ["Older scan", "The last scan that looked here is from before certificates were kept."],

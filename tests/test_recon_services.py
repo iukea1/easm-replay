@@ -139,7 +139,40 @@ class Rows(unittest.TestCase):
     def test_a_place_that_did_not_answer(self):
         row = rows(checked("20260101-000000", tls=[certificate()]),
                    checked("20260102-000000", silent=["www.corp.test:443"]))["www.corp.test", 443]
-        self.assertEqual(row["tls"], {"state": "silent", "why": "no_answer", "at": "2026-01-02T00:00:00Z"})
+        self.assertEqual(row["tls"], {"state": "silent", "why": "no_certificate", "at": "2026-01-02T00:00:00Z",
+                                      "before": {"at": "2026-01-01T00:00:00Z", "not_after": "2026-03-01T00:00:00Z"}})
+        row = rows(checked("20260101-000000", silent=["www.corp.test:443"]))["www.corp.test", 443]
+        self.assertEqual(row["tls"], {"state": "silent", "why": "no_certificate", "at": "2026-01-01T00:00:00Z"})
+
+    def test_the_older_reading_is_the_newest_of_them(self):
+        silent = {"silent": ["www.corp.test:443"]}
+        found = rows(checked("20260101-000000", tls=[certificate(not_after="2026-01-20T00:00:00Z")]),
+                     checked("20260102-000000", tls=[certificate()], profile="full"),
+                     checked("20260103-000000", **silent), checked("20260104-000000", **silent))
+        self.assertEqual(found["www.corp.test", 443]["tls"]["before"], {"at": "2026-01-02T00:00:00Z", "not_after": "2026-03-01T00:00:00Z"})
+
+    def test_newer_https_overrules_not_encrypted(self):
+        def on_8080(stamp, scheme, make=checked, **more):
+            url = f"{scheme}://www.corp.test:8080/"
+            return make(stamp, event("URL", {"url": url}, url, host="www.corp.test", port=8080, tags=["status-200"]), **more)
+
+        for why, more in (("failed", {"failed": {"certificate": "stopped"}}), ("not_since", {"make": scan})):
+            with self.subTest(why):
+                newer = on_8080("20260102-000000", "https", **more)
+                row = rows(on_8080("20260101-000000", "http"), newer)["www.corp.test", 8080]
+                self.assertEqual(row["url"], "https://www.corp.test:8080/")
+                self.assertEqual(row["tls"], {"state": "unknown", "why": why, "at": "2026-01-02T00:00:00Z"})
+                # The check ran before anybody saw the service at all
+                row = rows(checked("20260101-000000"), newer)["www.corp.test", 8080]
+                self.assertEqual(row["tls"], {"state": "unknown", "why": why, "at": "2026-01-02T00:00:00Z"})
+        row = rows(on_8080("20260101-000000", "https", scan), on_8080("20260102-000000", "http"))["www.corp.test", 8080]
+        self.assertEqual(row["tls"]["state"], "none")  # the https was before
+
+    def test_no_versions_of_tls_beside_not_encrypted(self):
+        facts = {"tls": [{"host": "www.corp.test", "port": 80, "version": "tls10", "versions": ["tls10"]}]}
+        plain = page("http://www.corp.test/", 80, 200, "Hi")
+        row = rows(checked("20260101-000000", profile="full", tools=facts), checked("20260102-000000", plain))["www.corp.test", 80]
+        self.assertEqual((row["tls"]["state"], row["protocols"]), ("none", None))
 
     def test_a_port_with_only_http_is_not_encrypted(self):
         plain, both = page("http://www.corp.test/", 80, 200, "Hi"), page("http://www.corp.test:443/", 443, 400, "Bad")
@@ -218,7 +251,7 @@ class Rows(unittest.TestCase):
         self.assertEqual((web["sites"][0]["redirect"], web["sites"][0]["server"]), ("/login", "nginx"))
         self.assertEqual((ssh["cname"], ssh["redirect"], ssh["server"], ssh["protocols"]), (web["cname"], "", "", None))
 
-    def test_aliases_are_those_of_the_newest_scan_that_knows_the_host(self):
+    def test_aliases_are_those_of_the_newest_scan_that_knows_some(self):
         name = "www.corp.test"
 
         def pointing(stamp, *aliases):
@@ -226,7 +259,8 @@ class Rows(unittest.TestCase):
 
         moved = [pointing("20260101-000000", "old.cdn.test"), pointing("20260102-000000", "new.cdn.test")]
         self.assertEqual(rows(*moved)[name, 443]["cname"], ["new.cdn.test"])
-        self.assertEqual(rows(*moved, pointing("20260103-000000"))[name, 443]["cname"], [])
+        self.assertEqual(rows(*moved, pointing("20260103-000000"))[name, 443]["cname"], ["new.cdn.test"])
+        self.assertEqual(rows(pointing("20260101-000000"))[name, 443]["cname"], [])
         self.assertIsNone(rows(pointing("20260101-000000", "a.test", "b.test"))[name, 443]["cname"])  # in an unknown order
 
     def test_a_network_that_only_the_tools_know(self):

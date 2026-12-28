@@ -566,8 +566,8 @@ def service_table(conn):
                             **{name: columns[f"tls_{name}"] for name in ("issuer", "sha256", "self_signed")},
                             "not_after": columns["tls_not_after"].isoformat()}
         elif tls_state != "none":
-            body["tls"]["why"] = {"silent": "no_answer"}.get(tls_state, "unreadable" if port == 443 else "no_website")
-        words = [host, body["url"], body["title"], *ips, *body["cname"], *(f"{t['name']} {t['version']}" for t in tech),
+            body["tls"]["why"] = {"silent": "no_certificate"}.get(tls_state, "unreadable" if port == 443 else "no_website")
+        words = [host, body["url"], body["title"], *ips, *(body["cname"] or []), *(f"{t['name']} {t['version']}" for t in tech),
                  *body["tags"], columns.get("tls_issuer"), *(i["title"] for i in issues)]
         values = {
             "tenant": SHAPES, "target": "everything", "host": host, "port": port, "domain": body["domain"],
@@ -581,18 +581,21 @@ def service_table(conn):
         marks = ",".join("%s::inet[]" if name == "ips" else "%s" for name in values)
         conn.execute(f"INSERT INTO services({','.join(values)}) VALUES({marks})", list(values.values()))
 
-    site = {"url": SITE, "title": "Everything", "status": 200, "src": ""}
+    site = {"url": SITE, "title": "Everything", "status": 302, "src": "", "redirect": "/login", "server": "seed/1.0"}
     row("www.everything.example", 443, "read", -60, -10, ips=["203.0.113.10", "2001:db8:a::1"],
         tech=[{"name": "Nginx", "version": "1.2.3"}],
         issues=[{"id": issue("assigned"), "title": "Assigned", "severity": "CRITICAL", "score": 80}],
         body={**site, "sites": [site], "network": {"provider": "aws", "region": "eu-central-1", "shared": False},
-              "mine": "confirmed", "tags": ["Berlin"], "tracked": True, "cloud": "yours"},
-        cname=["edge.everything.example"], categories=["web-server"], labels=["login"], changed_at=at(-10),
+              "mine": "confirmed", "tags": ["Berlin"], "tracked": True, "cloud": "yours",
+              "protocols": {"version": "tls13", "versions": ["tls10", "tls13"]}},
+        cname=["shop.supplier.example", "edge.supplier.example"], categories=["web-server"], labels=["login"], changed_at=at(-10),
         tls_not_after=at(80), tls_issuer="Seed CA", tls_sha256="a" * 64, tls_self_signed=True)
     row("cdn.everything.example", 443, "read", -10, -1, ips=["2001:db8:c::1"],
-        body={"network": {"provider": "cloudflare", "region": "", "shared": True}},
+        body={"network": {"provider": "cloudflare", "region": "", "shared": True}, "cname": None},
         tls_not_after=at(-1), tls_issuer="Seed CA", tls_sha256="b" * 64, tls_self_signed=False)
-    row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"], body={"new": True})
+    row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"],
+        body={"new": True, "tls": {"state": "silent", "why": "no_certificate", "at": at(-1).isoformat(),
+                                   "before": {"at": at(-40).isoformat(), "not_after": at(20).isoformat()}}})
     row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10))
     row("lost.everything.example", 8443, "unknown", -10, -10)
     row("odd.everything.example", 443, "unknown", -10, -10)
