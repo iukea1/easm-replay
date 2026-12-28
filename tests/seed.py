@@ -514,7 +514,7 @@ def service_table(conn):
     """Rows of `services` for each `tls_state`, by hand in place of those that came with the State.
 
     What scans tell today is in the body and in the columns. What only later scans will tell (certificates, aliases,
-    labels, what is gone) is in the columns alone.
+    labels) is in the columns alone.
     """
     conn.execute("DELETE FROM services WHERE tenant=%s AND target='everything'", (SHAPES,))
 
@@ -523,7 +523,7 @@ def service_table(conn):
                 "title": "", "status": None, "src": "", "sites": [], "tech": list(tech), "host_tech": [],
                 "issues": list(issues), "score": max((i["score"] for i in issues), default=0), "mine": "unsure",
                 "tags": [], "tracked": False, "cloud": None, "first_seen": at(first).isoformat(), "last_seen": at(last).isoformat(),
-                "new": False, **dict(body)}
+                "new": False, "seen": "here", "seen_why": "", "changes": [], "changed_at": None, **dict(body)}
         words = [host, body["url"], body["title"], *ips, *(f"{t['name']} {t['version']}" for t in tech), *body["tags"],
                  *(i["title"] for i in issues)]
         values = {
@@ -550,8 +550,12 @@ def service_table(conn):
         body={"network": {"provider": "cloudflare", "region": "", "shared": True}},
         tls_not_after=at(-1), tls_issuer="Seed CA", tls_sha256="b" * 64, tls_self_signed=False)
     row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"], body={"new": True})
-    row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10))
-    row("lost.everything.example", 8443, "unknown", -10, -10)
+    moved = at(-10).isoformat()
+    row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10), body={
+        "seen": "gone", "changed_at": moved, "changes": [
+            {"at": moved, "what": "service", "before": "here", "after": "gone", "sure": True},
+            {"at": at(-30).isoformat(), "what": "software", "before": "nginx 1.2.3", "after": "nginx 1.2.4", "sure": False}]})
+    row("lost.everything.example", 8443, "unknown", -10, -10, body={"seen": "unseen", "seen_why": "http failed"})
 
 
 def settle(conn):

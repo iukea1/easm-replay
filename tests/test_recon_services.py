@@ -3,9 +3,9 @@ import dataclasses
 import json
 import unittest
 
-from test_recon_view import event, host, problem, scan, site, workspace
+from test_recon_view import NOW, event, host, problem, scan, site, workspace
 
-from easm.recon import ranges, services, view
+from easm.recon import ranges, service_history, services, view
 
 
 def rows(*runs, **changes):
@@ -117,3 +117,199 @@ class Rows(unittest.TestCase):
 
     def test_a_target_without_scans_has_no_rows(self):
         self.assertEqual(rows(), {})
+
+
+WEB, SSH = ("www.corp.test", 443), ("www.corp.test", 22)
+ALL = ("git", "http", "crt", "portscan", "gowitness")
+NGINX = "https://www.corp.test/"
+
+
+def day(number, *events, extra=None, **more):
+    """The scan of one day in January. Its own checks ended, unless `extra` says otherwise."""
+    return scan(f"202601{number:02}-000000", *events, **{"modules": ALL, "extra": extra or {}, **more})
+
+
+def at(number):
+    return f"2026-01-{number:02}T00:00:00Z"
+
+
+def www(*more, ips=("192.0.2.1",)):
+    return {**host("www.corp.test"), "resolved_hosts": list(ips)}, site("www.corp.test"), *more
+
+
+def changes(row, *whats):
+    return [(c["at"][8:10], c["what"], c["before"], c["after"], c["sure"]) for c in row["changes"]
+            if not whats or c["what"] in whats]
+
+
+class History(unittest.TestCase):
+    def test_a_service_that_vanished_is_gone_with_its_last_details(self):
+        found = rows(day(1, *www(software("nginx:1.24.0", NGINX), port("www.corp.test", 22), ips=["192.0.2.9"])),
+                     day(2, host("www.corp.test")))
+        web = found[WEB]
+        self.assertEqual((web["seen"], web["seen_why"], web["title"], web["status"], web["ips"]),
+                         ("gone", "", "Hello", 200, ["192.0.2.9"]))
+        self.assertEqual(web["tech"], [{"name": "nginx", "version": "1.24.0"}])
+        self.assertEqual((web["first_seen"], web["last_seen"], web["changed_at"]), (at(1), at(1), at(2)))
+        self.assertEqual(changes(web), [("02", "service", "here", "gone", True)])
+        self.assertEqual(found[SSH]["seen"], "gone")
+
+    def test_details_are_those_of_the_last_scan_that_saw_it(self):
+        def titled(number, title, **more):
+            return day(number, host("www.corp.test"), page(NGINX, 443, 200, title), **more)
+
+        found = rows(titled(1, "Old", profile="full"), titled(2, "Newer"), day(3))
+        self.assertEqual((found[WEB]["seen"], found[WEB]["title"]), ("gone", "Newer"))
+
+    def test_a_service_that_is_there_or_was_never_looked_for_again_is_here(self):
+        for runs in ([day(1, *www())], [day(1, *www()), day(2, *www())],
+                     [day(1, *www()), day(2, profile="passive")], [day(1), day(2, *www())]):
+            row = rows(*runs)[WEB]
+            self.assertEqual((row["seen"], row["seen_why"], row["changes"], row["changed_at"]), ("here", "", [], None))
+
+    def test_the_newest_later_scan_of_the_same_profile_judges(self):
+        # The passive scan saw it last, so the standard one of the third day says nothing about it.
+        runs = [day(1, *www()), day(2, *www(), profile="passive"), day(3)]
+        self.assertEqual(rows(*runs)[WEB]["seen"], "here")
+        self.assertEqual(rows(*runs, day(4, profile="passive"))[WEB]["seen"], "gone")
+        broken = day(3, extra={"failed": {"http": "x"}})
+        self.assertEqual(rows(day(1, *www()), day(2), broken)[WEB]["seen"], "unseen")
+        self.assertEqual(rows(day(1, *www()), broken, day(4))[WEB]["seen"], "gone")
+
+    def test_a_scan_that_did_not_finish_and_a_check_of_a_fix_judge_nothing(self):
+        for more in ({"status": "ABORTED"}, {"profile": "verify-standard"}):
+            self.assertEqual(rows(day(1, *www()), day(2, **more))[WEB]["seen"], "here", more)
+
+    def test_what_the_scan_could_not_see_is_not_gone(self):
+        left = day(2, host("www.corp.test"))
+        left.excluded = [{"host": "www.corp.test", "keeps": []}]
+        ended = day(2)
+        ended.health = {"ok": False, "failed": {"*": "killed"}, "skipped": {}, "blind": []}
+        skipped = day(2)
+        skipped.health = {"ok": True, "failed": {}, "skipped": {"http": "no key"}, "blind": []}
+        for later, why in ((day(2, extra={"failed": {"http": "x"}}), "http failed"), (left, "Left out as not yours"),
+                           (ended, "http failed"), (skipped, "http did not run"),
+                           (day(2, modules=("git", "crt")), "http did not run")):
+            row = rows(day(1, *www()), later)[WEB]
+            self.assertEqual((row["seen"], row["seen_why"], row["title"]), ("unseen", why, "Hello"))
+            self.assertEqual((row["changes"], row["changed_at"]), ([], None))
+
+    def test_only_the_module_that_found_it_counts(self):
+        found = rows(day(1, *www(port("www.corp.test", 22))),
+                     day(2, host("www.corp.test"), extra={"failed": {"portscan": "x"}}))
+        self.assertEqual((found[WEB]["seen"], found[SSH]["seen"]), ("gone", "unseen"))
+
+    def test_a_host_that_nothing_led_to_is_not_gone(self):
+        """The module that named the host broke, so the others never got to look at it."""
+        named = {**site("www.corp.test"), "parent_chain": ["DNS_NAME:www.corp.test", "URL:www.corp.test"]}
+        first, failed = day(1, host("www.corp.test"), named), {"failed": {"crt": "x"}}
+        row = rows(first, day(2, extra=failed))[WEB]
+        self.assertEqual((row["seen"], row["seen_why"]), ("unseen", "crt failed"))
+        self.assertEqual(rows(first, day(2, host("www.corp.test"), extra=failed))[WEB]["seen"], "gone")
+
+    def test_a_service_known_from_a_problem_alone_is_never_gone(self):
+        row = rows(day(1, host("www.corp.test"), problem("www.corp.test")), day(2, host("www.corp.test")))[WEB]
+        self.assertEqual((row["seen"], row["seen_why"]), ("unseen", "No scan has seen its port or website"))
+
+    def test_a_service_that_came_back_tells_of_the_gap(self):
+        found = rows(day(1, *www()), day(2), day(3), day(4, *www()))
+        self.assertEqual((found[WEB]["seen"], found[WEB]["changed_at"]), ("here", at(4)))
+        self.assertEqual(changes(found[WEB]), [("04", "service", "gone", "here", True), ("02", "service", "here", "gone", True)])
+        blind = rows(day(1, *www()), day(2, extra={"failed": {"http": "x"}}), day(3, *www()))
+        self.assertEqual((blind[WEB]["seen"], blind[WEB]["changes"]), ("here", []))
+
+    def test_status_and_title(self):
+        def shows(number, status, title, url=NGINX, **more):
+            return day(number, host("www.corp.test"), page(url, 443, status, title), **more)
+
+        row = rows(shows(1, 200, "Shop"), shows(2, 503, "Down"))[WEB]
+        self.assertEqual(changes(row), [("02", "status", "200", "503", True), ("02", "title", "Shop", "Down", True)])
+        self.assertEqual(row["changed_at"], at(2))
+        # Another profile, another page, and a title that nobody read are no change.
+        self.assertEqual(rows(shows(1, 200, "Shop"), shows(2, 503, "Down", profile="full"))[WEB]["changes"], [])
+        self.assertEqual(rows(shows(1, 200, "Shop"), shows(2, 404, "Lost", NGINX + "login"))[WEB]["changes"], [])
+        self.assertEqual(changes(rows(shows(1, 200, "Shop"), shows(2, 200, ""), shows(3, 200, "Shop"))[WEB]), [])
+        self.assertEqual(changes(rows(shows(1, 200, "Shop"), shows(2, 200, ""), shows(3, 200, "New"))[WEB]),
+                         [("03", "title", "Shop", "New", True)])
+
+    def test_addresses(self):
+        edge = ranges.Ranges({"cloudflare": ranges.table([("198.51.100.0/24", "", True)])})
+
+        def moved(*lists):
+            return changes(rows(*(day(n, *www(ips=ips)) for n, ips in enumerate(lists, 1)), ranges=edge)[WEB])
+
+        self.assertEqual(moved(["192.0.2.1"], ["192.0.2.2", "192.0.2.1"]),
+                         [("02", "ips", "192.0.2.1", "192.0.2.1, 192.0.2.2", True)])
+        self.assertEqual(moved(["192.0.2.1"], ["192.0.2.1", "alias.corp.test"]), [])  # the same address
+        self.assertEqual(moved(["192.0.2.1"], [], ["192.0.2.1"]), [])  # nobody got an answer
+        self.assertEqual(moved(["198.51.100.1"], ["198.51.100.2"]), [])  # both are shared by many
+        self.assertEqual(moved(["192.0.2.1"], ["198.51.100.2"]), [("02", "ips", "192.0.2.1", "198.51.100.2", True)])
+
+    def test_a_move_before_the_service_was_there_is_not_its_change(self):
+        found = rows(day(1, *www()), day(2, *www(port("www.corp.test", 22), ips=["192.0.2.2"])))
+        self.assertEqual((len(found[WEB]["changes"]), found[SSH]["changes"]), (1, []))
+
+    def versions(self, *lists, **more):
+        runs = [day(n, *www(*(software(name, NGINX) for name in names)), **more.get(f"day{n}", {}))
+                for n, names in enumerate(lists, 1)]
+        return rows(*runs)[WEB]
+
+    def test_a_version_is_sure_once_two_scans_show_it(self):
+        row = self.versions(["nginx:1.14"], ["nginx:1.24"])
+        self.assertEqual(changes(row), [("02", "software", "nginx 1.14", "nginx 1.24", False)])
+        self.assertIsNone(row["changed_at"])  # it counts once it is sure
+        row = self.versions(["nginx:1.14"], ["nginx:1.24"], ["nginx:1.24"])
+        self.assertEqual(changes(row), [("02", "software", "nginx 1.14", "nginx 1.24", True)])
+        self.assertEqual(row["changed_at"], at(2))
+        row = self.versions(["nginx:1.14"], ["nginx:1.24"], ["nginx:1.14"])
+        self.assertEqual([c["sure"] for c in row["changes"]], [False, False])
+        # A scan that recognised no software at all is not in between.
+        self.assertTrue(self.versions(["nginx:1.14"], ["nginx:1.24"], [], ["nginx:1.24"])["changes"][0]["sure"])
+
+    def test_software_that_came_and_went(self):
+        row = self.versions(["nginx:1.14", "php:8.1"], ["nginx:1.14"], ["nginx:1.14"], ["nginx:1.14", "jquery"])
+        self.assertEqual(changes(row), [("04", "software", "", "jquery", False), ("02", "software", "php 8.1", "", True)])
+
+    def test_changes_of_one_scan_are_always_in_the_same_order(self):
+        names = [f"tool{n}" for n in range(9)]
+        row = self.versions([f"{name}:1.0" for name in names], [f"{name}:2.0" for name in reversed(names)])
+        self.assertEqual([c["after"] for c in row["changes"]], [f"{name} 2.0" for name in names])
+
+    def test_a_version_that_nobody_read_is_no_change(self):
+        self.assertEqual(self.versions(["nginx:1.14"], ["nginx"], ["nginx:1.14"])["changes"], [])
+        self.assertEqual(self.versions(["nginx"], ["nginx:1.14"])["changes"], [])
+        self.assertEqual(changes(self.versions(["nginx:1.14"], ["nginx"], ["nginx:1.24"])),
+                         [("03", "software", "nginx 1.14", "nginx 1.24", False)])
+
+    def test_software_is_not_missed_by_a_module_that_broke(self):
+        both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
+        self.assertEqual(self.versions(both, one, both, day2=broken)["changes"], [])
+        self.assertEqual(self.versions(one, both, day1=broken)["changes"], [])
+
+    def test_certificates(self):
+        def shows(number, *facts, **more):
+            run = day(number, *www(), **more)
+            run.snapshot.tls = {"www.corp.test:443": dict(zip(("issuer", "sha256"), facts))} if facts else {}
+            run.snapshot.tls_read = bool(facts)
+            return run
+
+        self.assertEqual(changes(rows(shows(1, "Old CA", "a" * 64), shows(2), shows(3, "New CA", "b" * 64))[WEB]),
+                         [("03", "issuer", "Old CA", "New CA", True), ("03", "fingerprint", "a" * 64, "b" * 64, True)])
+        self.assertEqual(rows(day(1, *www()), shows(2, "New CA", "b" * 64))[WEB]["changes"], [])
+        self.assertEqual(rows(shows(1, "CA", "a"), shows(2, "Other", "b", profile="full"))[WEB]["changes"], [])
+        self.assertEqual(changes(rows(shows(1, "", "a"), shows(2, "CA", "b"))[WEB]), [("02", "fingerprint", "a", "b", True)])
+
+    def test_the_newest_20_changes_are_kept(self):
+        runs = [day(n, host("www.corp.test"), page(NGINX, 443, 200, f"Page {n}")) for n in range(1, 25)]
+        found = rows(*runs, now=NOW.replace(day=30))[WEB]["changes"]
+        self.assertEqual((len(found), found[0]["after"], found[-1]["after"]), (20, "Page 24", "Page 5"))
+
+    def test_a_rejected_host_has_no_history(self):
+        marks = {"www.corp.test": {"mine": "no", "tags": []}}
+        runs = view.report_runs([day(1, *www()), day(2)], marks, ["corp.test"])
+        self.assertEqual(service_history.history(runs).keys() & {WEB, SSH}, set())
+        self.assertNotIn(WEB, rows(*runs, records={"assets": marks}))
+
+    def test_an_ipv6_host_can_be_gone(self):
+        found = rows(day(1, port("2001:db8::1", 8080)), day(2))
+        self.assertEqual((found["2001:db8::1", 8080]["seen"], found["2001:db8::1", 8080]["ips"]), ("gone", ["2001:db8::1"]))

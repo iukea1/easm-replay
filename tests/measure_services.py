@@ -1,11 +1,13 @@
 """How long the table of services takes with 5,000 and 50,000 made-up services. Not a test:
 
     uv run python tests/measure_services.py
+    uv run python tests/measure_services.py scans    # only the rows of 30 scans, without a database
 
 It uses the shared server of the tests, and its database is gone when it ends.
 """
 import json
 import os
+import sys
 import time
 
 import server
@@ -16,7 +18,9 @@ import support  # noqa: E402  it reads the address when it is imported
 import psycopg  # noqa: E402
 
 from easm import db, services, state, targets  # noqa: E402
-from easm.recon import exports  # noqa: E402
+from easm.recon import exports, model, register, view  # noqa: E402
+from easm.recon import services as recon_services  # noqa: E402
+from test_recon_view import workspace  # noqa: E402
 
 SOFTWARE = ("nginx", "PHP", "WordPress", "jQuery", "Apache", "Bootstrap", "OpenSSH", "Grafana")
 FILTERS = ({}, {"q": ["shop -tech:php"]}, {"q": ["tech:nginx title:page"]}, {"q": ["nowhere"]},
@@ -98,7 +102,44 @@ def measure(conn, t, count):
     timed("one service", lambda: services.one(conn, t, "corp", rows[-1]["host"], rows[-1]["port"]))
 
 
+def scan(number, count, restless):
+    """One finished scan of `count` services. In each, one of 50 is missing and one of `restless` is different."""
+    snap = model.Snapshot(f"corp.standard.202601{number + 1:02}-000000", "corp", "standard",
+                          f"202601{number + 1:02}-000000", True, ["crt", "http", "portscan"])
+    for n in range(count):
+        if (n + number) % 50 == 0:
+            continue
+        r, news = row(n), number if (n + number) % restless == 0 else 0
+        host, port = r["host"], r["port"]
+        path = [{"type": kind, "value": host, "module": module, "text": ""}
+                for kind, module in (("DNS_NAME", "SEED"), ("DNS_NAME", "crt"), ("OPEN_TCP_PORT", "portscan"))]
+        snap.hosts[host] = {"host": host, "ips": [f"10.1.{news}.{n % 250}"] if news else r["ips"], "tags": [], "path": path[:2]}
+        snap.ports[f"{host}:{port}"] = {"host": host, "port": port, "path": path}
+        if url := r["url"]:
+            path = [*path, {"type": "URL", "value": url, "module": "http", "text": ""}]
+            snap.sites[model.origin(url)] = {"url": url, "host": host, "port": port, "title": f"{r['title']} {news}", "body_hash": "",
+                                             "status": r["status"], "screenshot": "", "path": path}
+            for tech in r["tech"]:
+                version = f"{tech['version']}.{news}"
+                snap.tech.append({"name": tech["name"], "version": version, "cpe": "", "host": host, "port": port, "url": url})
+                snap.tech_paths[model.origin(url), tech["name"], version] = path
+    return register.Run(snap, {"ok": True, "failed": {}, "skipped": {}, "blind": []}, True)
+
+
+def measure_scans(count=5_000, scans=30):
+    for what, restless in (("one of 100 different each time", 100), ("every second one different each time", 2)):
+        print(f"{scans} scans of {count:,} services, {what}")
+        ws = workspace(*(scan(number, count, restless) for number in range(scans)))
+        body = timed("the State without its services", lambda: view.body(ws))
+        for _ in range(2):
+            rows = timed("the rows of its services", lambda: recon_services.rows(ws, body))
+        print(f"             {len(rows):,} rows, {sum(len(r.get('changes', ())) for r in rows):,} changes")
+
+
 def main():
+    measure_scans()
+    if sys.argv[1:] == ["scans"]:
+        return
     if not support.ADMIN:
         raise SystemExit("this needs the database server of the tests, so start Docker")
     t = support.new_tenant("measure")

@@ -339,6 +339,21 @@ class Services(ApiCase):
         self.assertEqual(answer.headers["content-disposition"], 'attachment; filename="shelf-services.csv"')
         self.assertEqual([row["host"] for row in self.csv("host=h007.shelf.example", path)[1]], ["h007.shelf.example"])
 
+    def test_a_service_that_is_gone_is_shown_only_when_asked_for(self):
+        shop = seed.event("URL", {"url": "https://www.moved.example/", "http_title": "Shop"}, host="www.moved.example",
+                          port=443, module="http", tags=["in-scope", "status-200"], uuid="URL:shop", parent_chain=["URL:shop"])
+        path = self.scanned("moved", shop)
+        self.assertEqual(self.get(path + "/services")["total"], 1)
+        self.scan("moved", seed.at(hours=1))
+        found = self.get(path + "/services")
+        self.assertEqual((found["rows"], found["total"], found["hosts"]), ([], 0, 0))
+        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": []})
+        self.assertEqual(self.get(path + "/services/known"), {"total": 0, "groups": []})
+        self.assertEqual(self.csv(path=path)[1], [])
+        row, = self.rows("gone=yes", path)
+        self.assertEqual((row["seen"], row["title"], len(self.csv("gone=yes", path)[1])), ("gone", "Shop", 1))
+        self.assertEqual(self.get(path + "/services/www.moved.example/443"), row)
+
     def test_the_csv_says_what_the_list_says(self):
         listed = self.rows("limit=200")
         rows = self.csv()[1]

@@ -34,7 +34,7 @@ def columns(row):
         "ownership": row["mine"],
         "issues": len(row["issues"]),
         "is_new": row["new"],
-        "present": row.get("present", True),
+        "present": row.get("seen") != "gone",  # one that a scan could not see may well be there
         **{name: row.get(name, []) for name in ("cname", "categories", "labels")},
         "tls_state": row.get("tls_state", "unknown"),
         **{name: row.get(name) for name in ("tls_not_after", "tls_issuer", "tls_sha256", "tls_self_signed",
@@ -252,6 +252,8 @@ def _plain(text):
 def where(t, target, filters):
     """(SQL, parameters) for {name: [values]}: one of the values of each name. The only place that makes SQL of them."""
     parts, params = ["tenant=%s", "target=%s"], [t, target]
+    if not filters.get("gone"):
+        parts.append("present")  # who wants to see those that are gone says so
     for name, values in filters.items():
         make = _pick(FILTERS, name, "a filter")
         if len(values) > MOST_VALUES:

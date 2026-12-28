@@ -54,8 +54,9 @@ class Columns(unittest.TestCase):
         found = services.columns(row("a.corp.test", 22))
         self.assertEqual((found["present"], found["tls_state"], found["cname"], found["labels"], found["changed_at"]),
                          (True, "unknown", [], [], None))
-        found = services.columns(row("a.corp.test", 22, present=False, tls_state="read", cname=["b.test"]))
+        found = services.columns(row("a.corp.test", 22, seen="gone", tls_state="read", cname=["b.test"]))
         self.assertEqual((found["present"], found["tls_state"], found["cname"]), (False, "read", ["b.test"]))
+        self.assertTrue(services.columns(row("a.corp.test", 22, seen="unseen"))["present"])
 
 
 class Saving(Case):
@@ -345,9 +346,26 @@ class Finding(Case):
             self.check("cert", (value, [f"{name}.corp.test:443" for name in wanted]))
 
     def test_yes_and_no(self):
-        self.three({"url": "https://a.corp.test/", "src": "/a.jpeg", "new": True, "present": False}, {}, {})
-        for name in ("web", "picture", "new", "gone"):
+        self.three({"url": "https://a.corp.test/", "src": "/a.jpeg", "new": True}, {}, {})
+        for name in ("web", "picture", "new"):
             self.check(name, ("yes", [A]), ("no", [B, C]), (["yes", "no"], [A, B, C]), ("maybe", []))
+
+    def test_gone_ones_are_left_out_until_somebody_asks(self):
+        self.three({"seen": "gone", "title": "Shop", "tags": ["x"]}, {"seen": "unseen"}, {"seen": "here"})
+        self.check("gone", ("yes", [A]), ("no", [B, C]), (["yes", "no"], [A, B, C]), ("maybe", []), ([], [B, C]))
+        self.check("title", ("Shop", []))
+        self.check("q", ("shop", []))
+        found = services.search(self.conn, self.t, "corp", {})
+        self.assertEqual((len(found["rows"]), found["total"], found["hosts"]), (2, 2, 2))
+        self.assertEqual(self.groups("host"), [("b.corp.test", 1, 0), ("c.corp.test", 1, 0)])
+        self.assertEqual(self.groups("tag", gone=["yes"]), [("x", 1, 0)])
+        known = services.known(self.conn, self.t, "corp")
+        self.assertEqual((known["total"], {"tag", "title"} & set(known["groups"])), (2, set()))
+        with self.conn.transaction():
+            self.assertEqual([r["host"] for r in services.every(self.conn, self.t, "corp", {}, sort="name")],
+                             ["b.corp.test", "c.corp.test"])
+            self.assertEqual(len(list(services.every(self.conn, self.t, "corp", {"gone": ["yes", "no"]}))), 3)
+        self.assertEqual(services.one(self.conn, self.t, "corp", "a.corp.test", 443)["seen"], "gone")
 
     def test_what_people_have_touched(self):
         self.three({"tracked": True}, {"tracked": False}, {})
