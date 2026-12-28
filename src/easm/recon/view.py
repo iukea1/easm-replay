@@ -159,24 +159,28 @@ def report_runs(runs, marks, targets=()):
     def visible(row):
         return not denied(row["host"])
 
-    def allowed(places):  # {"host:port": ...}
-        return {key: row for key, row in places.items() if not denied(key.rpartition(":")[0])}
+    def allowed(place):  # "host:port"
+        return not denied(place.rpartition(":")[0])
 
     def filtered(snap):
         aliases = {host: names and [name for name in names if not denied(name)]
                    for host, names in snap.aliases.items() if not denied(host)}
+        hosts = {key: row for key, row in snap.hosts.items() if not denied(key)}
+        # A host can be an address itself, and then only its ports and findings tell of it.
+        left = {ip for row in hosts.values() for ip in row["ips"]} | {host for host in _hosts(snap) if not denied(host)}
         return replace(
             snap,
-            hosts={key: row for key, row in snap.hosts.items() if not denied(key)},
+            hosts=hosts,
             ports={key: row for key, row in snap.ports.items() if visible(row)},
             sites={key: row for key, row in snap.sites.items() if visible(row)},
             tech=[row for row in snap.tech if visible(row)],
             findings=[row for row in snap.findings if not owned.finding_denied(row, denied)],
             certificates=[row for row in snap.certificates if visible(row)],
-            tls=allowed(snap.tls),
-            protocols=allowed(snap.protocols),
+            silent=frozenset(filter(allowed, snap.silent)),
+            tls={key: row for key, row in snap.tls.items() if allowed(key)},
+            protocols={key: row for key, row in snap.protocols.items() if allowed(key)},
             aliases={host: names for host, names in aliases.items() if names != []},  # None: the order is unknown
-            networks={address: row for address, row in snap.networks.items() if not denied(address)},
+            networks={address: row for address, row in snap.networks.items() if address in left and not denied(address)},
         )
 
     return [replace(run, snapshot=filtered(run.snapshot)) for run in runs]
