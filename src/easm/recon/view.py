@@ -159,7 +159,12 @@ def report_runs(runs, marks, targets=()):
     def visible(row):
         return not denied(row["host"])
 
+    def allowed(places):  # {"host:port": ...}
+        return {key: row for key, row in places.items() if not denied(key.rpartition(":")[0])}
+
     def filtered(snap):
+        aliases = {host: names and [name for name in names if not denied(name)]
+                   for host, names in snap.aliases.items() if not denied(host)}
         return replace(
             snap,
             hosts={key: row for key, row in snap.hosts.items() if not denied(key)},
@@ -168,6 +173,10 @@ def report_runs(runs, marks, targets=()):
             tech=[row for row in snap.tech if visible(row)],
             findings=[row for row in snap.findings if not owned.finding_denied(row, denied)],
             certificates=[row for row in snap.certificates if visible(row)],
+            tls=allowed(snap.tls),
+            protocols=allowed(snap.protocols),
+            aliases={host: names for host, names in aliases.items() if names != []},  # None: the order is unknown
+            networks={address: row for address, row in snap.networks.items() if not denied(address)},
         )
 
     return [replace(run, snapshot=filtered(run.snapshot)) for run in runs]

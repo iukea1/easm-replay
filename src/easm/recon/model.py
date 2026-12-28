@@ -17,7 +17,9 @@ from .diff import SCAN_DIR, VERIFY, in_scope  # noqa: F401 (VERIFY is part of th
 
 EXTRA = 'kit.json'  # written by the kit: {"modules": [all that ran], "findings": [...], "failed": {check: reason},
 # "silent": ["host:port" without a readable certificate], "rules": {module: version},
-# "certificates": [{host, org, domains}]}
+# "certificates": [{host, org, domains}], "tls": [see `CERTIFICATE`], "tools": {see scan/tools.py}}
+CERTIFICATE = ('host', 'issuer', 'subject', 'sha256')  # the texts in the facts of one. The rest is in `_certificates`
+MAX_CERTIFICATES = 1000  # of one scan
 SEVERITIES = ('INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')
 CVE = re.compile(r'CVE-\d{4}-\d{4,7}', re.I)
 # Everything after such a label is hidden, up to the end: a secret may contain brackets, spaces and line breaks.
@@ -49,6 +51,8 @@ TOKENS = (
 HARMLESS = re.compile(r"[ !-')-<>?A-IK-Z\\-~]*")
 HINT = re.compile(r'(?:.{3})?….{0,2}', re.S)  # what `mask` leaves of a secret; masking it again changes nothing
 ID = re.compile(r'[a-z0-9-]{1,64}')
+BEFORE_VERSION = re.compile(r':(?=v?\d)')  # "nginx:1.24.0", but not "re:guest", which is a name
+PAGE = {'redirect': '', 'server': '', 'login': False}  # what is not known of a site
 
 
 @dataclass
@@ -61,13 +65,19 @@ class Snapshot:
     modules: list = field(default_factory=list)
     hosts: dict = field(default_factory=dict)  # name -> {host, ips, tags, path}
     ports: dict = field(default_factory=dict)  # "host:port" -> {host, port, path}
-    sites: dict = field(default_factory=dict)  # origin -> {url, host, port, title, status, body_hash, screenshot, path}
+    sites: dict = field(default_factory=dict)  # origin -> {url, host, port, title, status, body_hash, screenshot, path,
+    # redirect, server, login}: where it sends people, as the server wrote it, and whether a page asks for a password
     tech: list = field(default_factory=list)  # [{name, version, cpe, host, port, url}]
     tech_paths: dict = field(default_factory=dict)  # (origin, name, version) -> path
     findings: list = field(default_factory=list)  # see `finding`
     rules: dict = field(default_factory=dict)  # "rule-<id>" -> which version of the rule was checked
     certificates: list = field(default_factory=list)  # [{host, org, domains}]
     silent: frozenset = frozenset()  # "host:port" where the certificate check got no certificate to read
+    tls: dict = field(default_factory=dict)  # "host:port" -> the facts of its certificate, always with an end
+    tls_read: bool = False  # whether the scan kept such facts. Older ones did not, so there silence means nothing
+    aliases: dict = field(default_factory=dict)  # host -> [names in order], or None if the order is unknown
+    networks: dict = field(default_factory=dict)  # address -> {kind: waf, cdn or cloud, name}
+    protocols: dict = field(default_factory=dict)  # "host:port" -> {version, versions} of TLS
 
     @property
     def at(self):
@@ -87,6 +97,7 @@ class Snapshot:
     def from_json(cls, body):
         paths = {tuple(key): path for *key, path in body['tech_paths']}
         pairs = {name: dict(body[name]) for name in ('hosts', 'ports', 'sites')}
+        pairs['sites'] = {where: PAGE | site for where, site in pairs['sites'].items()}  # before 1.4.0 without
         return cls(**{**body, **pairs, 'tech_paths': paths, 'silent': frozenset(body['silent'])})
 
 
@@ -255,8 +266,9 @@ def read(name, events, extra=None, origins=None):
     except ValueError:
         raise KitError(f"'{name}' does not say when the scan started") from None
     try:
-        whole = _read_events(snap, events, origins or {})
+        whole, leads = _read_events(snap, events, origins or {})
         _add_extra(snap, extra)
+        _add_tools(snap, (extra or {}).get('tools') or {}, leads)
     except (LookupError, TypeError, ValueError, AttributeError) as error:
         raise KitError(f'the results of {name} are damaged ({type(error).__name__})') from None
     snap.finished = snap.finished and whole
@@ -268,7 +280,7 @@ def read(name, events, extra=None, origins=None):
 
 
 def _read_events(snap, source, origins):
-    """Fill the snapshot. Returns whether no line was damaged."""
+    """Fill the snapshot. Returns whether no line was damaged, and {name: the aliases it leads to}."""
     kept, whole = [], True
     for event in source:
         if not isinstance(event, dict):
@@ -276,7 +288,7 @@ def _read_events(snap, source, origins):
             break
         kept.append(event)
     by_uuid = {e['uuid']: e for e in kept if e.get('uuid')}
-    shots, seen, made = {}, set(), {}
+    shots, seen, made, leads = {}, set(), {}, {}
     for event in kept:
         kind, data = event.get('type'), _data(event)
         host, port = str(event.get('host') or ''), _port(event.get('port'))
@@ -284,6 +296,10 @@ def _read_events(snap, source, origins):
             snap.finished = data.get('status') == 'FINISHED'
             snap.modules = sorted(set(snap.modules) | set((data.get('preset') or {}).get('modules') or []))
             continue
+        if kind == 'DNS_NAME' and isinstance(children := event.get('dns_children'), dict):
+            # Also of names that are out of scope: only they know what comes after them.
+            if isinstance(names := children.get('CNAME'), list) and names:
+                leads.setdefault(str(event.get('data')), set()).update(map(str, names))
         if not in_scope(event):
             continue
         if kind == 'DNS_NAME':
@@ -313,15 +329,18 @@ def _read_events(snap, source, origins):
                     'status': status,
                     'body_hash': str((data.get('hash') or {}).get('body_mmh3') or ''),
                     'screenshot': '',
+                    **PAGE,
+                    'redirect': str(data.get('redirect_location') or ''),
                     'path': _path(event, by_uuid, origins, made),
                 }
         elif kind == 'WEBSCREENSHOT':
             if data.get('url') and data.get('path'):
                 shots.setdefault(_origin(str(data['url'])), str(data['path']))
         elif kind == 'TECHNOLOGY':
-            name, _, version = str(data.get('technology') or '').partition(':')
+            name, version = [*BEFORE_VERSION.split(str(data.get('technology') or ''), maxsplit=1), ''][:2]
             if name.startswith('cpe') or name.startswith('/'):  # "cpe:/a:vendor:product:1.0"
                 parts = str(data['technology']).replace('cpe:2.3:', '').replace('cpe:/', '').split(':')
+                name = name.partition(':')[0]
                 name, version = parts[2] if len(parts) > 2 else name, parts[3] if len(parts) > 3 else ''
             url = str(data.get('url') or '')
             row = {
@@ -354,7 +373,7 @@ def _read_events(snap, source, origins):
     for where, shot in shots.items():
         if where in snap.sites:
             snap.sites[where]['screenshot'] = shot
-    return whole
+    return whole, leads
 
 
 def _add_extra(snap, extra):
@@ -369,8 +388,74 @@ def _add_extra(snap, extra):
          'domains': [str(domain) for domain in c.get('domains') or ()]}
         for c in extra.get('certificates') or ()
     ]
+    snap.tls_read = extra.get('tls') is not None
+    snap.tls = _certificates(extra.get('tls') or ())
     # BBOT records presets and flags, not always every module they resolve to.
     snap.modules = sorted(set(snap.modules) | set(map(str, extra.get('modules') or ())))
+
+
+def _certificates(rows):
+    """{"host:port": facts}. One without an end is left out, so whoever reads them can rely on it."""
+    found = {}
+    for row in rows:
+        host, port, end = str(row.get('host') or ''), _port(row.get('port')), _date(row.get('not_after'))
+        if host and port and end and len(found) < MAX_CERTIFICATES:
+            more = row.get('more_names')
+            found[f'{host}:{port}'] = {
+                **{key: str(row.get(key) or '') for key in CERTIFICATE},
+                'port': port,
+                'names': [str(name) for name in row.get('names') or ()],
+                'not_before': _date(row.get('not_before')),
+                'not_after': end,
+                'self_signed': row.get('self_signed') is True,
+                **({'more_names': more} if type(more) is int else {}),
+            }
+    return found
+
+
+def _date(text):
+    """The moment as 2026-12-28T00:00:00Z, or "" if it is none."""
+    try:
+        at = dt.datetime.fromisoformat(text)
+        return f'{at.astimezone(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ}' if at.tzinfo else ''
+    except (TypeError, ValueError, OverflowError):
+        return ''
+
+
+def _add_tools(snap, facts, leads):
+    """What the tools after BBOT know (scan/tools.py), and the aliases, which they and BBOT know together."""
+    for host, about in (facts.get('names') or {}).items():
+        if about.get('cname'):
+            leads.setdefault(host, set(map(str, about['cname'])))
+    snap.aliases = {host: _in_order(host, leads) for host in snap.hosts if host in leads}
+    snap.networks = {address: {key: str(about.get(key) or '') for key in ('kind', 'name')}
+                     for address, about in (facts.get('networks') or {}).items()}
+    snap.protocols = {f"{row['host']}:{row['port']}": {'version': str(row.get('version') or ''),
+                                                       'versions': [str(v) for v in row.get('versions') or ()]}
+                      for row in facts.get('tls') or ()}
+    for row in facts.get('web') or ():
+        if site := snap.sites.get(_origin(str(row.get('url') or ''))):
+            site['redirect'] = site['redirect'] or str(row.get('location') or '')
+            site['server'] = str(row.get('server') or '')
+    for page in facts.get('pages') or ():
+        if page.get('login') is True and (site := snap.sites.get(_origin(str(page.get('url') or '')))):
+            site['login'] = True
+
+
+def _in_order(host, leads):
+    """All aliases behind a host, the next one first. BBOT keeps them without an order, but the first leads to all
+    others and the last to none. None if that does not settle it: a name in the middle was not looked up, or a circle."""
+    def behind(name):
+        found, todo = set(), [name]
+        while todo:
+            new = leads.get(todo.pop(), set()) - found
+            found |= new
+            todo += new
+        return found
+
+    follow = {name: len(behind(name)) for name in behind(host)}
+    names = sorted(follow, key=follow.get, reverse=True)
+    return names if [follow[name] for name in names] == list(range(len(names)))[::-1] else None
 
 
 def _known_finding(found):

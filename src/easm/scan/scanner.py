@@ -316,7 +316,6 @@ def _add_checks(job, modules, active, own_rules, left_out, extra):
     kit["findings"] = found["findings"] + rules.findings(own_rules, snap)
     kit["silent"] = found.get("silent", [])
     kit["certificates"] = found.get("certificates", [])
-    # Not read yet: kept now, because no later scan can bring them back.
     kit["tls"] = found.get("tls", [])
     kit["tools"] = extra["facts"]
     kit["rules"] = rules.versions(own_rules)

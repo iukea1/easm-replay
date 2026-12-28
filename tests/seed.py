@@ -173,6 +173,38 @@ def problem(name, module="git", severity=None):
                  host="www.everything.example", port=443)
 
 
+def certificate(name, starts, ends, sign="a", issuer="Seed CA", **more):
+    """The facts of one, as the scanner keeps them. The same sign is the same certificate."""
+    host = f"{name}.everything.example"
+    return {"host": host, "port": 443, "issuer": issuer, "subject": host, "names": [host],
+            "not_before": f"{at(starts):%Y-%m-%dT%H:%M:%SZ}", "not_after": f"{at(ends):%Y-%m-%dT%H:%M:%SZ}",
+            "self_signed": False, "sha256": sign * 64, **more}
+
+
+def new_facts():
+    """What kit.json has since the tools of ProjectDiscovery came. `not-ours` is in it, and must not be shown."""
+    www, login = "www.everything.example", {"url": SITE + "login", "status": 200, "login": True}
+    names = {f"{name}.everything.example": {"a": [], "cname": aliases} for name, aliases in {
+        "partner": ["eu.supplier.example"], "elsewhere": ["one.supplier.example", "two.supplier.example"],
+        "lost": ["cdn.everything.example"], "cdn": ["edge.supplier.example"]}.items()}
+    return {
+        "modules": ["git", "http", "crt", "certificate"], "findings": [], "failed": {},
+        "tls": [
+            certificate("www", -10, 80, names=["*.everything.example", www], more_names=20),
+            certificate("cdn", -10, 80, names=["*.everything.example", www], more_names=20),
+            certificate("lost", -91, -1, "b"), certificate("elsewhere", -33, 12, "c"),
+            certificate("partner", -400, 3250, "d", "partner.everything.example", self_signed=True),
+            certificate("not-ours", -10, 80, "e")],
+        "silent": ["dangling.everything.example:443"],
+        "tools": {
+            "names": names, "pages": [login],
+            "networks": {"203.0.113.10": {"kind": "waf", "name": "seed-waf"}, "198.51.100.7": {"kind": "cloud", "name": "seed-cloud"},
+                         "2001:db8:c::1": {"kind": "cdn", "name": "seed-cdn"}, "198.51.100.8": {"kind": "cdn", "name": "seed-cdn"}},
+            "web": [{"url": SITE, "host": www, "port": 443, "status": 302, "title": "", "server": "seed/1.0",
+                     "location": "/login", "tech": []}],
+            "tls": [{"host": www, "port": 443, "version": "tls13", "cipher": "", "versions": ["tls10", "tls13"]}]}}  # fmt: skip
+
+
 def log(module, message):
     return f"2026-01-01 00:00:01,000 [INFO] {module} base.py:1 {message}\n"
 
@@ -304,14 +336,14 @@ def story(conn, store):
     run(f"{runs.VERIFY}full", at(-26), manifest={"error": "The scan was stopped."})
     check("same-second", second, "gone")  # in the second in which the next scan starts, which shows it again
     made["second"] = run(
-        "standard", second, www, *map(problem, ("same-second", "accepted", "lapsed", "assigned", "closed", "raced")),
+        "standard", second, www, web, *map(problem, ("same-second", "accepted", "lapsed", "assigned", "closed", "raced")),
         problem("worse", severity="CRITICAL"),
         host("lost.everything.example", "2001:db8:a::1"), host("elsewhere.everything.example", "2001:db8:b::1"),
         host("cdn.everything.example", "2001:db8:c::1"), host("partner.everything.example", "eu.supplier.example", "198.51.100.7"),
         host("dangling.everything.example", "gone-1.eu-central-1.elb.amazonaws.com"),
         host("not-ours.everything.example", "198.51.100.8"),
         manifest={"ended": (second + dt.timedelta(hours=1)).isoformat()},
-        **{"scan.log": log("bbot.modules.wayback", 'Query "everything.example" failed (no response)'),
+        **{"kit.json": json.dumps(new_facts()), "scan.log": log("bbot.modules.wayback", 'Query "everything.example" failed (no response)'),
            runs.LEFT_OUT: json.dumps({"excluded": [{"host": "not-ours.everything.example",
                                                     "keeps": ["kept.not-ours.everything.example"]}], "held": []}),
            f"{runs.SHOTS}/page.png": "not a picture"})  # fmt: skip

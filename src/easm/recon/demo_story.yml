@@ -7,6 +7,8 @@
 # hosts:  via + from say how a host was found (see Scan._source in demo.py).
 # sites:  shot is a file in demo_shots/. `changes` overrides fields in some scans.
 # issues: findings of BBOT modules. checks: findings of the kit's own checks.
+# tls:    certificates, by the days before and after the newest scan. Places without an entry have one of 90 days that
+#         covers their host. The same names at two hosts are one certificate. silent: places that did not answer.
 # decisions: what people did after a scan. A `check` is a proof-of-fix scan.
 
 no_key: [c99, censys_dns, chaos, fullhunt, github_codesearch, github_org, hunterio, securitytrails, shodan_dns, virustotal]
@@ -95,6 +97,16 @@ companies:
     certificates:
       - {host: shop.northwind-robotics.example, org: "", domains: [northwind-robotics.example, northwind-parts.example]}
       - {host: www.tinkerfox.example, org: "Tinkerfox, Inc.", domains: [tinkerfox.example, tinkerfox-cloud.example]}
+    tls:
+      - {hosts: [shop], names: [shop, northwind-parts.example, www.northwind-parts.example]}
+      - {hosts: [www.tinkerfox.example], names: [www.tinkerfox.example, tinkerfox-cloud.example]}
+      - {hosts: [wiki.tinkerfox.example], names: [old-host.tinkerfox.example]}
+      - {hosts: [careers, investors], names: ["*.northwind-robotics.example"]}
+      - {hosts: [support], days: [81, 9]}
+      - {hosts: [docs], days: [33, 12]}
+      - {hosts: [training], days: [95, -5]}
+      - {hosts: [dev], days: [400, 3250], self_signed: true}
+    silent: [media]
     owners:
       "*.tinkerfox.example": Tinkerfox IT
       shop.northwind-robotics.example: Web team
