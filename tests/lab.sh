@@ -556,6 +556,12 @@ shop_goes_on() {
     expect "undo restores the issue without marking it fixed" holds "$state" \
         "any(i['id'] == '$issue' and i['status'] == 'unseen' for i in it['issues'])"
 
+    step "a server that comes back"
+    compose start tool >/dev/null 2>&1
+    scan
+    expect "its service is here again, and its history says so" service_is \
+        "it['seen'] == 'here' and [c['after'] for c in it['changes'] if c['what'] == 'service'] == ['here', 'gone']"
+
     step "the emergency stop"
     scans() { psql "SELECT count(*) FROM scan_runs WHERE tenant='$TENANT' AND purpose='scan'"; }
     kept="$(scans)"
@@ -633,6 +639,8 @@ services:
 END
 compose -f "$work/broken.yaml" up -d --no-deps scanner scanner2 >"$work/up.txt" 2>&1 || { cat "$work/up.txt"; exit 1; }
 customer shopcorp
+api POST /api/tenants/$TENANT/resume '{"target": "lab"}' >/dev/null # after the emergency stop
+expect "the server is running" test "$(docker inspect "$(compose ps -q tool)" --format '{{.State.Running}}')" = true
 scan
 expect "the scan ends all the same" holds "$job" "it['status'] == 'done'"
 expect "what it could not see is not gone" service_is "it['seen'] == 'unseen' and it['seen_why'] == 'http failed'"
