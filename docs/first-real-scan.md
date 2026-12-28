@@ -111,6 +111,8 @@ The last line is `Done:` and the name of the scan. Compare that scan with your l
 make coverage TENANT=acme TARGET=web KNOWN=private/known.jsonl RUN=web.passive.20260101-120000
 ```
 
+For a shared comparison, an analyst can open **Coverage → Import inventory**, upload the same `private/known.jsonl` and pick the scan under **Compare against**. Everyone on the target can see and export the list. **Replace list** overwrites the target’s previous reference inventory. Use `make coverage` for a one-off comparison that leaves the saved list untouched. Neither method changes scan permissions. See [Measure coverage](analyst.md#measure-coverage) for other file formats.
+
 Look at the result before you go on. Then the scan that also visits the websites, and both together:
 
 ```bash

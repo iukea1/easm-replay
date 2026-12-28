@@ -18,7 +18,7 @@ This page shows how each feature moved here, and in which order. All stages are 
 
 ## Features
 
-*Reuse* means the logic can be copied nearly unchanged. *Adapt* means the rules stay and the input, storage or settings change. *Rewrite* means only the idea and the tests carry over.
+*Reuse* means the logic can be copied nearly unchanged. *Adapt* means the rules stay and the input, storage or settings change. *Extend* adds workflows to features already moved. *Rewrite* means only the idea and the tests carry over.
 
 | Feature | In recon-recursion | Move | What changes | Stage |
 |---|---|---|---|---|
@@ -42,6 +42,7 @@ This page shows how each feature moved here, and in which order. All stages are 
 | Browser app | `ui/` | Adapt | Keeps its look and helpers. New: sign-in, tenant switcher, members, and actions hidden by role | 4 |
 | Reports, CSV, JSON, audit evidence | `report.py`, `exports.py` | Reuse | Needs issues | 5 |
 | Executive view | Not there: its report covers one target on one sheet | New | One page over all targets of a customer, with every earlier scan day (below) | after 5 |
+| [Analyst workflows](#analyst-workflows) | Issue register, playbooks and scan differences | Extend | Personal queues and baselines, shared reviews and checklists, proof of fix, campaigns, coverage and watches | after 5 |
 | Slack, Splunk, Elastic, Jira, ServiceNow, GitHub | `alerts.py`, `feeds.py`, `tickets.py` | Adapt | Settings and secrets per tenant, and protection against addresses that point into our own network | 5 |
 | Ask your results | `analyst.py` | Adapt | A model on the user's own computer doesn't work for a hosted service, so this needs a decision about the model | 5 |
 | GitHub Action | `action.yml` | Rewrite | Fetches results with an API token | 5 |
@@ -90,7 +91,19 @@ Status, "new" and open counts are worked out when read. Promotion has to stop if
 - **The key for customers' settings:** the operator holds it (`EASM_SECRET_KEY`).
 - **BBOT's license** (AGPL-3.0): still open. Get advice before offering this as a hosted service.
 
-
 ## Analyst workflows
 
-[Working through exposures](analyst.md) covers the personal queue, shared checklists, history and proof, scan comparisons, remediation campaigns, reference inventory and notification settings.
+[Working through exposures](analyst.md) walks through the screens. The same distinction between evidence and decisions applies across them.
+
+| Feature | What the app keeps and what it works out |
+|---|---|
+| Fix first | Each member can save filters per target. Grouping by the same fix leaves each issue separate. A batch assignment or risk acceptance succeeds only if every selected issue is still open. |
+| Checklist and proof | Steps are shared decisions. A return starts a fresh checklist. History draws on observations, checks, decisions and tickets. Downloadable proof requires a verified fix, even if every step is ticked. |
+| Changes | A pinned baseline is personal. Review labels are shared for a particular pair of finished scans with the same profile. |
+| Campaigns | The team sets an owner, a due date and milestones. Progress counts only verified fixes, so a return can reopen a campaign. The customer's fix deadlines apply independently to individual issues. |
+| Coverage | A reference inventory lets analysts compare expected assets with what a scan discovered or was given. Importing the list grants no scan permission. |
+| Inbox | The worker evaluates shared watches against saved results, including overdue work and gaps in scan coverage. Read status is personal. Administrators can also send summaries to Slack for real targets. |
+
+## Testing across worktrees
+
+Linked worktrees share one in-memory PostgreSQL server. Each gets its own development database, containers and web port. Test runs use separate disposable databases, and parallel suites queue when all turns are taken. See [Testing](testing.md) for setup and cleanup and [the seed catalogue](../tests/SEED.md) for the made-up records that exercise these features.

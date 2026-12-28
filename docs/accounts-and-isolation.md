@@ -28,6 +28,14 @@ Each role can do everything the one before it can.
 | `admin` | Targets, proofs, adding confirmed assets to a permission, `passive` and `standard` scans, schedules, rules, integrations, promote projections, read the audit log, invite, change and remove members up to `admin` |
 | `owner` | The same for owners, and `full` scans. A tenant always keeps at least one owner |
 
+### Who can change analyst work
+
+- **Viewers** can compare scans, read issue history and export coverage, including the reference inventory. Saved filters, a pinned baseline and the point up to which someone has read the inbox are personal to that member on that target.
+- **Analysts** can update shared checklists, assign issues or accept risk in batches, review changes, manage campaigns, replace or remove the reference inventory and manage shared inbox watches.
+- **Admins** set critical and high priority fix deadlines across all targets of the customer. Only admins and owners can create or remove watches that also send to the customer’s Slack webhook. These require a real target.
+
+See the [analyst guide](analyst.md) for what each action changes and what goes into exports.
+
 ## Database
 
 `easm.tenant`, `easm.user` and `easm.invitation` are settings that last for one transaction. Policies compare each row with them. Always go through `easm.db`: `db.scope(pool, tenant=..., user=...)` in the service, `db.connect(dsn, tenant)` on the command line. Both refuse to run as a superuser or the owner of the tables, who are not bound by the policies.
@@ -84,7 +92,7 @@ All bodies and answers are JSON. Errors are `{"error": "<code>", "message": "<on
 ## One customer must not slow down the others
 
 - Each person has at most 4 requests at work, each customer 6, and all sign-ins together 4. Others wait up to 10 seconds, then get 503 `busy`.
-- A request has 10 seconds to arrive and at most 64 KiB. A database query gets 20 seconds, and 5 to wait for a lock.
+- A request normally has 10 seconds to arrive and at most 64 KiB. Signed-in uploads to a target’s `/cloud` or `/coverage` endpoint can take up to 60 seconds and carry up to 8 MiB of JSON. Each user can have one large upload in progress. A database query gets 20 seconds, and 5 to wait for a lock.
 - Promoting a projection that is still being built is refused instead of waiting for it.
 - These limits count per process. A proxy in front should add its own per address.
 

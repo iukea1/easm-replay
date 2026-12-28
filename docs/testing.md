@@ -1,15 +1,15 @@
 # Testing
 
 ```bash
-make test                                     # everything, on all cores
-make test T=tests/test_web.py                 # one file, in one process: prints and debuggers work
+make test                                     # full suite with parallel workers
+make test T=tests/test_web.py                 # one file in one process with uv
 make test T=tests/test_web.py ARGS="-k viewer -x"
 make test-again                               # only what failed the last time
 make lint                                     # names that don't exist and the like, in a second
 make hooks                                    # once: lint and all tests before each push from this clone
 ```
 
-You need Docker and [uv](https://docs.astral.sh/uv/). Without uv, `make test` runs inside our image, as `make test-docker` always does. Plain `pytest` works too, and starts the database by itself. Without Docker, the tests that need a database are skipped, and the first line says so.
+Run `make lint test` before pushing. Install [uv](https://docs.astral.sh/uv/) for lint, local tests and `make test-again`. Without uv, `make test` falls back to `make test-docker`. You don't need to run `make up` before testing. Local pytest starts the shared server if needed. If neither Docker nor the server is available, pytest skips database tests locally and reports this in the header. CI fails in that case.
 
 | Command | What it checks | Needs |
 |---|---|---|
@@ -33,31 +33,38 @@ easm-test-db-1
 
 - **Seed.** Most tests start with the schema and make the few rows they need. Tests of whole customers set `SEEDED = True` in their class (see `WebCase`) and get a copy with the customers of [`tests/seed.py`](../tests/seed.py), evidence files included. They may change everything, because nobody else sees the copy. [`tests/SEED.md`](../tests/SEED.md) says which case each row is there for, and `tests/test_seed_coverage.py` fails when a shape of data has no row.
 - **Worktrees.** Each run has databases of its own, named after its worktree. The hashes keep apart what differs: a branch with a new migration gets its own template, and two worktrees with the same migrations share one.
-- **Cleaning up.** A run drops its copies when it ends. It also holds a lock on each, which the server frees when the process is gone, however it ended. The next run, of any worktree, drops the copies whose lock is free. So nothing is left of a run that was killed or of a worktree that was deleted. Of the templates, the six used last are kept.
+- **Cleaning up.** A run drops its copies when it ends. It also holds a lock on each, which the server frees when the process is gone, however it ended. The next run, of any worktree, drops the copies whose lock is free. So nothing is left of a run that was killed or of a worktree that was deleted. The server keeps the six most recently used templates of each kind.
 - **Limits.** Roles and their passwords belong to the server, not to a database. A migration that changes the rights of `easm_app` as a role (`ALTER ROLE`) reaches the other worktrees too. Grants on tables don't.
-
-- **Turns.** All tests take half the cores, so two such runs fit on the computer. More of them wait and say how many are ahead. Four at once used to fill the server's disk and make good code fail. `EASM_TEST_RUNS` changes the number. A run in one process, such as one file, never waits, and neither does `make test-docker`.
-- **Memory.** The server's files live in memory, at most 3 GB of them, and the container gets at most 5 GB (`EASM_TEST_DB_MEMORY`) and half the cores.
+- **Turns.** Local `make test` with uv uses half the cores by default, rounded down, with at least four workers when available. On machines with eight or more cores the default limit is two concurrent runs (`EASM_TEST_RUNS`). If pytest says it is waiting for a turn, let it wait. A single-process run such as `make test T=tests/test_web.py` with uv skips the queue.
+- **Memory.** The server's files live in memory, at most 3 GB of them, and the container gets at most 5 GB (`EASM_TEST_DB_MEMORY`) and the same CPU budget as a full local test run by default.
 
 `make test-stop` removes the container, for example to give it new limits. It refuses while worktrees have databases there. `EASM_TEST_DB_PORT` moves it from port 25432. With `EASM_TEST_DATABASE_URL` the tests use another server, where the user has to be allowed to create databases and roles; set it to nothing to go without. The tests refuse a server on another computer, before they connect, and one that keeps its data (`fsync` is on).
 
 `python -m unittest discover -s tests` still works, for example inside the BBOT image, which has no pytest. It needs `EASM_TEST_DATABASE_URL` for the tests with a database.
 
+## Reproducing a bug with the seed
+
+Look up the record in [the seed guide](../tests/SEED.md) first. For example, `seed-shapes` has a target called `expired` whose permission has ended. If the case is missing, add a fictional example in [seed.py](../tests/seed.py), describe it in the guide and add a regression test. Run `make test T=tests/test_seed_coverage.py` to check the seed, then run the regression test. Keep real customer records out of the seed.
+
 ## A development database for each worktree
 
 In a linked git worktree, `make up`, `make web`, `make start` and the rest use a database, containers, volumes, images and a web port of its own. So a new migration on one branch doesn't reach the others, and `make clean` removes only what belongs to the worktree. The main checkout is as it always was: it has the server of `compose.yaml`, which keeps its data.
 
-[`scripts/worktree.py`](../scripts/worktree.py) does it. It writes a `.env` that makes plain `docker compose run --rm admin ...` do the right thing too, and [`compose.worktree.yaml`](../compose.worktree.yaml) sends the containers to the shared server. That server is in memory, so **a development database is gone after a restart of the computer**, and `make up` makes an empty one.
+[`scripts/worktree.py`](../scripts/worktree.py) does it. It writes a `.env` that makes plain `docker compose run --rm admin ...` do the right thing too, and [`compose.worktree.yaml`](../compose.worktree.yaml) sends the containers to the shared server. The generated block in `.env` includes the web port and connection strings for programs running on the host. **Stopping the shared server discards all worktree databases.** The next `make up` removes leftover containers and volumes for this worktree and creates an empty database.
 
 | Command | What it does |
 |---|---|
-| `make up` | the database, if it is missing, and new migrations |
-| `make db-reset` | a fresh one, for example after changing a migration that was already applied |
-| `make db-status` | all databases, whose they are, and warnings: another PostgreSQL, a database over 100 MB |
-| `make db-gc DRY=1` | what would be removed and why. Without `DRY=1` it does it |
-| `make clean` | remove what belongs to this worktree |
+| `make env` | Write the worktree settings in `.env` without starting anything |
+| `make up` | Create the database if missing and apply new migrations |
+| `make psql` | Open this worktree’s database as its owner |
+| `make db-reset` | Remove this worktree’s containers, volumes and database, keep its images and rebuild the database. Useful after editing an applied migration |
+| `make db-status` | List worktrees, database sizes and server usage. Warn about unexpected PostgreSQL containers or databases over 100 MB |
+| `make db-gc DRY=1` | Preview eligible resources and reasons. Run `make db-gc` to remove them |
+| `make clean` | Remove this worktree’s containers, volumes, images and database |
 
-Nobody has to clean up. Once a worktree is deleted, or its pull request is merged or closed without newer commits on the branch, its things are removed by the next `make up` in any worktree, or by a test run, which looks at most every ten minutes. What was used in the last five minutes waits for the next time. In T3 Code, [`t3.json`](../t3.json) also does it when a thread settles. Only databases with this script's note are ever touched, and each removal is in `easm-worktree.log` in the `.git` folder. There can be 12 at a time (`EASM_DEV_DATABASES`).
+A linked worktree checks for abandoned resources during `make up`. Local pytest also triggers a background check at most every ten minutes. Cleanup skips the current worktree. It looks for deleted worktrees and, when the GitHub CLI can read pull requests, branches still at the last commit of a merged or closed PR with no open PR. Cleanup only drops databases marked by the script. It skips active databases and normally waits for five minutes of inactivity. A worker still polling after its worktree disappeared doesn't reset that timer. The script logs removals in `easm-worktree.log` in the shared Git directory. The default limit is 12 development databases (`EASM_DEV_DATABASES`).
+
+In T3 Code, [t3.json](../t3.json) prepares `.env`, installs the pre-push hook and syncs the test dependencies when it creates a worktree. Settling the thread removes that worktree’s development resources.
 
 ## Coding agents
 
