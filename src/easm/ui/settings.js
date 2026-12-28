@@ -2,6 +2,7 @@
 
 import { del, get, patch, post } from "./api.js";
 import { KINDS, integrationsSection, rulesSection } from "./connect.js";
+import { relabeled } from "./labels.js";
 import { T, can } from "./place.js";
 import { targetsSection } from "./targets.js";
 import { ago, choice, copy, day, field, fill, form, h, plural, sure, toast } from "./ui.js";
@@ -188,10 +189,11 @@ const about = (e) => { // whom or what it was done to
   return d.target ?? d.email ?? d.value ?? d.projection ?? d.key ?? KINDS[d.kind]?.[0] ?? d.kind ?? "";
 };
 
-const said = (e) => {
+export const said = (e) => {
   if (e.action === "member_removed" && e.actor === e.detail?.email) return "left";
   if (e.action === "integration_saved" && e.detail?.kind === "bbot") return "changed the API keys for scans";
   const text = DID[e.action] || e.action.replaceAll("_", " "), what = about(e);
+  if (e.action === "assets_marked" && relabeled(e.detail || {})) return `${text} ${what}: ${relabeled(e.detail)}`;
   return text.includes("~") ? text.replace("~", () => what) : `${text} ${what}`;
 };
 const WHO = { operator: "The operator", scan: "A scan" };

@@ -60,14 +60,15 @@ Tests count the rows of the first three, so leave them as they are.
 | Operations | Reference DNS list, campaign with one unavailable issue, daily coverage watch and both bounds of fix deadlines | `operations.py`, `watches.py` |
 | Shared work | A checked step from an older playbook; a personal view of exposures, with one text per filter, and one of services, with lists | `register._step`, `api.preference` |
 | `issue_decisions` | each action; accepted until later, until a day that is over, and before it got worse; closed while a scan ran; one that would be refused today; made first and stored last | `register.py`, `test_state.py` |
+| Hidden labels | of an asset with an answer and tags, and of one that nobody tracks | `assets.mark` |
 | `target_records` | each kind; tickets in each system and state, and one that is still being opened | schema, `integrations.ticket` |
 | `integrations` | each kind. `seed-longest` has two ticket systems, which the table allows and `integrations.save` does not. Read them with `seed.KEY` as `EASM_SECRET_KEY` | schema, `integrations.py` |
 | `ownership_decisions` | each label; a changed mind; an asset that is gone | schema, `inventory.OWNERSHIP` |
 | `public_lists` | networks of three clouds, for each verdict about a host; one list is due for an update | `cloud._judge`, `worker._refresh` |
 | `target_states` | up to date, and of an older version | `state._kept` |
 | Software on a port that nothing else names | such a host has a service, though its asset names no port | `state._build` |
-| `services` | each `tls_state`; one that a person confirmed and tagged; a certificate that signed itself, one that has ended, and one that only an older scan read; aliases with and without an order; the lowest and highest port; an IPv6 host; a service that is gone, and one with every column empty that may be | `008_services.sql` |
-| `audit_log` | each action, with and without a customer; tags added to and dropped from assets | the calls of `audit`, `history.ownership_history` |
+| `services` | each `tls_state`; one that a person confirmed and tagged; a technology with its type and the name the scan gave it; a label with its reason, and one that a person hid; a certificate that signed itself, one that has ended, and one that only an older scan read; aliases with and without an order; the lowest and highest port; an IPv6 host; a service that is gone, and one with every column empty that may be | `008_services.sql` |
+| `audit_log` | each action, with and without a customer; tags added to and dropped from assets, labels hidden and shown | the calls of `audit`, `history.ownership_history` |
 
 `NOT_SEEDED` in the test lists what is missing on purpose, with the reason.
 

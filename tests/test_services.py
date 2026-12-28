@@ -13,7 +13,7 @@ from test_recon_view import host, problem, site
 from test_state import FIRST, ME, NOW, SECOND, SHOTS, Case, picture
 
 from easm import db, runs, services, state, targets
-from easm.recon import KitError, exports, view
+from easm.recon import KitError, exports, technology, view
 
 
 def runs_at(provider):
@@ -56,10 +56,32 @@ class Columns(unittest.TestCase):
         self.assertEqual((found["network"], found["ownership"], found["issues"], found["is_new"]),
                          ("aws", "confirmed", 1, True))
 
+    def test_labels_are_found_by_plain_words_unless_somebody_hid_them(self):
+        found = services.columns(row("a.corp.test", 443, labels=labeled("Sign-in", "Test or old"), hidden_labels=labeled("Mail")))
+        self.assertEqual((found["labels"], found["search"]), (["Sign-in", "Test or old"], "a.corp.test sign-in test or old"))
+
+    def test_the_search_knows_certificates_and_aliases_as_well_as_labels_and_every_spelling(self):
+        tech = [{"name": "Apache HTTP Server", "raw": ["httpd"], "version": "2.4"}]
+        found = services.columns(row("a.corp.test", 443, **read(issuer="Example CA"), cname=["edge.cdn.test"], tech=tech,
+                                     labels=labeled("Sign-in"), categories=["server"]))
+        self.assertEqual(found["search"], "a.corp.test edge.cdn.test httpd 2.4 apache http server 2.4 sign-in example ca")
+        self.assertEqual((found["cname"], found["categories"], found["labels"], found["tls_issuer"]),
+                         (["edge.cdn.test"], ["server"], ["Sign-in"], "Example CA"))
+
+    def test_a_table_for_people_has_each_column_once(self):
+        self.assertEqual(len(set(exports.SERVICE_COLUMNS)), len(exports.SERVICE_COLUMNS))
+        self.assertLessEqual({"labels", "technologies", "certificate", "certificate_ends", "certificate_issuer"},
+                             set(exports.SERVICE_COLUMNS))
+
     def test_a_table_for_people_names_the_provider(self):
         [found] = csv.DictReader(io.StringIO(exports.services_csv([row("a.corp.test", 22, network=runs_at("aws"))])
                                              .removeprefix("\ufeff")))
         self.assertEqual(found["network"], "aws")
+
+    def test_a_table_for_people_names_the_labels(self):
+        text = exports.services_csv([row("a.corp.test", 22, labels=labeled("Sign-in", "API"), hidden_labels=labeled("Mail"))])
+        [found] = csv.DictReader(io.StringIO(text.removeprefix("\ufeff")))
+        self.assertEqual(found["labels"], "Sign-in; API")
 
     def test_what_later_scans_will_tell(self):
         found = services.columns(row("a.corp.test", 22))
@@ -231,6 +253,11 @@ def software(*names):
     return [{"name": name.partition(" ")[0], "version": name.partition(" ")[2]} for name in names]
 
 
+def labeled(*names):
+    """The labels of a row."""
+    return [{"id": name.lower(), "name": name, "why": "It says so"} for name in names]
+
+
 def in_days(days):
     return (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=days)).isoformat()
 
@@ -274,7 +301,7 @@ class Finding(Case):
 
     def test_words_keys_and_quotes(self):
         self.three({"title": "Our Shop", "tech": software("PHP 8.1"), "tags": ["Berlin"]},
-                   {"title": "Shop, ours", "tech": software("nginx"), "labels": ["Sign-in page"]}, {"status": 404})
+                   {"title": "Shop, ours", "tech": software("nginx"), "labels": labeled("Sign-in page")}, {"status": 404})
         self.check("q", ("SHOP our", [A, B]), ('"our shop"', [A]), ('title:"OUR shop"', [A]), ("title:shop -tech:php", [B]),
                    ("technology:PhP", [A]), ('tech:"php 8"', [A]), ("tag:berl", [A]), ("label:sign", [B]),
                    ("label:berlin", [A]), ("status:4XX", [C]), ("-status:404", [A, B]), ("host:B.corp", [B]),
@@ -299,6 +326,21 @@ class Finding(Case):
 
     # Filters
 
+    def test_every_spelling_of_a_technology(self):
+        def apache(raw):
+            return [{**technology.about(raw), "version": "2.4.49", "raw": [raw]}]
+
+        self.three({"tech": apache("http_server"), "categories": ["server"]},
+                   {"tech": apache("Apache HTTP Server"), "categories": ["server"]}, {"tech": software("made_up 1")})
+        self.check("tech", *((name, [A, B]) for name in ("apache", "http_server", "HTTPD", "Apache HTTP Server")),
+                   ("made_up", [C]), (["apache", "made_up"], [A, B, C]), ("", []))
+        self.check("q", *((f"tech:{name}", [A, B]) for name in (
+            "apache", "httpd", "http_server", '"apache http server"', '"apache 2.4"', '"httpd 2.4"', '"HTTP server 2.4.49"')),
+                   ('tech:"apache 2.5"', []), ("-tech:httpd", [C]), ("tech:made_up", [C]),
+                   ("http_server", [A]), ('"http_server 2.4.49"', [A]), ('"apache http server 2.4"', [A, B]))
+        self.assertEqual(self.groups("tech"), [("apache http server", 2, 0), ("made_up", 1, 0)])
+        self.assertEqual(self.groups("category"), [("server", 2, 0), (None, 1, 0)])
+
     def test_addresses_of_both_kinds(self):
         self.keep(row("a.corp.test", 443, ips=["192.0.2.7", "2001:db8::7"]), row("b.corp.test", 443, ips=["198.51.100.1"]),
                   row("c.corp.test", 443), row("fe80::1%eth0", 443, ips=["fe80::1%eth0"]))
@@ -309,7 +351,7 @@ class Finding(Case):
 
     def test_exact_values_without_regard_to_case(self):
         self.three({"title": "Our Shop", "network": runs_at("aws"), **read(), "cname": ["x.cdn.test", "Y.cdn.test"],
-                    "tech": software("PHP 8.1"), "categories": ["language"], "labels": ["Login"], "tags": ["Berlin"],
+                    "tech": software("PHP 8.1"), "categories": ["language"], "labels": labeled("Login"), "tags": ["Berlin"],
                     "domain": "one.test", "cloud": "missing", "mine": "confirmed"},
                    {"title": "Shop"}, {"domain": "", "title": "ΟΔΟΣ İ"})
         for name, value in (("title", "our shop"), ("network", "AWS"), ("issuer", "example ca"), ("cname", "y.CDN.test"),
@@ -334,9 +376,9 @@ class Finding(Case):
                    ("status:none", [A, B, C]), ("cert:none", []), ("-tag:none", [B, C]))
 
     def test_an_empty_text_is_no_value(self):
-        empty = {name: [""] for name in ("tags", "labels", "categories", "cname")}
-        self.three({**empty, "tech": software(""), "network": runs_at(""), **read(issuer=""), "cloud": "", "mine": ""},
-                   {**{name: ["", "x"] for name in empty}, "tech": software("", "x"), "network": runs_at("x"), **read(issuer="x"),
+        empty = {name: [""] for name in ("tags", "categories", "cname")}
+        self.three({**empty, "labels": labeled(""), "tech": software(""), "network": runs_at(""), **read(issuer=""), "cloud": "", "mine": ""},
+                   {**{name: ["", "x"] for name in empty}, "labels": labeled("", "x"), "tech": software("", "x"), "network": runs_at("x"), **read(issuer="x"),
                     "cloud": "x", "mine": "x"}, {"mine": "x"})
         for name in ("tag", "label", "category", "cname", "tech", "network", "issuer", "cloud"):
             self.check(name, ("", [A, C]), ("x", [B]))
@@ -513,12 +555,22 @@ class Finding(Case):
         self.keep(row("a.corp.test", 22, domain="", mine=""), row("b.corp.test", 443, domain="", tags=[""]))
         found = services.known(self.conn, self.t, "corp")
         self.assertEqual((found["total"], set(found["groups"])), (2, {"host", "port", "mine", "web", "cert"}))
-        self.keep(row("a.corp.test", 443, score=1, labels=["Login"], **read(), ips=["192.0.2.1"], tags=["x"]))
+        self.keep(row("a.corp.test", 443, score=1, labels=labeled("Login"), **read(), ips=["192.0.2.1"], tags=["x"]))
         self.assertEqual(set(services.known(self.conn, self.t, "corp")["groups"]),
                          {"host", "port", "domain", "mine", "web", "cert", "priority", "label", "issuer", "ip", "tag"})
         other, conn = self.tenant()
         self.assertEqual(services.known(conn, other, "corp"), {"total": 0, "groups": []})
         self.assertEqual(services.known(self.conn, other, "corp"), {"total": 0, "groups": []})
+
+    def test_groups_of_addresses_are_those_that_the_filter_names(self):
+        """Or a service with a second address elsewhere would make a group that nobody asked for."""
+        self.three({"ips": ["10.0.0.4", "198.51.100.9"], "score": 5}, {"ips": ["10.0.15.1", "2001:db8::7"]}, {"ips": []})
+        self.assertEqual(self.groups("ip", ip=["10.0.0.0/20"]), [("10.0.0.4", 1, 5), ("10.0.15.1", 1, 0)])
+        self.assertEqual(self.groups("ip", ip=["10.0.0.4", "2001:DB8:0::/48"]), [("10.0.0.4", 1, 5), ("2001:db8::7", 1, 0)])
+        self.assertEqual(self.groups("ip", ip=["10.0.0.0/28", ""]), [("10.0.0.4", 1, 5), (None, 1, 0)])
+        self.assertEqual(self.groups("ip", ip=["nonsense"]), [])
+        self.assertEqual(len(self.groups("ip")), 5)
+        self.assertEqual(self.groups("port", ip=["10.0.0.0/20"]), [("443", 2, 5)])
 
     def test_at_most_500_groups(self):
         self.keep(*(row(f"h{n}.corp.test", 443) for n in range(501)))
@@ -534,12 +586,12 @@ class Finding(Case):
             ips=some(n, 4, ["192.0.2.%d" % (n % 3), "2001:db8::%d" % (n % 2)], []), network=some(n, 3, runs_at("aws"), None),
             title=some(n, 6, ("Shop", "SHOP", "100% İ", "it's")[n % 4], ""), status=some(n, 7, 200 + 50 * (n % 6), None),
             tech=some(n, 5, software("PHP 8.1", "PHP 8.2", f"T{n % 3}"), []), categories=some(n, 4, ["web", "language"], []),
-            labels=some(n, 3, ["Login", "login", f"L{n % 2}"], []), tags=some(n, 3, ["Berlin"], []),
+            labels=some(n, 3, labeled("Login", "login", f"L{n % 2}"), []), tags=some(n, 3, ["Berlin"], []),
             cname=some(n, 6, ["x.cdn.test", f"Y{n % 2}.cdn.test"], []), cloud=some(n, 4, "missing", None),
             mine=some(n, 5, ("confirmed", "unsure")[n % 2], ""), url=some(n, 3, f"https://h{n}.corp.test/", ""),
             **(read(n - 5, issuer=("CA", "ca", "Other")[n % 3], self_signed=n % 7 == 0) if n % 4 else unread(("none", "silent", "unknown")[n % 3])),
         ) for n in range(40)), *(row(
-            f"none{n}.corp.test", 443, title=word, tags=[word], tech=software(word), labels=[word], cname=[word],
+            f"none{n}.corp.test", 443, title=word, tags=[word], tech=software(word), labels=labeled(word), cname=[word],
             categories=[word], network=runs_at(word), **read(issuer=word), domain=word) for n, word in enumerate(("none", "None"))))
         for by in services.GROUPS:
             groups = services.groups(self.conn, self.t, "corp", {}, by)

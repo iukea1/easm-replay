@@ -24,6 +24,10 @@ def software(name, url=None, **more):
     return event("TECHNOLOGY", data, f"{name}{url}", host="www.corp.test", module="gowitness", **more)
 
 
+def named(tech):
+    return [(t["name"], t["version"]) for t in tech]
+
+
 def page(url, number, status, title, name="www.corp.test"):
     data = {"url": url, "http_title": title}
     return event("URL", data, url, host=name, port=number, module="http", tags=[f"status-{status}"])
@@ -56,9 +60,27 @@ class Rows(unittest.TestCase):
         found = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test"), port("www.corp.test", 9090),
                           software("nginx:1.24.0", "https://www.corp.test/"),
                           software("prometheus:2.47", "http://www.corp.test:9090/"), software("openssh")))
-        self.assertEqual(found["www.corp.test", 443]["tech"], [{"name": "nginx", "version": "1.24.0"}])
-        self.assertEqual(found["www.corp.test", 9090]["tech"], [{"name": "prometheus", "version": "2.47"}])
-        self.assertEqual(found["www.corp.test", 443]["host_tech"], [{"name": "openssh", "version": ""}])
+        self.assertEqual(named(found["www.corp.test", 443]["tech"]), [("Nginx", "1.24.0")])
+        self.assertEqual(named(found["www.corp.test", 9090]["tech"]), [("Prometheus", "2.47")])
+        self.assertEqual(named(found["www.corp.test", 443]["host_tech"]), [("OpenSSH", "")])
+        self.assertEqual(found["www.corp.test", 443]["categories"], ["server"])  # not that of the whole address
+
+    def test_each_technology_says_what_it_is(self):
+        address = "https://www.corp.test/"
+        row = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test"),
+                        software("http_server:2.4", address), software("apache:2.4", address), software("apache", address),
+                        software("made up", address)))["www.corp.test", 443]
+        apache = {"name": "Apache HTTP Server", "category": "server", "text": "Serves websites."}
+        self.assertEqual(row["tech"], [  # two spellings of one product and version are one
+            {**apache, "version": "", "raw": ["apache"]}, {**apache, "version": "2.4", "raw": ["apache", "http_server"]},
+            {"name": "made up", "category": "other", "text": "", "version": "", "raw": ["made up"]}])
+        self.assertEqual(row["categories"], ["other", "server"])
+
+    def test_the_cpe_names_the_software(self):
+        event_ = event("TECHNOLOGY", {"technology": "web thing", "url": "https://www.corp.test/",
+                                      "cpe": "cpe:/a:apache:http_server:2.4"}, "cpe", host="www.corp.test", module="nmap")
+        row = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test"), event_))["www.corp.test", 443]
+        self.assertEqual((named(row["tech"]), row["tech"][0]["raw"]), ([("Apache HTTP Server", "")], ["web thing"]))
 
     def test_a_patched_server_loses_its_old_version(self):
         def with_version(stamp, version, **more):
@@ -105,7 +127,7 @@ class Rows(unittest.TestCase):
                           event("TECHNOLOGY", {"technology": "jetty", "url": "http://[2001:db8::1]:8080/"}, "jetty",
                                 host="2001:db8::1", module="gowitness")))
         row = found["2001:db8::1", 8080]
-        self.assertEqual((row["domain"], row["tech"]), ("", [{"name": "jetty", "version": ""}]))
+        self.assertEqual((row["domain"], named(row["tech"])), ("", [("Jetty", "")]))
 
     def test_a_host_that_is_an_address_is_its_own(self):
         lists = [("192.0.2.0/24", "eu-1", False), ("2001:db8::/32", "eu-2", False)]

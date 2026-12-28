@@ -117,7 +117,7 @@ def services_csv(rows):
             {
                 **row,
                 "technologies": _software(row["tech"]),
-                "labels": row.get("labels", []),
+                "labels": [label["name"] for label in row.get("labels", [])],
                 "network": row["network"] and row["network"]["provider"],
                 # An empty end alone would not tell a place without encryption from one that nobody could read.
                 "certificate": {"read": "read", "none": "not encrypted"}.get(row["tls"]["state"], "not read"),

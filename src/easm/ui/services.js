@@ -5,11 +5,13 @@ import { get, post } from "./api.js";
 import { back, hostSections, tabs } from "./assets.js";
 import { cloudSheet } from "./cloud.js";
 import { filterMenu } from "./filters.js";
+import { labelCell, labelName, labelSheet } from "./labels.js";
 import { X, can, link } from "./place.js";
-import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, ends, filtered, fits, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
+import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, ends, filtered, fits, groupsBy, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
 import { selection, shown } from "./selection.js";
 import { serviceSheet } from "./service.js";
-import { dialog, field, fill, form, h, icon, keyed, keyedAt, menu, plural, scoreMark, tip, toast } from "./ui.js";
+import { techName } from "./tech.js";
+import { dialog, field, fill, form, h, icon, keyed, keyedAt, menu, plural, rest, scoreMark, toast } from "./ui.js";
 import { STRAY, assetForm, shot } from "./views.js";
 
 // ---- words ----
@@ -21,6 +23,7 @@ const QUICK = [
   ["Not in your cloud", "cloud", STRAY],
   ["Not a website", "web", ["no"]],
   ["Certificate ends soon", "cert", ["soon"]],
+  ["Login pages", "label", [labelName("sign-in")]],
 ];
 const WAYS = { number: ["Lowest first", "Highest first"], text: ["A to Z", "Z to A"], time: ["Oldest first", "Newest first"], end: ["Soonest first", "Latest first"] };
 // Name, kind, and the way that is chosen first. The ways of a kind are in the order up, down.
@@ -30,8 +33,8 @@ const SORTS = {
   title: ["Page title", "text", "up"], status: ["Status", "number", "up"], cert: ["Certificate end", "end", "up"], first: ["First seen", "time", "down"],
   last: ["Last seen", "time", "down"],
 };
-const COLUMNS = [["Priority", "c-score", "priority"], ["Picture", "c-shot"], ["Service", "c-name", "name"], ["Runs on", "c-net", "ip"], ["Certificate", "c-cert", "cert"], ["Technologies", "c-tech"], ["Seen", "c-seen", "last"]];
-const BY = ["tech", "label", "domain", "host"], MORE = ["ip", "network", "port", "status", "cert", "issuer", "cname", "title"];
+const COLUMNS = [["Priority", "c-score", "priority"], ["Picture", "c-shot"], ["Service", "c-name", "name"], ["Labels", "c-labels"], ["Runs on", "c-net", "ip"], ["Certificate", "c-cert", "cert"], ["Technologies", "c-tech"], ["Seen", "c-seen", "last"]];
+const BY = ["tech", "label", "domain", "host"], MORE = ["category", "ip", "network", "port", "status", "cert", "issuer", "cname", "title"];
 
 const same = (a, b) => a?.length === b.length && b.every((x) => a.includes(x));
 const other = (way) => (way === "up" ? "down" : "up");
@@ -39,18 +42,11 @@ const arrow = () => (keep.way === "up" ? " ↑" : " ↓");
 
 // ---- one row ----
 
-function rest(items) {
-  if (!items.length) return null;
-  const more = h("span", { class: "soft" }, `+${items.length}`);
-  tip(more, items.join(", "));
-  return more;
-}
-
 // `group` is the one the row is shown in: a service can be in several.
-function line(row, scanned, { open, pick, group = "" }) {
+function line(row, scanned, { open, explain, pick, group = "" }) {
   const at = row.host.includes(":") ? `[${row.host}]` : row.host;
   const below = row.domain && row.host.endsWith(`.${row.domain}`) ? row.host.slice(0, -row.domain.length) : "";
-  const tech = row.tech.map((t) => `${t.name} ${t.version || ""}`.trim());
+  const more = row.tech.slice(2).map((t) => `${t.name} ${t.version || ""}`.trim());
   const cert = ends(row);
   const late = scanned && new Date(scanned) - new Date(row.last_seen) > 2 * DAY;
   return h("tr", { onclick: () => open(row, group) },
@@ -60,9 +56,10 @@ function line(row, scanned, { open, pick, group = "" }) {
     h("td", { class: "c-name" },
       h("button", { class: "host", "data-row": "", "data-key": `row ${group} ${id(row)}` }, below, h("span", { class: below ? "soft" : "" }, below ? row.domain : at), `:${row.port}`),
       h("div", { class: "sub" }, row.new ? h("b", { class: "mark" }, "New") : null, h("span", { class: row.status >= 500 ? "warn" : row.status ? "" : "soft" }, status(row)), row.title && row.title.toLowerCase() !== status(row).toLowerCase() ? h("span", { class: "soft cut" }, row.title) : null)),
+    h("td", { class: "c-labels", "data-label": "Labels" }, labelCell(row, group, (what, key) => explain(row, group, what, key))),
     h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "No address", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, runsAt(row)))),
     h("td", { class: "c-cert", "data-label": "Certificate" }, h("div", null, h("div", { class: cert.tone }, cert.text), cert.about ? h("div", { class: "soft" }, cert.about) : null)),
-    h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, tech.length ? [h("div", null, tech[0]), tech.length > 1 ? h("div", null, tech[1], " ", rest(tech.slice(2))) : null] : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
+    h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, row.tech.length ? row.tech.slice(0, 2).map((t, n) => techName(t, n ? [" ", rest(more)] : null)) : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
     h("td", { class: "c-seen", "data-label": "Seen" }, h("div", null, h("div", { class: late ? "warn" : "" }, date(row.last_seen)), h("div", { class: "soft" }, `Since ${date(row.first_seen)}`))));
 }
 
@@ -71,15 +68,15 @@ function line(row, scanned, { open, pick, group = "" }) {
 const buttons = () => [...document.querySelectorAll(".services [data-row]")];
 
 // The page and its rows are drawn again after a refresh. Whoever is typing, or on one of the controls or rows, goes on
-// where they were. If their row is gone, they go on with the one that took its place. What stood in for the rows gives
-// way to the first of them, or to the search if there are none.
+// where they were. If a label is gone, they go on with its row, and if that is gone, with the one that took its place.
+// What stood in for the rows gives way to the first of them, or to the search if there are none.
 function stay() {
   const active = document.activeElement, was = active?.closest("[data-key]") || active?.closest(".menu")?.querySelector("[data-key]");
   if (!was?.closest(".services")) return;
-  const { key } = was.dataset, at = key === "search" && [was.selectionStart, was.selectionEnd], inside = !!was.closest("tbody, .empty");
+  const { key } = was.dataset, at = key === "search" && [was.selectionStart, was.selectionEnd], inside = !!was.closest("tbody, .empty"), home = was.closest("tr")?.querySelector("[data-row]")?.dataset.key;
   const all = [...document.querySelectorAll(".services tbody [data-key]")], above = all.slice(0, Math.max(0, all.indexOf(was))).filter((el) => el.matches("[data-row]")).length;
   queueMicrotask(() => {
-    const now = keyedAt(key) || (inside && (buttons()[above] || buttons().at(-1))) || keyedAt("search");
+    const now = keyedAt(key) || keyedAt(home) || (inside && (buttons()[above] || buttons().at(-1))) || keyedAt("search");
     now?.focus({ preventScroll: true });
     if (at) now?.setSelectionRange(...at);
   });
@@ -131,6 +128,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const order = (sort) => ask({ sort, way: keep.sort === sort ? other(keep.way) : SORTS[sort][2] });
   const clearAll = () => { input.value = ""; ask({ q: "", filters: {} }); };
   const open = (row, group) => serviceSheet(s, row.host, row.port, { openIssue, refresh, onclose: back(`row ${group} ${id(row)}`) });
+  const explain = (row, group, what, key) => labelSheet(s, row, what, { refresh, onclose: () => back(keyedAt(key) ? key : `row ${group} ${id(row)}`)() });
   const below = hostSections(s, { openIssue, refresh });
 
   const filter = filterMenu(target, adder, { own, only, offered });
@@ -218,7 +216,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     return [
       h("tr", { class: "group" }, wide(h("button", { "data-row": "", "data-key": `group ${group}`, "aria-expanded": String(on), onclick: () => toggle(value) },
         icon("chevron"), score ? scoreMark(score) : h("span", { class: "nothing", role: "img", "aria-label": "Nothing open" }), h("span", { class: `grow name${["host", "domain", "ip", "cname"].includes(by) ? " host" : ""}` }, words(by, value)), h("span", { class: "num" }, plural(count, "service"))))),
-      on && part ? part.rows.map((row) => line(row, scanned, { open, pick: may && pick, group })) : null,
+      on && part ? part.rows.map((row) => line(row, scanned, { open, explain, pick: may && pick, group })) : null,
       on && !part ? h("tr", { class: "group" }, wide(h("p", { class: "soft late" }, "Reading the services"))) : null,
       on && rest > 0 ? h("tr", { class: "group" }, wide(keyed(`more ${group}`, `Show ${Math.min(PAGE, rest)} more`, () => showMore(value)))) : null,
     ].flat().filter(Boolean);
@@ -232,7 +230,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
       fill(body);
     }
     for (const row of shown()) if (keep.picked.has(id(row))) keep.picked.set(id(row), row); // with the tags it has now
-    body.append(...(groups ? groups.flatMap(groupLines) : plain.rows.slice(kept).map((row) => line(row, scanned, { open, pick: may && pick }))));
+    body.append(...(groups ? groups.flatMap(groupLines) : plain.rows.slice(kept).map((row) => line(row, scanned, { open, explain, pick: may && pick }))));
     table.classList.toggle("grouped", !!groups);
     table.hidden = !total;
     tools.hidden = !total && !scanned;
@@ -259,9 +257,10 @@ export function servicesView(s, { openIssue, refresh, scan }) {
 
   const inside = (by, value) => (by ? { ...keep.filters, [by]: [value ?? ""] } : keep.filters);
   const groupsOf = async (by, stop) => {
-    const { groups } = await get(`${X(target)}/services/groups?by=${by}&${query({ q: keep.q, filters: keep.filters })}`, stop);
-    // A service with nginx and PHP is in both groups, but only nginx was asked for.
-    const some = groups.filter(({ value }) => !FIELDS[by].each || !own(by).length || own(by).some((v) => like(v, value)));
+    const { groups, chosen } = await groupsBy(target, by, keep.filters, stop);
+    // A service with nginx and PHP is in both groups, but only nginx was asked for. Of addresses the service leaves out
+    // the others itself, because a filter can be a network.
+    const some = groups.filter(({ value }) => by === "ip" || !FIELDS[by].each || !chosen.length || chosen.some((v) => like(v, value)));
     const worst = keep.sort === "priority" ? (keep.way === "up" ? 1 : -1) : 0; // otherwise the largest first, as they come
     return { by, cut: groups.length >= GROUPS, groups: some.sort((a, b) => (a.value === null) - (b.value === null) || worst * (a.score - b.score)) };
   };

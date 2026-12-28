@@ -99,6 +99,8 @@ class Marks(Body):
     tags: list[limited(300)] | None = None  # all that they have from now on
     add: list[limited(300)] | None = None
     drop: list[limited(300)] | None = None
+    hide: list[limited(300)] | None = None  # ids of automatic labels that are not right
+    show: list[limited(300)] | None = None
     forget: bool = False
 
 
@@ -312,12 +314,14 @@ def list_services(member: Viewer, target: Target, request: Request, sort: str = 
 
 
 @tenant_routes.get('/targets/{target}/services/groups')
-def group_services(member: Viewer, target: Target, request: Request, by: str = ''):
-    filters = _filters(request, 'by')
+def group_services(member: Viewer, target: Target, request: Request, by: str = '',
+                   chosen: Annotated[list[str], Query()] = ()):
+    """`chosen` are values of this group that a person chose. They come back in its spelling, and don't filter."""
+    filters = _filters(request, 'by', 'chosen')
     _ready(request, member, target)
     with _inventory(request, member) as conn:
         found = services.groups(conn, member.tenant, target, filters, by)
-    return _send(request, {'groups': found})
+    return _send(request, {'groups': found, 'chosen': services.spelled(by, list(chosen))})
 
 
 @tenant_routes.get('/targets/{target}/services/known')
@@ -435,9 +439,11 @@ def _allowed(conn, t, target):
 
 @tenant_routes.post('/targets/{target}/assets')
 def mark_assets(member: Analyst, target: Target, body: Marks, request: Request):
-    """Tags, and whether assets are ours. This never changes the permission and starts no scan."""
+    """Tags, wrong labels, and whether assets are ours. This never changes the permission and starts no scan."""
     if body.tags is not None and (body.add is not None or body.drop is not None):
         raise KitError('send either all tags, or those to add and to drop')
+    if body.forget and (body.hide is not None or body.show is not None):
+        raise KitError('send either forget, or the labels to hide and to show')  # the log would tell of both
     t, today = member.tenant, state._utc(None)
     detail = body.model_dump()  # history.py replays it
     with _inventory(request, member) as conn:
@@ -445,7 +451,7 @@ def mark_assets(member: Analyst, target: Target, body: Marks, request: Request):
         state.change_record(
             conn, t, target, 'assets', lambda record: assets.forget(record, body.hosts) if body.forget else
             assets.mark(record, allowed, body.hosts, mine=body.mine, tags=body.tags, add=body.add or (),
-                        drop=body.drop or (), today=today),
+                        drop=body.drop or (), hide=body.hide or (), show=body.show or (), today=today),
             *_who(member), 'assets_marked', detail)
     named = set(map(assets._host, body.hosts))
     return {a['host']: a['mine'] for a in _state(request, member, target)['assets'] if a['host'] in named}
@@ -458,7 +464,7 @@ def decide_domain(member: Analyst, target: Target, body: Domain, request: Reques
     detail = {'domain': domain, 'ours': body.ours}
 
     def mark(record):  # both lists must tell the same story
-        if domain not in record:
+        if not assets.is_tracked(record, domain):
             return record
         return assets.mark(record, allowed, [domain], mine='' if body.ours else 'no', today=today)
 

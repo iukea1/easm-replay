@@ -2,7 +2,7 @@
 
 Like view.py, this module only arranges what it is given.
 """
-from . import cloud, health, model, view
+from . import cloud, health, labels, model, technology, view
 from .scope import registrable
 
 
@@ -12,13 +12,15 @@ def rows(ws, body):
     newest = {}
     for snap in scans:
         newest.setdefault(snap.profile, snap)
-    sites, software, networks, protocols, keys = {}, {}, {}, {}, set()
+    logins = _logins(ws.runs, scans)
+    sites, asks, software, networks, protocols, keys = {}, {}, {}, {}, {}, set()
     for snap in newest.values():  # newest first, so newer details win
         keys.update((seen["host"], seen["port"]) for seen in snap.ports.values())
         for origin, site in snap.sites.items():
             found = sites.setdefault((site["host"], site["port"]), {})
             shown = {key: site[key] for key in ("url", "title", "status", "redirect", "server")}
             old = found.setdefault(origin, {**shown, "src": ""})
+            asks.setdefault(site["url"], logins.get(origin, False))
             old["src"] = old["src"] or view.shot(ws.tenant, ws.target, snap.name, site["screenshot"])
         # Only the newest scan that saw software on a service counts, or a patched server would keep its old version.
         for key, names in _software(snap).items():
@@ -37,6 +39,11 @@ def rows(ws, body):
         for key in _seen(snap):
             first[key] = snap.at
             last.setdefault(key, snap.at)
+    there = {}  # like `issues`, with the accepted ones: they tell what a service is, too
+    for issue in body["issues"]:
+        if issue["status"] not in ("fixed", "closed"):
+            there.setdefault((issue["host"], issue["port"]), []).append(issue)
+    marks = ws.records.get("assets") or {}
     several = len(scans) > 1
     assets = {asset["host"]: asset for asset in body["assets"]}
     addresses = cloud.with_own(ws.records.get("cloud") or {}, ws.ranges)
@@ -52,6 +59,7 @@ def rows(ws, body):
         shown = sorted(sites.get(key, {}).values(), key=_preference)
         site = shown[0] if shown else {"url": "", "title": "", "status": None, "redirect": "", "server": "", "src": ""}
         since = first.get(key) or min(issue["first_seen"] for issue in found)  # only an issue knows of it
+        tech = _named(software.get(key, ()))
         done.append(
             {
                 "host": host,
@@ -65,7 +73,8 @@ def rows(ws, body):
                 "tls": certificates[key],
                 # They have no date of their own, and may be older than a website without encryption.
                 "protocols": None if certificates[key]["state"] == "none" else protocols.get(f"{host}:{port}"),
-                "tech": _named(software.get(key, ())),
+                "tech": tech,
+                "categories": sorted({each["category"] for each in tech}),
                 "host_tech": _named(software.get((host, None), ())),
                 "issues": [
                     {
@@ -86,7 +95,32 @@ def rows(ws, body):
                 "new": several and since == scans[0].at,
             }
         )
+        done[-1] |= _labels(done[-1], asks.get(site["url"]), there.get(key, ()), marks.get(host, {}).get("hidden", ()))
     return done
+
+
+def _logins(runs, scans):
+    """{origin: whether a page there asks for a password}, by the newest scan that looked. `scans`: newest first.
+
+    Only the crawler looks, and not every scan has it. If it left something out, nobody knows what, so then only a yes
+    counts."""
+    looked = {run.snapshot.name for run in runs
+              if "katana" in run.snapshot.modules and not health.broke(run.health, "katana")}
+    found = {}
+    for snap in scans:
+        for origin, site in snap.sites.items():
+            if site["login"] or snap.name in looked:
+                found.setdefault(origin, site["login"])
+    return found
+
+
+def _labels(row, login, findings, hidden):
+    """The automatic labels, and apart from them those that a person called wrong for this host.
+
+    `login`: whether a page there asks for a password. The row itself has the redirect."""
+    found = labels.find({**row, "login": login}, findings)
+    return {"labels": [label for label in found if label["id"] not in hidden],
+            "hidden_labels": [label for label in found if label["id"] in hidden]}
 
 
 def _certificates(keys, sites, scans, reports):
@@ -156,12 +190,12 @@ def _network(ips, networks):
 
 
 def _software(snap):
-    """{(host, port or None): {(name, version)}} of one scan."""
+    """{(host, port or None): {(name, version, cpe)}} of one scan."""
     found = {}
     for tech in snap.tech:
         # The address of the page says the port. Not urlsplit again: an origin with IPv6 has no brackets.
         port = int(model.origin(tech["url"]).rpartition(":")[2]) if tech["url"] else tech["port"]
-        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"]))
+        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"], tech["cpe"]))
     return found
 
 
@@ -178,4 +212,11 @@ def _preference(site):
 
 
 def _named(software):
-    return [{"name": name, "version": version} for name, version in sorted(software)]
+    """One row for each product and version, with every name that the scan had for it in `raw`."""
+    found = {}
+    for name, version, cpe in sorted(software):
+        about = technology.about(name, cpe)
+        raw = found.setdefault((about["name"], version), {**about, "version": version, "raw": []})["raw"]
+        if name not in raw:
+            raw.append(name)
+    return sorted(found.values(), key=lambda tech: (tech["name"].lower(), tech["name"], tech["version"]))

@@ -10,7 +10,7 @@ import ipaddress
 import json
 import re
 
-from .recon import KitError
+from .recon import KitError, technology
 
 BATCH = 1000  # rows in one statement, so that each stays far below the time limit
 MOST_ROWS = 200  # of a list at once
@@ -23,8 +23,10 @@ LONGEST = 1000  # characters in the search box
 def columns(row):
     """The table's columns for a row of recon.services.rows. The only place that says what comes from where."""
     tls, cname = row["tls"], row["cname"] or []  # None: aliases in an unknown order
-    software = [f"{tech['name']} {tech['version']}".strip() for tech in row["tech"]]
-    words = [row["host"], row["url"], row["title"], *row["ips"], *cname, *software, *row["tags"], tls.get("issuer"),
+    # The proper spelling and those of the scan, because people search for either
+    software = [f"{name} {tech['version']}".strip() for tech in row["tech"] for name in _spellings(tech)]
+    labels = [label["name"] for label in row.get("labels", [])]  # without those that a person hid
+    words = [row["host"], row["url"], row["title"], *row["ips"], *cname, *software, *row["tags"], *labels, tls.get("issuer"),
              *(issue["title"] for issue in row["issues"])]
     return {
         **{name: row[name] for name in ("host", "port", "domain", "title", "status", "tags", "cloud", "score",
@@ -37,13 +39,18 @@ def columns(row):
         "is_new": row["new"],
         "present": row.get("present", True),
         "cname": cname,
-        **{name: row.get(name, []) for name in ("categories", "labels")},
+        "categories": row.get("categories", []),
+        "labels": labels,
         "tls_state": tls["state"],
         **{f"tls_{name}": tls.get(name) for name in ("not_after", "issuer", "sha256", "self_signed")},
         "changed_at": row.get("changed_at"),
         "search": " ".join(filter(None, words)).lower(),
         "body": row,
     }  # fmt: skip
+
+
+def _spellings(tech):
+    return {name.lower(): name for name in (*tech.get("raw", ()), tech["name"])}.values()
 
 
 def save(conn, t, target, rows):
@@ -110,6 +117,11 @@ def _contains(column):
         f"OR %s AND NOT EXISTS (SELECT FROM unnest({column}) x WHERE x <> '')", [values, "" in values])
 
 
+def spelled(name, values):
+    """The values of a filter as its groups have them, whatever spelling somebody typed or saved in a view."""
+    return [value and technology.about(value)["name"] for value in values] if name == "tech" else values
+
+
 def _choice(**choices):
     """One of a few words, each with its condition. Another word finds nothing."""
     def sql(values):
@@ -133,15 +145,21 @@ def _moment(text):
         raise KitError("enter a date such as 2026-01-31") from None
 
 
-def _address(values):
+WITHIN = "x <<= ANY(%s::text[]::inet[])"
+
+
+def _networks(values):
     networks = []
     for value in values:
         try:
             networks.append(str(ipaddress.ip_network(value.partition("%")[0], strict=False)))  # no zones, as in `columns`
         except ValueError:
             pass  # not an address, so nobody has it
-    return ("EXISTS (SELECT FROM unnest(ips) x WHERE x <<= ANY(%s::text[]::inet[])) OR %s AND ips = '{}'",
-            [networks, "" in values])
+    return networks
+
+
+def _address(values):
+    return f"EXISTS (SELECT FROM unnest(ips) x WHERE {WITHIN}) OR %s AND ips = '{{}}'", [_networks(values), "" in values]
 
 
 def _search(values):
@@ -185,6 +203,14 @@ def _part(texts):
     return lambda value: (f"EXISTS (SELECT FROM ({texts}) x(v) WHERE position(lower(%s::text) IN lower(v)) > 0)", [value])
 
 
+def _software(value):
+    """A part of a name and version: of the scan's spelling, or of the proper one, which may be typed in any other way."""
+    names = "SELECT x->>'name' UNION ALL SELECT jsonb_array_elements_text(x->'raw')"
+    part = _part(f"SELECT concat_ws(' ', n, x->>'version') FROM jsonb_array_elements(body->'tech') x, LATERAL ({names}) names(n)")
+    found = [part(text) for text in dict.fromkeys((value.lower(), technology.proper(value).lower()))]
+    return " OR ".join(sql for sql, _ in found), [text for _, texts in found for text in texts]
+
+
 def _whole(name):
     """As the filter of this name."""
     return lambda value: FILTERS[name]([value.lower()])
@@ -194,6 +220,7 @@ FILTERS = {
     "q": _search,
     **{name: _exactly(text) for name, text in TEXTS.items()},
     **{name: _contains(column) for name, column in LISTS.items()},
+    "tech": lambda values: _contains("tech")(spelled("tech", values)),
     "status": _status,
     "ip": _address,
     "priority": _choice(critical="score >= 80", high="score BETWEEN 60 AND 79", medium="score BETWEEN 35 AND 59",
@@ -218,7 +245,7 @@ KEYS = {
     **{name: _part(f"VALUES ({TEXTS[name]})") for name in ("host", "domain", "title", "issuer")},
     **{name: _part(f"SELECT unnest({LISTS[name]})") for name in ("tag", "cname")},
     "label": _part("SELECT unnest(labels || tags)"),  # people don't care who gave it
-    "tech": _part("SELECT concat_ws(' ', x->>'name', x->>'version') FROM jsonb_array_elements(body->'tech') x"),
+    "tech": _software,
 }
 # (what to sort by, the usual way). Empty is NULL, which goes last both ways.
 SORTS = {
@@ -303,9 +330,14 @@ def every(conn, t, target, filters, sort="priority", way=None):
 
 
 def groups(conn, t, target, filters, by):
-    """How many of the services that fit have each value, and their worst score. The value None is "has none"."""
+    """How many of the services that fit have each value, and their worst score. The value None is "has none".
+
+    With a filter by address, the groups by address are only those that it names: a network stands for many of them,
+    and a service can have another address elsewhere."""
     values = _pick(GROUPS, by, "a group")
     sql, params = where(t, target, filters)
+    if by == "ip" and filters.get("ip"):
+        values, params = f"{values} WHERE {WITHIN}", [_networks(filters["ip"]), *params]
     rows = conn.execute(f"SELECT min(v), count(*), max(score) FROM services LEFT JOIN LATERAL ({values}) g(v) ON true "
                         f"WHERE {sql} GROUP BY lower(v) ORDER BY count(*) DESC, lower(v) LIMIT %s",
                         [*params, MOST_GROUPS]).fetchall()
