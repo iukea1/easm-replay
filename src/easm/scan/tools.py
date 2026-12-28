@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 
 from ..recon import model
 from ..recon.assets import LeftOut
+from ..recon.model import cut, strings
 from ..recon.scope import HOST, INTENSITIES
 from . import bounded, door, names
 
@@ -73,7 +74,8 @@ PASSWORD = re.compile(r"pass(word|wd|phrase)?$|^pwd$|^pw$", re.I)
 SOURCE = re.compile(r"\s*(\S+)\s+[\d.]+[µnm]?s?\S*\s+(\d+)\s+(\d+)\s+(\d+)\s*")  # name, time, results, requests, errors
 TLS_PORTS = {443, 465, 636, 853, 990, 993, 995, 8443, 8883}
 MAX_OUTPUT = 64 * 2**20  # bytes of one tool
-MAX_NEW, MAX_HOSTS, MAX_PLACES, MAX_CRAWLS, MAX_PAGES = 2000, 5000, 2000, 50, 2000
+MAX_NEW, MAX_HOSTS, MAX_CRAWLS, MAX_PAGES = 2000, 5000, 50, 2000
+MAX_PLACES = model.MAX_PLACES
 MAX_EVENTS = 20_000  # of ours in one scan
 ROOM = 450_000  # events of BBOT and ours together. A scan with more than 500,000 is not kept at all, see runs.py
 FLOOD = 100  # open ports of one address. More than that is a firewall that says yes to everything
@@ -276,7 +278,7 @@ class _Work:
             host = str(row.get("host") or "").lower().rstrip(".")
             if host not in asked:
                 continue
-            addresses, aliases = [*_strings(row.get("a")), *_strings(row.get("aaaa"))], [a.lower().rstrip(".") for a in _strings(row.get("cname"))]
+            addresses, aliases = [*strings(row.get("a")), *strings(row.get("aaaa"))], [a.lower().rstrip(".") for a in strings(row.get("cname"))]
             about[host] = {"a": [a for a in addresses if _is_ip(a)], "cname": aliases}
             if host in self.hosts:  # it may have moved since BBOT asked, to a place that is off limits
                 self.hosts[host].update(about[host]["a"], aliases)
@@ -303,11 +305,14 @@ class _Work:
 
     def cdncheck(self):
         addresses = sorted({a for found in self.open_hosts().values() for a in found})
+        if len(addresses) > model.MAX_ADDRESSES:
+            self.failed["cdncheck"] = f"{len(addresses)} addresses, of which only {model.MAX_ADDRESSES} were looked at"
+            addresses = addresses[:model.MAX_ADDRESSES]
         about = {}
         for row in self.rows("cdncheck", ["-jsonl", "-silent"], addresses):
             kind = next((k for k in ("waf", "cdn", "cloud") if row.get(k) is True), None)
             if kind and row.get("ip") in addresses:
-                about[row["ip"]] = {"kind": kind, "name": str(row.get(f"{kind}_name") or "")[:100]}
+                about[row["ip"]] = {"kind": kind, "name": str(row.get(f"{kind}_name") or "")[:model.MAX_NETWORK]}
         self.facts["networks"] = about
 
     def naabu(self):
@@ -358,13 +363,13 @@ class _Work:
             place, status = _place(url), row.get("status_code")
             if not place or place[0] not in ready or type(status) is not int:
                 continue
-            tech = _strings(row.get("tech"))[:50]
+            tech = strings(row.get("tech"))[:50]
             web[place, urlsplit(url).scheme] = {
-                "url": _root(url), "host": place[0], "port": place[1], "status": status, "title": _cut(row.get("title")),
-                "server": _cut(row.get("webserver")), "location": _cut(row.get("location"), 500), "tech": tech}
+                "url": _root(url), "host": place[0], "port": place[1], "status": status, "title": cut(row.get("title"), model.MAX_TITLE),
+                "server": cut(row.get("webserver"), model.MAX_TITLE), "location": cut(row.get("location"), model.MAX_URL), "tech": tech}
             if place not in self.sites:
                 count += 1
-                self.site(place, url, status, _cut(row.get("title")), tech)
+                self.site(place, url, status, cut(row.get("title"), model.MAX_TITLE), tech)
         self.facts["web"] = [web[key] for key in sorted(web)]
         if count:
             self.emit(f"httpx: {count} new website{'s' if count != 1 else ''}")
@@ -387,8 +392,8 @@ class _Work:
         for row in rows:
             place = (str(row.get("host") or "").lower(), int(row["port"]) if str(row.get("port")).isdigit() else 0)
             if place in places:
-                about[place] = {"host": place[0], "port": place[1], "version": _cut(row.get("tls_version"), 20),
-                                "cipher": _cut(row.get("cipher"), 80), "versions": sorted(_strings(row.get("version_enum")))}
+                about[place] = {"host": place[0], "port": place[1], "version": cut(row.get("tls_version"), model.MAX_VERSION),
+                                "cipher": cut(row.get("cipher"), 80), "versions": sorted(strings(row.get("version_enum")))[:model.MAX_VERSIONS]}
         self.facts["tls"] = [about[place] for place in sorted(about)]
 
     def katana(self):
@@ -407,8 +412,8 @@ class _Work:
             place = _place(url)
             if not place or place[0] not in ready or not isinstance(answer, dict) or type(answer.get("status_code")) is not int:
                 continue
-            fields = [p for form in answer.get("forms") or () if isinstance(form, dict) for p in _strings(form.get("parameters"))]
-            page = _cut(url.split("?")[0].split("#")[0], 500)
+            fields = [p for form in answer.get("forms") or () if isinstance(form, dict) for p in strings(form.get("parameters"))]
+            page = cut(url.split("?")[0].split("#")[0], model.MAX_URL)
             pages.setdefault(page, {"url": page, "status": answer["status_code"], "login": any(map(PASSWORD.search, fields))})
         self.facts["pages"] = [pages[url] for url in sorted(pages)[:MAX_PAGES]]
         # The door stays shut if a name points somewhere else by now, and that site has no pages here then.
@@ -475,14 +480,6 @@ def _rows(path):
 def _text(path, most=2**20):
     with path.open("rb") as text:
         return text.read(most).decode("utf-8", "replace")
-
-
-def _strings(value):
-    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
-
-
-def _cut(value, most=300):
-    return value[:most] if isinstance(value, str) else ""
 
 
 def _is_ip(text):

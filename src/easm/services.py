@@ -22,10 +22,11 @@ LONGEST = 1000  # characters in the search box
 
 def columns(row):
     """The table's columns for a row of recon.services.rows. The only place that says what comes from where."""
+    tls, cname = row["tls"], row["cname"] or []  # None: aliases in an unknown order
     # The proper spelling and those of the scan, because people search for either
     software = [f"{name} {tech['version']}".strip() for tech in row["tech"] for name in _spellings(tech)]
     labels = [label["name"] for label in row.get("labels", [])]  # without those that a person hid
-    words = [row["host"], row["url"], row["title"], *row["ips"], *software, *row["tags"], *labels,
+    words = [row["host"], row["url"], row["title"], *row["ips"], *cname, *software, *row["tags"], *labels, tls.get("issuer"),
              *(issue["title"] for issue in row["issues"])]
     return {
         **{name: row[name] for name in ("host", "port", "domain", "title", "status", "tags", "cloud", "score",
@@ -37,11 +38,12 @@ def columns(row):
         "issues": len(row["issues"]),
         "is_new": row["new"],
         "present": row.get("present", True),
-        **{name: row.get(name, []) for name in ("cname", "categories")},
+        "cname": cname,
+        "categories": row.get("categories", []),
         "labels": labels,
-        "tls_state": row.get("tls_state", "unknown"),
-        **{name: row.get(name) for name in ("tls_not_after", "tls_issuer", "tls_sha256", "tls_self_signed",
-                                            "changed_at")},
+        "tls_state": tls["state"],
+        **{f"tls_{name}": tls.get(name) for name in ("not_after", "issuer", "sha256", "self_signed")},
+        "changed_at": row.get("changed_at"),
         "search": " ".join(filter(None, words)).lower(),
         "body": row,
     }  # fmt: skip
@@ -229,6 +231,7 @@ FILTERS = {
                     later="tls_state = 'read' AND tls_not_after > now() + interval '30 days'",
                     self="tls_self_signed", plain="tls_state = 'none'", none="tls_state = 'none'",
                     unread="tls_state IN ('silent', 'unknown')"),
+    "sha256": _exactly("tls_sha256"),
     "web": _choice(yes="body->>'url' <> ''", no="coalesce(body->>'url', '') = ''"),
     "picture": _choice(yes="body->>'src' <> ''", no="coalesce(body->>'src', '') = ''"),
     "tracked": _choice(yes="body->>'tracked' = 'true'", none="body->>'tracked' IS DISTINCT FROM 'true'"),
@@ -260,6 +263,10 @@ GROUPS = {
     "ip": "SELECT DISTINCT host(x) FROM unnest(ips) x",
     "priority": "SELECT CASE WHEN score >= 80 THEN 'critical' WHEN score >= 60 THEN 'high' WHEN score >= 35 THEN 'medium' "
                 "WHEN score > 0 THEN 'low' END",
+    # By the words of the filter. One that signed itself is in two groups.
+    "cert": "SELECT CASE WHEN tls_state = 'none' THEN 'plain' WHEN tls_state <> 'read' THEN 'unread' "
+            "WHEN tls_not_after < now() THEN 'ended' WHEN tls_not_after <= now() + interval '30 days' THEN 'soon' "
+            "ELSE 'later' END UNION ALL SELECT 'self' WHERE tls_self_signed",
     "tracked": "SELECT CASE WHEN body->>'tracked' = 'true' THEN 'yes' END",
     "web": "SELECT CASE WHEN body->>'url' <> '' THEN 'yes' ELSE 'no' END",
 }

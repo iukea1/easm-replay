@@ -165,6 +165,11 @@ RECORDS = {
         "(SELECT count(*) > count(DISTINCT value->>'sha256') FROM jsonb_each(body->'snapshot'->'tls'))",
     ("run_snapshots", "a certificate that nobody could read"):
         "body->'snapshot'->'tls_read'='true' AND jsonb_array_length(body->'snapshot'->'silent') > 0",
+    ("run_snapshots", "a certificate of an IPv6 address"): TLS.format("value->>'host' LIKE '%:%'"),
+    ("run_snapshots", "a certificate that was shown but could not be described"):
+        "body->'snapshot'->'tls_read'='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(body->'snapshot'->'ports') p, "
+        "LATERAL (SELECT concat(p->1->>'host', ':443') AS place) q WHERE p->1->'port'='443' "
+        "AND NOT body->'snapshot'->'tls' ? place AND NOT body->'snapshot'->'silent' ? place)",
     ("run_snapshots", "a scan that kept no certificates"): "body->'snapshot'->'tls_read'='false'",
     ("run_snapshots", "aliases in order"): "body @? '$.snapshot.aliases.*[1]'",
     ("run_snapshots", "aliases in an unknown order"): "body @? 'strict $.snapshot.aliases.* ? (@ == null)'",

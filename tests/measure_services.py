@@ -40,8 +40,9 @@ def row(n):
         **(site if url else {**site, "title": "", "status": None}),
         "sites": [site] if url else [], "tech": tech, "host_tech": [], "issues": issues, "score": 70 if issues else 0,
         "mine": "confirmed", "tags": ["Berlin"] if n % 6 == 0 else [], "cloud": "missing", "new": n % 50 == 0,
-        "first_seen": "2026-01-11T00:00:00Z", "last_seen": "2026-01-12T00:00:00Z", "tls_state": "read",
-        "tls_not_after": f"2027-{n % 12 + 1:02}-01T00:00:00Z", "tls_issuer": f"CA {n % 5}", "labels": [{"id": "sign-in", "name": "Sign-in", "why": "x"}] * (n % 2),
+        "first_seen": "2026-01-11T00:00:00Z", "last_seen": "2026-01-12T00:00:00Z", "redirect": "", "server": "",
+        "tls": {"state": "read", "why": "", "at": "2026-01-12T00:00:00Z", "not_after": f"2027-{n % 12 + 1:02}-01T00:00:00Z",
+                "issuer": f"CA {n % 5}", "sha256": f"{n:064}", "self_signed": n % 40 == 0}, "protocols": None, "labels": [{"id": "sign-in", "name": "Sign-in", "why": "x"}] * (n % 2),
         "cname": [f"c{n % 300}.cdn.test"] if n % 3 else [], "categories": sorted({each["category"] for each in tech}),
     }  # fmt: skip
 

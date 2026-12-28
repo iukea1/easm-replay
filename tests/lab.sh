@@ -78,6 +78,11 @@ services:
     command: ["8081"]
     volumes: ["${LAB_FILES}/old:/www:ro"]
     networks: { scan: { aliases: [old.shop.test] } }
+  secure:
+    <<: *site
+    entrypoint: [python, /www/serve.py]
+    volumes: ["${LAB_FILES}/secure:/www:ro"]
+    networks: { scan: { aliases: [secure.shop.test, shy.shop.test] } }
   next: # not part of the lab: a stranger in a network that has a way out
     <<: *site
     command: ["8000"]
@@ -257,21 +262,46 @@ later database compose up -d --wait postgres
 compose build web scanner >"$work/build.txt" 2>&1 || { tail -50 "$work/build.txt"; exit 1; }
 
 step "starting it"
-mkdir -p "$work/www" "$work/dev" "$work/staging/.git" "$work/shop" "$work/tool" "$work/old/.git"
+mkdir -p "$work/www" "$work/dev" "$work/staging/.git" "$work/shop" "$work/tool" "$work/old/.git" "$work/secure"
 page() { echo "<title>$2</title><h1>$3</h1>${4:-}" >"$work/$1/index.html"; }
 git_folder() { mkdir -p "$work/$1/.git" && printf '[core]\n\trepositoryformatversion = 0\n' >"$work/$1/.git/config"; }
 page www "Lab home" "Lab home" '<a href="http://dev.lab.test:8080/">dev</a>'
 page dev "Lab dev Jenkins" "Development server"
-page shop "Shop" "Shop" '<a href="http://tool.shop.test:8080/">tool</a> <a href="http://old.shop.test:8081/">old</a>'
+page shop "Shop" "Shop" '<a href="http://tool.shop.test:8080/">tool</a> <a href="http://old.shop.test:8081/">old</a>
+    <a href="https://secure.shop.test/">secure</a> <a href="https://shy.shop.test/">shy</a>'
 page tool "Shop Jenkins" "Build server"
 page old "Old shop" "Old shop, do not index"
 git_folder old
+openssl req -x509 -newkey rsa:2048 -nodes -days 40 -subj /CN=secure.shop.test -keyout "$work/secure/key.pem" \
+    -out "$work/secure/cert.pem" 2>/dev/null
+cat >"$work/secure/serve.py" <<'END'
+"""A page over TLS. shy.shop.test only answers who offers ALPN, as browsers and BBOT do and our certificate check doesn't."""
+import socket, ssl, threading
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain('/www/cert.pem', '/www/key.pem')
+def answer(client):
+    with client:
+        client.settimeout(10)
+        try:
+            hello = client.recv(4096, socket.MSG_PEEK)
+            if b'shy.shop.test' in hello and b'http/1.1' not in hello:
+                return
+            with context.wrap_socket(client, server_side=True) as safe:
+                safe.recv(4096)
+                page = b'<title>Safe</title>'
+                safe.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s' % (len(page), page))
+        except OSError:
+            pass
+with socket.create_server(('', 443)) as server:
+    while True:
+        threading.Thread(target=answer, args=(server.accept()[0],), daemon=True).start()
+END
 # Everything a customer gets has to be in the image.
 later image docker run --rm --network none --entrypoint python $project:app -c "
 from importlib import resources
 for path in 'ui/index.html ui/app.js recon/kinds.yml recon/playbooks.yml recon/common_rules.yml scan/presets/full.yml'.split():
     assert resources.files('easm').joinpath(path).is_file(), path"
-later lab compose up -d --no-deps scanner scanner2 www dev shop tool old next
+later lab compose up -d --no-deps scanner scanner2 www dev shop tool old secure next
 must database
 once migrate >"$work/migrate.txt" 2>&1 || { cat "$work/migrate.txt"; exit 1; }
 # The worker would download them. Nothing here talks to the internet.
@@ -402,7 +432,16 @@ first_scan() { # hosts
     expect "the next scan gets a new, empty scanner" renewed $(scanner_of_job)
 }
 lab_scans() { first_scan "{'lab.test', 'dev.lab.test'}"; }
-shop_scans() { first_scan "{'shop.test', 'tool.shop.test', 'old.shop.test'}"; }
+shop_scans() {
+    first_scan "{'shop.test', 'tool.shop.test', 'old.shop.test'}"
+    api GET "$at/services?limit=200" >"$files/services.json"
+    expect "a certificate shows its end" holds "$files/services.json" \
+        "[(r['tls']['state'], r['tls']['not_after'][:2]) for r in it['rows'] if (r['host'], r['port']) == ('secure.shop.test', 443)] == [('read', '20')]"
+    expect "a place that gave none is not read, which isn't the same as not encrypted" holds "$files/services.json" \
+        "{r['host']: r['tls']['state'] for r in it['rows'] if r['host'] in ('shop.test', 'shy.shop.test')} == {'shop.test': 'none', 'shy.shop.test': 'silent'}"
+    api GET "$at/services.csv?cert=unread" >"$files/services.csv"
+    expect "and so in the file" grep -q 'shy.shop.test,443,.*,not read,,,' "$files/services.csv"
+}
 together lab_scans shop_scans
 
 issue_of() { python3 -c "import json, sys; print(next(i['id'] for i in json.load(open(sys.argv[1]))['issues'] if $1))" "$state"; }

@@ -7,7 +7,7 @@ import { cloudSheet } from "./cloud.js";
 import { filterMenu } from "./filters.js";
 import { labelCell, labelName, labelSheet } from "./labels.js";
 import { X, can, link } from "./place.js";
-import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, groupsBy, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
+import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, ends, filtered, fits, groupsBy, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
 import { selection, shown } from "./selection.js";
 import { serviceSheet } from "./service.js";
 import { techName } from "./tech.js";
@@ -19,21 +19,22 @@ import { STRAY, assetForm, shot } from "./views.js";
 const QUICK = [
   ["Exposed", "priority", ["critical", "high", "medium", "low"]],
   ["New", "new", ["yes"]],
-  ["Login pages", "label", [labelName("sign-in")]],
   ["To confirm", "mine", ["unsure", "vendor"]],
   ["Not in your cloud", "cloud", STRAY],
   ["Not a website", "web", ["no"]],
+  ["Certificate ends soon", "cert", ["soon"]],
+  ["Login pages", "label", [labelName("sign-in")]],
 ];
-const WAYS = { number: ["Lowest first", "Highest first"], text: ["A to Z", "Z to A"], time: ["Oldest first", "Newest first"] };
+const WAYS = { number: ["Lowest first", "Highest first"], text: ["A to Z", "Z to A"], time: ["Oldest first", "Newest first"], end: ["Soonest first", "Latest first"] };
 // Name, kind, and the way that is chosen first. The ways of a kind are in the order up, down.
 const SORTS = {
   priority: ["Priority", "number", "down"], name: ["Name and port", "text", "up"], host: ["Host", "text", "up"],
   domain: ["Domain", "text", "up"], ip: ["IP address", "number", "up"], port: ["Port", "number", "up"],
-  title: ["Page title", "text", "up"], status: ["Status", "number", "up"], first: ["First seen", "time", "down"],
+  title: ["Page title", "text", "up"], status: ["Status", "number", "up"], cert: ["Certificate end", "end", "up"], first: ["First seen", "time", "down"],
   last: ["Last seen", "time", "down"],
 };
-const COLUMNS = [["Priority", "c-score", "priority"], ["Picture", "c-shot"], ["Service", "c-name", "name"], ["Labels", "c-labels"], ["Runs on", "c-net", "ip"], ["Technologies", "c-tech"], ["Seen", "c-seen", "last"]];
-const BY = ["tech", "label", "domain", "host"], MORE = ["category", "ip", "network", "port", "status", "issuer", "cname", "title"];
+const COLUMNS = [["Priority", "c-score", "priority"], ["Picture", "c-shot"], ["Service", "c-name", "name"], ["Labels", "c-labels"], ["Runs on", "c-net", "ip"], ["Certificate", "c-cert", "cert"], ["Technologies", "c-tech"], ["Seen", "c-seen", "last"]];
+const BY = ["tech", "label", "domain", "host"], MORE = ["category", "ip", "network", "port", "status", "cert", "issuer", "cname", "title"];
 
 const same = (a, b) => a?.length === b.length && b.every((x) => a.includes(x));
 const other = (way) => (way === "up" ? "down" : "up");
@@ -46,6 +47,7 @@ function line(row, scanned, { open, explain, pick, group = "" }) {
   const at = row.host.includes(":") ? `[${row.host}]` : row.host;
   const below = row.domain && row.host.endsWith(`.${row.domain}`) ? row.host.slice(0, -row.domain.length) : "";
   const more = row.tech.slice(2).map((t) => `${t.name} ${t.version || ""}`.trim());
+  const cert = ends(row);
   const late = scanned && new Date(scanned) - new Date(row.last_seen) > 2 * DAY;
   return h("tr", { onclick: () => open(row, group) },
     pick ? h("td", { class: "c-tick", onclick: (e) => e.stopPropagation() }, h("label", { class: "tick" }, h("input", { type: "checkbox", "data-pick": id(row), "data-key": `tick ${group} ${id(row)}`, "aria-label": `Select ${named(row)}`, onchange: (e) => pick([row], e.target.checked) }))) : null,
@@ -56,6 +58,7 @@ function line(row, scanned, { open, explain, pick, group = "" }) {
       h("div", { class: "sub" }, row.new ? h("b", { class: "mark" }, "New") : null, h("span", { class: row.status >= 500 ? "warn" : row.status ? "" : "soft" }, status(row)), row.title && row.title.toLowerCase() !== status(row).toLowerCase() ? h("span", { class: "soft cut" }, row.title) : null)),
     h("td", { class: "c-labels", "data-label": "Labels" }, labelCell(row, group, (what, key) => explain(row, group, what, key))),
     h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "No address", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, runsAt(row)))),
+    h("td", { class: "c-cert", "data-label": "Certificate" }, h("div", null, h("div", { class: cert.tone }, cert.text), cert.about ? h("div", { class: "soft" }, cert.about) : null)),
     h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, row.tech.length ? row.tech.slice(0, 2).map((t, n) => techName(t, n ? [" ", rest(more)] : null)) : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
     h("td", { class: "c-seen", "data-label": "Seen" }, h("div", null, h("div", { class: late ? "warn" : "" }, date(row.last_seen)), h("div", { class: "soft" }, `Since ${date(row.first_seen)}`))));
 }
@@ -174,8 +177,9 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     for (const { label, name, values, count, button } of quick) {
       button.setAttribute("aria-pressed", String(same(own(name), values)));
       count.textContent = counts[label] ?? "";
-      // Nothing was compared, so a 0 would say more than anybody knows.
-      button.hidden = name === "cloud" && !s.cloud?.sources?.length && !counts[label] && !own(name).length;
+      // Nothing was compared, or no certificate read, so a 0 would say more than anybody knows.
+      const compared = name === "cloud" ? s.cloud?.sources?.length : name === "cert" ? offered("issuer") : true;
+      button.hidden = !compared && !counts[label] && !own(name).length;
     }
     const on = Object.entries(keep.filters).filter(([name, values]) => values?.length && !quick.some((q) => q.name === name && same(values, q.values)));
     if (chipped !== JSON.stringify(on)) { // not each time, or the focus would be lost
@@ -195,7 +199,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     more.setAttribute("aria-pressed", String(rare));
     more.hidden = !rare && !MORE.some(offered);
     const n = answer?.groups?.filter((group) => group.value !== null).length;
-    about.textContent = !n ? "" : `${n === 1 ? `1 ${nameOf(answer.by).toLowerCase()}` : `${n} ${FIELDS[answer.by].many}`}.${answer.cut ? " Those with the most services." : ""}${FIELDS[answer.by].each ? " A service can be in several." : ""}`;
+    about.textContent = !n ? "" : `${n === 1 ? `1 ${FIELDS[answer.by].single || nameOf(answer.by).toLowerCase()}` : `${n} ${FIELDS[answer.by].many}`}.${answer.cut ? " Those with the most services." : ""}${FIELDS[answer.by].each ? " A service can be in several." : ""}`;
     time.textContent = own("first_since").length ? say("first_since", own("first_since")) : "Any time";
     sorted.textContent = SORTS[keep.sort][0] + arrow();
     for (const { label, sort, cell } of heads) {

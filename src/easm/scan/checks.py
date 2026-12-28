@@ -14,6 +14,7 @@ import ipaddress
 import itertools
 import ssl
 
+from ..recon import model
 from ..recon.model import finding
 
 CHECK_SECONDS = 150  # per check; the checks run at the same time
@@ -23,8 +24,7 @@ MAX_SILENT = 0.1  # share of lookalikes nobody knew about that may stay unanswer
 LOOKALIKE = "Lookalike domain "  # then the domain; also how a known finding is read back
 TLS_AT_ONCE = 20
 TLS_SECONDS = 8
-MAX_PLACES = 1000
-MAX_NAMES = 100  # of one certificate, in the facts
+MAX_PLACES, MAX_NAMES = model.MAX_CERTIFICATES, model.MAX_NAMES  # the names are those of one certificate
 EXPIRY_DAYS = 21
 
 # Everyone at these providers gets the same nameservers or addresses, so sharing them proves nothing.
@@ -405,15 +405,15 @@ def certificate_facts(der):
     def name(who):
         found = [str(a.value) for kind in (x509.NameOID.COMMON_NAME, x509.NameOID.ORGANIZATION_NAME)
                  for a in who.get_attributes_for_oid(kind)]
-        return _short(found[0] if found else who.rfc4514_string())
+        return _short(found[0] if found else who.rfc4514_string(), model.MAX_WHO)
 
     try:
         cert = x509.load_der_x509_certificate(der)
-        names = sorted({_short(n.lower(), 253) for n in _names(cert)})
+        names = sorted({_short(n.lower(), model.MAX_HOST) for n in _names(cert)})
         found = {
             "issuer": name(cert.issuer), "subject": name(cert.subject), "names": names[:MAX_NAMES],
-            "not_before": f"{cert.not_valid_before_utc:%Y-%m-%dT%H:%M:%SZ}",
-            "not_after": f"{cert.not_valid_after_utc:%Y-%m-%dT%H:%M:%SZ}",
+            "not_before": model.moment(cert.not_valid_before_utc),
+            "not_after": model.moment(cert.not_valid_after_utc),
             "self_signed": cert.issuer == cert.subject, "sha256": hashlib.sha256(der).hexdigest(),
         }  # fmt: skip
     except ValueError:
