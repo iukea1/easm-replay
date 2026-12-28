@@ -1,7 +1,9 @@
 """What became of each service (host and port), and what changed on it: told anew from the saved scans.
 
-A service that a scan does not show may be gone, or the scan could not see it. Only a scan of the same profile that
-looked there, with the modules that found the service before, tells the two apart. Everything else is "unseen".
+A service that a scan does not show may be gone, or the scan could not see it. Two kinds of scan tell the two apart: one of
+the same profile that looked there, with the modules that found the service before, and one of any profile that found no
+address for the name. Everything else is "unseen". Once such a scan has called a service gone, only a scan that shows it
+again takes that back: the others know nothing better.
 """
 from functools import cached_property
 from typing import NamedTuple
@@ -15,6 +17,7 @@ HERE, UNSEEN, GONE = "here", "unseen", "gone"
 STARTS = ("SEED", "confirmed")  # what a scan is told to look at, by a permission or a person's answer
 # BBOT names the record of DNS as if it were a module.
 RECORDS = frozenset("A AAAA CNAME MX NS SOA TXT SRV PTR host".split())
+DNS_ERRORS = frozenset(("a-error", "aaaa-error"))  # BBOT's tags for a name whose addresses it could not ask for
 NO_RECORD = "No record of what found it"
 
 
@@ -22,7 +25,7 @@ def history(runs, shared=lambda address: False):
     """{(host, port): {
       first_seen, last_seen,
       scan: the last one that showed its port, website or software, or None if only findings name it,
-      seen: "here", "unseen" or "gone", seen_why: why it is "unseen",
+      seen: "here", "unseen" or "gone", seen_why: why it is "unseen", or which scan found it "gone",
       changes: the newest first, [{at, what, before, after, sure}],
       changed_at: when the newest sure one was seen, or None}}
 
@@ -123,9 +126,33 @@ class _Scan:
     def hosts(self):
         return view._hosts(self.snap)
 
+    @cached_property
+    def _answering(self):
+        return {host for host, _ in self.services}
+
+    @cached_property
+    def _resolves(self):
+        """Whether DNS worked: the scan has an address for some name."""
+        return any(map(_has_address, self.snap.hosts.values())) and not self.gap({"dnsresolve"})
+
+    def _bare(self, host):
+        """The scan has the name, but no address for it."""
+        return host in self.snap.hosts and not _has_address(self.snap.hosts[host]) and host not in self._answering
+
+    def unanswered(self, host):
+        return self._bare(host) and not DNS_ERRORS.isdisjoint(self.snap.hosts[host]["tags"])
+
+    def without_address(self, host):
+        """The scan asked for the addresses of the name, and there are none. So nothing can answer there."""
+        return self._bare(host) and self._resolves and not self.unanswered(host) and not self.run.left_out.by(host)
+
 
 def _not_from(name):
     return f"The scan did not start from {name}"
+
+
+def _has_address(row):
+    return any(map(cloud._is_ip, row["ips"]))  # the others are aliases
 
 
 def _module(path):
@@ -146,8 +173,7 @@ class _Story:
         self.first, self.last = {}, {}  # service -> when a scan saw it
         self.shown = {}  # service -> the last _Scan that showed its port, website or software
         self.holders = {}  # profile -> the services that a scan of it was the last to see
-        self.missing = {}  # service -> ("unseen" or "gone", why), as the newest scan that may judge says
-        self.away = set()  # services whose changes say that they are gone
+        self.missing = {}  # service -> ("unseen" or "gone", why)
         self.changes, self.moves = {}, {}  # service -> its changes, host -> those of its addresses
         self.known = {}  # (profile, what) -> {place: the last value that a scan could read}
         self.scans = {}  # profile -> its scans so far
@@ -176,20 +202,27 @@ class _Story:
     # Here or not
 
     def _judge(self, scan, at, profile):
-        for key in self.holders.get(profile, set()) - scan.services:
-            why = self._blind(key, scan)
-            self.missing[key] = (UNSEEN if why else GONE), why
-            if not why and key not in self.away:
-                self.away.add(key)
-                self._log(key, at, "service", HERE, GONE)
+        mine, day = self.holders.setdefault(profile, set()), at[:10]
+        for key in self.last.keys() - scan.services:
+            if self.missing.get(key, (HERE, ""))[0] == GONE:
+                continue
+            if key in self.shown and scan.without_address(key[0]):
+                why = f"The {profile} scan of {day} found no address for {key[0]}"
+            elif key not in mine:
+                continue  # each profile looks differently
+            elif blind := self._blind(key, scan):
+                self.missing[key] = UNSEEN, blind
+                continue
+            else:
+                why = f"Not in the {profile} scan of {day}"
+            self.missing[key] = GONE, why
+            self._log(key, at, "service", HERE, GONE)
         for key in self.missing.keys() & scan.services:
-            del self.missing[key]
-        for key in self.away & scan.services:
-            self.away.remove(key)
-            self._log(key, at, "service", GONE, HERE)
+            if self.missing.pop(key)[0] == GONE:
+                self._log(key, at, "service", GONE, HERE)
         for held in self.holders.values():
             held -= scan.services
-        self.holders.setdefault(profile, set()).update(scan.services)
+        mine.update(scan.services)
 
     def _blind(self, key, scan):
         """Why the scan could not have seen the service, or "" if it would have."""
@@ -197,6 +230,8 @@ class _Story:
             return "Left out as not yours"
         if key not in self.shown:
             return "No scan has seen its port or website"
+        if scan.unanswered(key[0]):
+            return f"DNS gave no answer for {key[0]}"
         shown = self.shown[key]
         why = scan.gap(shown.found_by(key))
         if why or key[0] in scan.hosts:

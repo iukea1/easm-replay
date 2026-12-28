@@ -552,7 +552,7 @@ def service_table(conn):
     row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"], body={"new": True})
     moved = at(-10).isoformat()
     row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10), body={
-        "seen": "gone", "changed_at": moved, "changes": [
+        "seen": "gone", "seen_why": f"Not in the standard scan of {moved[:10]}", "changed_at": moved, "changes": [
             {"at": moved, "what": "service", "before": "here", "after": "gone", "sure": True},
             {"at": at(-30).isoformat(), "what": "software", "before": "nginx 1.2.3", "after": "nginx 1.2.4", "sure": False}]})
     row("lost.everything.example", 8443, "unknown", -10, -10, body={"seen": "unseen", "seen_why": "http failed"})
