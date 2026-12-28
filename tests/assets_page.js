@@ -19,7 +19,7 @@ const mine = (state, more) => ({ state, score: 40, review: false, why: [], tags:
 const asset = (host, about, more) => ({ host, ips: [], ports: [], sites: [], tech: [], open_issues: 0, top_score: 0, new: false, listed: false, path: [], cloud: null, ...DAYS, mine: about, ...more });
 const site = (url, title, code, src = "", redirect = "", server = "") => ({ url, title, status: code, src, redirect, server });
 const SITES = [site("https://www.corp.test/", "Shop", 200, "/shop.jpeg", "/login", "nginx/1.24"), site("http://www.corp.test:443/", "Bad request", 400)];
-const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], seen: "here", seen_why: "", changes: [], changed_at: null, issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, cname: [], redirect: "", server: "", protocols: null, tls: { state: "unknown", why: "no_website", at: null }, ...DAYS, ...more });
+const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], seen: "here", seen_why: "", changes: [], changed_at: null, issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, labels: [], hidden_labels: [], cname: [], redirect: "", server: "", protocols: null, tls: { state: "unknown", why: "no_website", at: null }, ...DAYS, ...more });
 const inDays = (days) => new Date(Date.now() + days * 864e5).toISOString();
 const noon = (days) => { const at = new Date(); return new Date(at.getFullYear(), at.getMonth(), at.getDate() + days, 12).toISOString(); };
 const tls = (more) => ({ state: "read", why: "", at: inDays(-9), host: WWW, port: 443, issuer: "Example CA", subject: WWW, names: Array.from({ length: 12 }, (_, n) => `n${n}.corp.test`), more_names: 20, not_before: "2025-12-01T12:00:00Z", not_after: noon(20), self_signed: false, sha256: "a".repeat(64), ...more });
@@ -27,10 +27,11 @@ const change = (at, what, before, after, sure = true) => ({ at, what, before, af
 const TOLD = [
   change("2026-01-05T00:00:00Z", "status", "404", "200"), change("2026-01-05T00:00:00Z", "software", "nginx 1.14", "nginx 1.24", false), change("2026-01-04T00:00:00Z", "software", "", "PHP 8.1"),
   change("2026-01-04T00:00:00Z", "software", "jQuery 1.8", ""), change("2026-01-03T00:00:00Z", "title", "Old <b>shop</b>", "Shop"), change("2026-01-03T00:00:00Z", "service", "gone", "here"),
-  change("2026-01-02T00:00:00Z", "ips", "192.0.2.7", "192.0.2.1"), change("2026-01-02T00:00:00Z", "issuer", "Seed CA", "Other CA"), change("2026-01-02T00:00:00Z", "fingerprint", "aa", "bb"),
+  change("2026-01-02T00:00:00Z", "ips", "192.0.2.7", "192.0.2.1"), change("2026-01-02T00:00:00Z", "issuer", "Seed CA", "Next CA"), change("2026-01-02T00:00:00Z", "fingerprint", "aa", "bb"),
 ];
 const ROWS = [
-  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, changes: TOLD, tech: [{ name: "nginx", version: "1.24" }], host_tech: [{ name: "openssh", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70, tls: tls(), cname: ["shop.cdn.test", "edge.cdn.test"], protocols: { version: "tls13", versions: ["tls10", "tls13"] } }),
+  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, labels: [{ id: "payments", name: "Payments", why: "The name contains “shop”" }], hidden_labels: [{ id: "public-site", name: "Public site", why: "The name contains “www”" }],
+    changes: TOLD, tech: [{ name: "nginx", category: "server", text: "Serves websites.", version: "1.24" }, { name: "Shelfware", category: "other", text: "", version: "" }], host_tech: [{ name: "openssh", category: "operations", text: "", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70, tls: tls(), cname: ["shop.cdn.test", "edge.cdn.test"], protocols: { version: "tls13", versions: ["tls10", "tls13"] } }),
   service(WWW, 8443, { seen: "unseen", seen_why: "http failed" }), service("plain.corp.test", 80, { tls: { state: "none", why: "", at: inDays(-1) } }),
   service("silent.corp.test", 443, { tls: { state: "silent", why: "no_certificate", at: inDays(-1), before: { at: "2025-12-01T12:00:00Z", not_after: "2025-12-24T12:00:00Z" } } }),
   service("quiet.corp.test", 443, { tls: { state: "silent", why: "no_certificate", at: inDays(-1), before: { at: inDays(-9), not_after: noon(20) } } }), service(SIX, 8080, { seen: "gone", changes: [change("2026-01-02T00:00:00Z", "service", "here", "gone")], cname: null, tls: tls({ self_signed: true, names: [], more_names: undefined, not_after: "2025-12-24T12:00:00Z", at: inDays(-1) }) }), service("gone.corp.test", 22),
@@ -203,16 +204,16 @@ await press("[data-row]", "www.corp.test:443");
 assert.equal(sent.at(-2).path, "/services/www.corp.test/443");
 assert.deepEqual([sent.at(-1).path, sent.at(-1).p.get("sha256")], ["/services", "a".repeat(64)]);
 let text = sheet().textContent;
-for (const part of ["www.corp.test:443", "Shop", "https://www.corp.test/", "200 OK", "http://www.corp.test:443/", "400 Bad request", "192.0.2.1", "AWS, eu-1", "nginx 1.24",
+for (const part of ["www.corp.test:443", "Shop", "https://www.corp.test/", "200 OK", "http://www.corp.test:443/", "400 Bad request", "192.0.2.1", "AWS, eu-1", "nginx 1.24", "Web server", "Serves websites.", "Shelfware", "Payments", "The name contains “shop”", "Public site",
   "On this address", "openssh", "1 open issue", "Exposed .git", "No DMARC", "Verified as yours", "Berlin", "Points at an address nobody holds", "Only shows a parking page.", ":8443", "Admin", "Found through", "First seen",
   "20 days left", "Read 9 days ago", "IssuerExample CA", "n9.corp.test2 more", "20 more names weren't kept", "AcceptsTLS 1.0, TLS 1.3", "Alias ofshop.cdn.test→ edge.cdn.test", "Sends you on to /login", "nginx/1.24", "The same certificate on[2001:db8::7]:8080"])
   assert.ok(text.includes(part), `"${part}" is not in ${text}`);
-assert.ok(!text.includes("Zone transfer") && !/label|history|signed by itself/i.test(text), text);
+assert.ok(!text.includes("Zone transfer") && !/[Hh]istory|signed by itself|Other(?! ports)/.test(text), text);
 assert.equal(sheet().querySelector("img").getAttribute("src"), "/shop.jpeg");
 // What changed, the newest first, each in words. Texts of a page stay texts.
 const log = sheet().querySelectorAll(".log li").map((el) => el.querySelector("span").textContent);
 assert.deepEqual(log, ["Status 404 Not found → 200 OK", "Technology nginx 1.14 → nginx 1.24 Seen once", "Technology PHP 8.1 is new", "Technology jQuery 1.8 is no longer seen", "Page title Old <b>shop</b> → Shop",
-  "Back again", "Address 192.0.2.7 → 192.0.2.1", "Certificate issuer Seed CA → Other CA", "Another certificate"]);
+  "Back again", "Address 192.0.2.7 → 192.0.2.1", "Certificate issuer Seed CA → Next CA", "Another certificate"]);
 assert.ok(!/Gone|Not seen/.test(text));
 assert.ok(!sheet().querySelectorAll("a").some((a) => a.textContent.includes("login"))); // a server's text, not a link
 await press("dialog .row", "[2001:db8::7]:8080", document.body); // the certificate they share
@@ -230,7 +231,7 @@ text = sheet().textContent;
 assert.ok(text.includes("Not seen") && text.includes("http failed") && text.includes("No change seen so far"), text);
 assert.ok(text.includes("No website seen") && text.includes("Not known") && !text.includes("None recognised"), text);
 assert.ok(text.includes("CertificateNot readCertificates are read on") && !text.includes("Alias") && !text.includes("Sends you on"), text);
-assert.ok(!text.includes("On this address"));
+assert.ok(!text.includes("On this address") && text.includes("No label fits."));
 sheet().querySelector("button").focus();
 await draw(); // a refresh replaces the row that was pressed
 await close();
@@ -263,6 +264,16 @@ broken = false;
 await press("dialog button", "Try again", document.body);
 assert.ok(sheet().textContent.includes("Shop"));
 
+// "Not right" and Undo, for all ports of the host. The label keeps its place, and the focus stays.
+const listed = () => sheet().querySelectorAll(".labels li").map((li) => [li.textContent.includes("hidden for all ports of the host"), li.querySelector("button")?.textContent]);
+assert.deepEqual(listed(), [[false, "Not right"], [true, "Undo"]]);
+await press(".labels button", "Undo", sheet());
+assert.deepEqual([sent.at(-1).body, refreshed, listed()], [{ hosts: [WWW], show: ["public-site"] }, 1, [[false, "Not right"], [false, "Not right"]]]);
+assert.ok(document.activeElement === sheet().querySelectorAll(".labels button")[1]);
+await press(".labels button", "Not right", sheet());
+assert.deepEqual([sent.at(-1).body, refreshed, listed()], [{ hosts: [WWW], hide: ["payments"] }, 2, [[true, "Undo"], [false, "Not right"]]]);
+refreshed = 0;
+
 // A tag is saved at once, and the list hears of it
 sheet().querySelector(".tags input").value = "PCI";
 sheet().querySelector(".tags").fire("submit");
@@ -272,6 +283,7 @@ await close();
 await start("viewer");
 await press("[data-row]", "www.corp.test:443");
 assert.ok(sheet().textContent.includes("Berlin") && !sheet().querySelector("form") && !find("button", "Not ours", sheet()));
+assert.deepEqual(listed(), [[false, undefined], [true, undefined]]);
 await close();
 
 // ---- the pictures ----

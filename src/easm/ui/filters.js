@@ -1,8 +1,6 @@
 // The filter menu: first the filters, then the values of one, with how many services each would leave.
 
-import { get } from "./api.js";
-import { X } from "./place.js";
-import { FIELDS, GROUPS, keep, latest, like, nameOf, query, words } from "./search.js";
+import { FIELDS, GROUPS, groupsBy, keep, latest, like, nameOf, words } from "./search.js";
 import { fill, h, icon, menu, plural } from "./ui.js";
 
 // `own` gives the chosen values of a filter, `only` chooses them, and `offered` says whether there is anything to choose.
@@ -26,20 +24,21 @@ export function filterMenu(target, button, { own, only, offered }) {
     fill(pane, h("div", { class: "back" }, h("button", { onclick: allFields }, icon("chevron"), "All filters"), h("b", null, nameOf(name))), finder, values,
       h("div", { class: "foot" }, left, h("button", { class: "link", onclick: () => own(name).length && (only(name, []), valuesOf(name)) }, "Clear"), h("button", { class: "btn small main", "data-done": "", onclick: () => button.focus() }, "Done")));
     first();
-    let groups;
+    let groups, spelled;
+    const before = own(name);
     try {
-      const asked = query({ q: keep.q, filters: { ...keep.filters, [name]: [] } });
-      ({ groups } = await get(`${X(target)}/services/groups?by=${name}&${asked}`, stop));
+      ({ groups, chosen: spelled } = await groupsBy(target, name, { ...keep.filters, [name]: [] }, stop));
     } catch (e) {
       return fill(values, h("p", { class: "soft" }, e.message));
     }
     const found = groups.map(({ value, count }) => [value || "", count]), fixed = Object.keys(FIELDS[name].values || {}), at = ([value]) => (value ? (fixed.indexOf(value) + 1 || fixed.length + 1) : Infinity);
-    for (const value of own(name)) if (!found.some(([v]) => like(v, value))) found.push([value, 0]);
+    const mine = () => own(name).map((v) => spelled[before.indexOf(v)] ?? v); // as the groups spell them
+    for (const value of mine()) if (!found.some(([v]) => like(v, value))) found.push([value, 0]);
     found.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
     const paint = (text = "") => {
       const fit = found.filter(([value]) => words(name, value).toLowerCase().includes(text.trim().toLowerCase()));
       fill(values, fit.map(([value, count]) => h("label", { class: "tick" },
-        h("input", { type: "checkbox", checked: own(name).some((v) => like(v, value)), onchange: (e) => only(name, [...own(name).filter((v) => !like(v, value)), ...(e.target.checked ? [value] : [])]) }),
+        h("input", { type: "checkbox", checked: mine().some((v) => like(v, value)), onchange: (e) => only(name, [...mine().filter((v) => !like(v, value)), ...(e.target.checked ? [value] : [])]) }),
         h("span", { class: "grow" }, words(name, value)), h("span", { class: "soft num" }, count))),
       fit.length ? null : h("p", { class: "soft" }, text ? "No match" : "Nothing to choose here."),
       groups.length < GROUPS ? null : h("p", { class: "soft" }, `These are the ${GROUPS} most frequent. The search finds the others too.`));

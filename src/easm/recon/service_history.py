@@ -6,7 +6,7 @@ looked there, with the modules that found the service before, tells the two apar
 from functools import cached_property
 from typing import NamedTuple
 
-from . import cloud, model, view
+from . import cloud, model, technology, view
 from .health import broke
 from .register import ALWAYS_ON
 
@@ -36,14 +36,14 @@ def history(runs, shared=lambda address: False):
 
 
 def software(snap, ports=None):
-    """{(host, port or None): {(name, version)}} of one scan. ports: {address of a page: its port}, to read each once."""
+    """{(host, port or None): {(name, version, CPE)}} of one scan, as it told them. ports: {address of a page: its port}, to read each once."""
     found, ports = {}, {} if ports is None else ports
     for tech in snap.tech:
         port, url = tech["port"], tech["url"]
         if url and (port := ports.get(url)) is None:
             # The address of the page says the port. Not urlsplit again: an origin with IPv6 has no brackets.
             port = ports[url] = int(model.origin(url).rpartition(":")[2])
-        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"]))
+        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"], tech["cpe"]))
     return found
 
 
@@ -65,7 +65,8 @@ class _Scan:
         """The modules that found the port and the website of a service. "" stands for one that nobody wrote down."""
         if key in self.rows:
             return {_module(row["path"]) for row in self.rows[key]}
-        return {module for name, _ in self.software[key] for module in self.recognised_by(key, name.lower())}
+        return {module for name, _, cpe in self.software[key]
+                for module in self.recognised_by(key, _proper(name, cpe).lower())}
 
     def paths(self, key):
         """How the scan got to a service: the steps before it, for its port and each website."""
@@ -94,10 +95,10 @@ class _Scan:
         return self.gap({"dnsresolve" if step["module"] in RECORDS else step["module"] for step in path} - {"", *STARTS})
 
     def recognised_by(self, key, software):
-        """The modules that recognised some software, in lower case, on a service."""
+        """The modules that recognised some software, by its proper name in lower case, on a service."""
         places = [f"{scheme}://{key[0]}:{key[1]}" for scheme in ("http", "https")]
-        paths = [self.snap.tech_paths.get((place, name, version)) for name, version in self.software[key]
-                 if name.lower() == software for place in places]
+        paths = [self.snap.tech_paths.get((place, name, version)) for name, version, cpe in self.software[key]
+                 if _proper(name, cpe).lower() == software for place in places]
         return {path[-1]["module"] for path in paths if path} or {""}
 
     @cached_property
@@ -122,6 +123,11 @@ class _Scan:
     @cached_property
     def hosts(self):
         return view._hosts(self.snap)
+
+
+def _proper(name, cpe):
+    """One name for all spellings of a product, or another scanner would look like another server."""
+    return technology.about(name, cpe)["name"]
 
 
 def _not_from(name):
@@ -269,9 +275,10 @@ class _Story:
             if old and old[0] == names and old[2] and not waiting:
                 continue  # nearly always
             versions = {}
-            for name, version in sorted(names):
-                versions.setdefault(name.lower(), (name, []))[1].extend([version] if version else [])
-            found = {name: _Software(spelled, ", ".join(known), scan) for name, (spelled, known) in versions.items()}
+            for name, version, cpe in sorted(names):
+                spelled = _proper(name, cpe)
+                versions.setdefault(spelled.lower(), (spelled, set()))[1].update([version] if version else [])
+            found = {name: _Software(spelled, ", ".join(sorted(known)), scan) for name, (spelled, known) in versions.items()}
             told = True
             if old:
                 found, told = self._software_now(key, old[1], found, waiting or {}, scan)

@@ -71,6 +71,15 @@ export async function load(target, { from = 0, most = PAGE, filters = keep.filte
   return { from, rows, total: page.total, hosts: page.hosts, scanned: page.scanned };
 }
 
+// The groups of the services that fit, and the values that were chosen of this filter as the groups spell them: a saved
+// view may say httpd.
+export function groupsBy(target, by, filters, stop) {
+  const asked = query({ q: keep.q, filters });
+  asked.set("by", by);
+  for (const value of keep.filters[by] || []) asked.append("chosen", value);
+  return get(`${X(target)}/services/groups?${asked}`, stop);
+}
+
 // The hosts of some services, because tags and answers are for hosts
 export function hostsOf(rows) {
   const hosts = [...new Set(rows.map((row) => row.host))];
@@ -98,6 +107,12 @@ const NETWORKS = { aws: "AWS", google: "Google Cloud", azure: "Azure", cloudflar
 const ANSWERS = { 200: "OK", 201: "Created", 204: "No content", 301: "Moved", 302: "Found", 303: "See other", 307: "Moved for now", 308: "Moved", 400: "Bad request", 401: "Sign-in needed", 403: "Forbidden", 404: "Not found", 405: "Method not allowed", 410: "Gone", 429: "Too many requests", 500: "Server error", 501: "Not supported", 502: "Bad gateway", 503: "Unavailable", 504: "Gateway timeout" };
 const CLASSES = { 2: "OK", 3: "Moved", 4: "Refused", 5: "Server error" };
 
+// The types of recon/technologies.yml. The rest has a type that nobody described.
+const TYPES = {
+  server: "Web server", proxy: "Proxy or load balancer", cdn: "Content delivery", cloud: "Cloud or hosting", language: "Programming language", framework: "Framework for web applications", library: "Code library", cms: "Website editor or wiki",
+  shop: "Shop or payments", database: "Database", analytics: "Statistics and errors", security: "Security", "sign-in": "Sign-in", mail: "Mail", operations: "System or tool for operations", other: "Other",
+};
+
 // What one can filter by, in the order of the menu. `values` are those with words of their own, in their order.
 export const FIELDS = {
   priority: { name: "Priority", none: "Nothing open", values: { critical: "Critical, 80 and up", high: "High, 60 to 79", medium: "Medium, 35 to 59", low: "Low, below 35" } },
@@ -105,7 +120,7 @@ export const FIELDS = {
   label: { name: "Label", many: "labels", none: "No label", each: true },
   tag: { name: "Tag", none: "No tag", each: true },
   tech: { name: "Technology", many: "technologies", none: "No technology seen", each: true },
-  category: { name: "Technology type", none: "No type known", each: true },
+  category: { name: "Technology type", many: "technology types", none: "No technology seen", each: true, values: TYPES },
   port: { name: "Port", many: "ports" },
   domain: { name: "Domain", many: "domains", none: "No domain" },
   host: { name: "Host", many: "hosts" },

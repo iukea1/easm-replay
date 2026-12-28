@@ -126,6 +126,14 @@ export function strip(el, chosen) {
   chosen?.scrollIntoView({ block: "nearest", inline: "center" });
 }
 
+// "+3" for what there is no room for, with the rest as its tip
+export function rest(items) {
+  if (!items.length) return null;
+  const more = h("span", { class: "soft" }, `+${items.length}`);
+  tip(more, items.join(", "));
+  return more;
+}
+
 // ---- feedback ----
 
 export function toast(text, kind = "") {

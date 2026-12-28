@@ -18,7 +18,7 @@ import support  # noqa: E402  it reads the address when it is imported
 import psycopg  # noqa: E402
 
 from easm import db, services, state, targets  # noqa: E402
-from easm.recon import exports, model, register, view  # noqa: E402
+from easm.recon import exports, model, register, technology, view  # noqa: E402
 from easm.recon import services as recon_services  # noqa: E402
 from test_recon_view import workspace  # noqa: E402
 
@@ -33,7 +33,8 @@ def row(n):
     host, port = f"host{n // 2}.shop{n % 90}.corp.test", (443, 80, 22, 8443)[n % 4]
     url = f"https://{host}:{port}/" if n % 4 != 2 else ""
     site = {"url": url, "title": f"Page {n % 700} of the shop", "status": (200, 301, 404, 503)[n // 4 % 4], "src": ""}
-    tech = [{"name": SOFTWARE[(n + i) % 8], "version": f"{n % 9}.{i}"} for i in range(n % 5)]
+    tech = [{**technology.about(raw), "version": f"{n % 9}.{i}", "raw": [raw]}
+            for i in range(n % 5) for raw in [SOFTWARE[(n + i) % 8].lower()]]
     ip = f"10.{n >> 16}.{n >> 8 & 255}.{n & 255}"
     issues = [{"id": f"{n:020}-{i}", "title": "A page asks for a password without encryption", "severity": "HIGH",
                "score": 70 - i} for i in range(n % 3)]
@@ -45,8 +46,8 @@ def row(n):
         "mine": "confirmed", "tags": ["Berlin"] if n % 6 == 0 else [], "cloud": "missing", "new": n % 50 == 0,
         "first_seen": "2026-01-11T00:00:00Z", "last_seen": "2026-01-12T00:00:00Z", "redirect": "", "server": "", "seen": "here",
         "tls": {"state": "read", "why": "", "at": "2026-01-12T00:00:00Z", "not_after": f"2027-{n % 12 + 1:02}-01T00:00:00Z",
-                "issuer": f"CA {n % 5}", "sha256": f"{n:064}", "self_signed": n % 40 == 0}, "protocols": None, "labels": ["Login"] * (n % 2),
-        "cname": [f"c{n % 300}.cdn.test"] if n % 3 else [], "categories": ["web"],
+                "issuer": f"CA {n % 5}", "sha256": f"{n:064}", "self_signed": n % 40 == 0}, "protocols": None, "labels": [{"id": "sign-in", "name": "Sign-in", "why": "x"}] * (n % 2),
+        "cname": [f"c{n % 300}.cdn.test"] if n % 3 else [], "categories": sorted({each["category"] for each in tech}),
         "changes": [{"at": f"2026-01-{day + 1:02}T00:00:00Z", "what": "title", "before": f"Page {day}", "after": "Shop",
                      "sure": True} for day in reversed(range(n % 21))],
     }  # fmt: skip

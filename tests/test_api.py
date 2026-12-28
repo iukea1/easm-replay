@@ -280,7 +280,50 @@ class Services(ApiCase):
         self.assertEqual({one.lower(), two.lower()} - set().union(*names), set())
         within = self.get(self.real + "/services/groups", params={"by": "tech", "tech": ""})["groups"]
         self.assertEqual([g["value"] for g in within], [None])
+        # In the order asked, in the spelling of the groups. They don't filter.
+        spelled = self.get(self.real + "/services/groups", params={"by": "tech", "chosen": ["httpd", "", "made up"]})
+        self.assertEqual(spelled, {"groups": groups, "chosen": ["Apache HTTP Server", "", "made up"]})
+        tags = self.get(self.real + "/services/groups", params={"by": "tag", "chosen": "httpd"})
+        self.assertEqual(tags["chosen"], ["httpd"])
         self.assertEqual(self.rows("q="), self.rows())
+
+    def test_not_right_hides_a_label_on_all_ports_of_the_host(self):
+        host, other = "staging.hide.example", "test.hide.example"
+        path = self.scanned("hide", *(seed.event("OPEN_TCP_PORT", f"{name}:{port}", port=port, host=name)
+                                      for name, port in ((host, 22), (host, 8443), (other, 8443))))
+
+        permission = {**PERMISSION, "targets": ["hide.example"]}
+        self.ok(self.owner.put(path + "/permission", json={"permission": permission}))
+
+        def shown():
+            return {(r["host"], r["port"]): ([x["name"] for x in r["labels"]], [x["id"] for x in r["hidden_labels"]])
+                    for r in self.rows(path=path)}
+
+        before = shown()
+        self.assertEqual(before, {(host, 22): (["Remote access", "Test or old"], []), (host, 8443): (["Test or old"], []),
+                                  (other, 8443): (["Test or old"], [])})
+        viewer = self.person(self.tenant, "viewer")
+        for body in ({"hide": ["test-or-old"]}, {"show": ["test-or-old"]}):
+            self.assertRefused(viewer.post(path + "/assets", json={"hosts": [host], **body}), 403, "forbidden")
+        self.assertEqual(shown(), before)
+        self.refused(path + "/assets", {"hosts": [host], "hide": ["made-up"]}, "there is no label")
+
+        for body in ({"hide": ["test-or-old"]}, {"show": ["test-or-old"]}):  # or the log would tell what didn't happen
+            self.refused(path + "/assets", {"hosts": [host], "forget": True, **body}, "forget")
+        self.assertFalse([e for e in self.get(self.base + "/audit")["entries"]
+                          if e["action"] == "assets_marked" and e["detail"].get("hosts") == [host]])
+
+        self.ok(self.person(self.tenant, "analyst").post(path + "/assets", json={"hosts": [host], "hide": ["test-or-old"]}))
+        self.assertEqual(shown(), {(host, 22): (["Remote access"], ["test-or-old"]), (host, 8443): ([], ["test-or-old"]),
+                                   (other, 8443): (["Test or old"], [])})
+        self.assertEqual([r["host"] for r in self.rows("label=Test or old", path)], [other])
+        self.post(path + "/assets", {"hosts": [host], "add": ["Berlin"]})  # another marking leaves it hidden
+        self.assertEqual(shown()[host, 8443], ([], ["test-or-old"]))
+        self.post(path + "/assets", {"hosts": [host], "show": ["test-or-old"]})
+        self.assertEqual(shown(), before)
+        log = [e["detail"] for e in self.get(self.base + "/audit")["entries"] if e["action"] == "assets_marked"]
+        self.assertEqual([(d["hosts"], d["hide"], d["show"]) for d in log[:3]],
+                         [([host], None, ["test-or-old"]), ([host], None, None), ([host], ["test-or-old"], None)])
 
     def test_what_there_is_to_filter_by(self):
         found = self.get(self.real + "/services/known")
@@ -317,7 +360,7 @@ class Services(ApiCase):
         self.post(self.base + "/targets", {"id": "empty"}, 201)  # and has no permission
         path = self.base + "/targets/empty"
         self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "hosts": 0, "scanned": None})
-        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": []})
+        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": [], "chosen": []})
         self.assertEqual(self.get(path + "/services/known"), {"total": 0, "groups": []})
         self.assertEqual(self.csv(path=path)[1], [])
 
@@ -350,7 +393,7 @@ class Services(ApiCase):
         self.scan("moved", seed.at(hours=1))
         found = self.get(path + "/services")
         self.assertEqual((found["rows"], found["total"], found["hosts"]), ([], 0, 0))
-        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": []})
+        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": [], "chosen": []})
         self.assertEqual(self.get(path + "/services/known"), {"total": 0, "groups": []})
         self.assertEqual(self.csv(path=path)[1], [])
         row, = self.rows("gone=yes", path)
@@ -565,10 +608,15 @@ class Changing(ApiCase):
         self.assertEqual((marked[host]["state"], marked[host]["tags"]), ("confirmed", ["Berlin"]))
         self.assertEqual(self.post(self.real + "/assets", {"hosts": [host], "forget": True})[host]["tags"], [])
         self.refused(self.real + "/assets", {"hosts": []}, "name at least one asset")
+        self.admin.execute("""UPDATE easm.target_records SET body=body || '{"bramblelabs.example": {"hidden": ["mail"]}}' """
+                           "WHERE tenant=%s AND target=%s AND kind='assets'", (self.tenant, REAL))
         related = self.post(self.real + "/domains", {"domain": "bramblelabs.example", "ours": False})
         self.assertNotIn("bramblelabs.example", [d["domain"] for d in related["domains"]])
         related = self.post(self.real + "/domains", {"domain": "BrambleLabs.example.", "ours": True})
         self.assertIn("bramblelabs.example", [d["domain"] for d in related["domains"]])
+        [said] = self.admin.execute("SELECT body->'bramblelabs.example' FROM easm.target_records WHERE tenant=%s AND "
+                                    "target=%s AND kind='assets'", (self.tenant, REAL)).fetchone()
+        self.assertEqual(said, {"hidden": ["mail"]})  # a decision about a domain tracks nothing
         companies = self.real + "/companies"
         for body in ({"action": "enter", "name": "Kite", "domains": "kite.example"},
                      {"action": "import", "list": "company,domains\nKite,kite.example\n"}):

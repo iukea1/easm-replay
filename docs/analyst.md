@@ -23,6 +23,10 @@ For an owned target, a score of 70 out of 100 or higher verifies the asset autom
 
 Open a row to see its picture, all websites on the port, where they send visitors, the certificate with its names and the other services that show the same one, the names the host is an alias of, software, open issues, the evidence of ownership, tags, how the host was found and its other ports. An issue that belongs to the host and not to a port is listed apart. A tag or an answer is for the whole host. "No website seen" and "Not known" mean that no scan saw any. They don't mean that there is none.
 
+**Labels** such as *Sign-in*, *Database* or *Test or old* come from plain rules about the name, the port, the page and the software. Point at one or press it to read why it is there. Analysts and higher roles can press **Not right**, which hides the label for all ports of the host, also after later scans. **Undo** beside it brings it back, and so does the drawer of the service. Tags are your own and have an outline. Rules for owners and alerts go by tags only, never by labels.
+
+Each technology in the drawer says which type it has and what it does, if we know it. **Login pages** filters by the label *Sign-in*. Under **More** you can group by technology type.
+
 **Any time** narrows the list to services first seen, changed or last seen in the last 7, 30 or 90 days.
 
 **Screenshots** shows the pictures of the services that fit the search and filters of the inventory.
