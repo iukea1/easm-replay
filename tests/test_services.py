@@ -27,8 +27,19 @@ def row(name, port, **changes):
         "host": name, "port": port, "domain": "corp.test", "ips": [], "network": None, "url": "", "title": "",
         "status": None, "src": "", "sites": [], "tech": [], "host_tech": [], "issues": [], "score": 0,
         "mine": "unsure", "tags": [], "cloud": None, "first_seen": "2026-01-11T00:00:00Z",
-        "last_seen": "2026-01-12T00:00:00Z", "new": False, **changes,
+        "last_seen": "2026-01-12T00:00:00Z", "new": False, "cname": [], "redirect": "", "server": "",
+        "tls": {"state": "unknown", "why": "no_scan", "at": None}, "protocols": None, **changes,
     }  # fmt: skip
+
+
+def read(days=80, **facts):
+    """`tls` of a row whose certificate was read and ends in so many days."""
+    return {"tls": {"state": "read", "why": "", "at": "2026-01-12T00:00:00Z", "not_after": in_days(days), "issuer": "Example CA",
+                    "sha256": "a" * 64, "self_signed": False, **facts}}
+
+
+def unread(state):
+    return {"tls": {"state": state, "why": "", "at": "2026-01-12T00:00:00Z"}}
 
 
 class Columns(unittest.TestCase):
@@ -54,9 +65,25 @@ class Columns(unittest.TestCase):
         found = services.columns(row("a.corp.test", 22))
         self.assertEqual((found["present"], found["tls_state"], found["cname"], found["labels"], found["changed_at"]),
                          (True, "unknown", [], [], None))
-        found = services.columns(row("a.corp.test", 22, seen="gone", tls_state="read", cname=["b.test"]))
+        found = services.columns(row("a.corp.test", 22, seen="gone", cname=["b.test"], **read()))
         self.assertEqual((found["present"], found["tls_state"], found["cname"]), (False, "read", ["b.test"]))
         self.assertTrue(services.columns(row("a.corp.test", 22, seen="unseen"))["present"])
+
+    def test_aliases_and_issuers_are_found_by_plain_words(self):
+        found = services.columns(row("a.corp.test", 443, cname=["Shop.cdn.test", "edge.cdn.test"], **read(issuer="Example CA", sha256="b" * 64)))
+        self.assertEqual((found["cname"], found["tls_state"], found["tls_issuer"], found["tls_sha256"], found["tls_self_signed"]),
+                         (["Shop.cdn.test", "edge.cdn.test"], "read", "Example CA", "b" * 64, False))
+        self.assertEqual(found["search"], "a.corp.test shop.cdn.test edge.cdn.test example ca")
+        unknown = services.columns(row("a.corp.test", 443, cname=None, **unread("silent")))  # aliases without an order
+        self.assertEqual((unknown["cname"], unknown["tls_state"], unknown["tls_not_after"], unknown["tls_self_signed"], unknown["search"]),
+                         ([], "silent", None, None, "a.corp.test"))
+
+    def test_a_table_for_people_tells_not_read_from_not_encrypted(self):
+        end = read(-3)
+        rows = [row("a.corp.test", 443, **end), *(row("b.corp.test", 443, **unread(state)) for state in ("silent", "unknown", "none"))]
+        found = list(csv.DictReader(io.StringIO(exports.services_csv(rows).removeprefix("\ufeff"))))
+        self.assertEqual([(r["certificate"], r["certificate_ends"], r["certificate_issuer"]) for r in found],
+                         [("read", end["tls"]["not_after"], "Example CA"), ("not read", "", ""), ("not read", "", ""), ("not encrypted", "", "")])
 
 
 class Saving(Case):
@@ -257,8 +284,7 @@ class Finding(Case):
                    ("tech:none", []), ("-title:none", [A, B, C]), ("https://nowhere.test", []))
 
     def test_without_also_finds_what_has_no_value(self):
-        self.three({"network": runs_at("aws"), "cloud": "missing", "tls_state": "read", "tls_not_after": in_days(-1),
-                    "tls_issuer": "Example CA", "cname": ["x.cdn.test"], "ips": ["192.0.2.7"]}, {}, {})
+        self.three({"network": runs_at("aws"), "cloud": "missing", **read(-1), "cname": ["x.cdn.test"], "ips": ["192.0.2.7"]}, {}, {})
         self.check("q", *((f"-{word}", [B, C]) for word in ("network:AWS", "net:aws", "cloud:missing", "cert:ended",
                                                            "certificate:ended", "issuer:example", "cname:cdn", "ip:192.0.2.0/24")))
         self.check("q", *((word, [A]) for word in ("network:AWS", "net:aws", "cloud:missing", "cert:ended",
@@ -284,7 +310,7 @@ class Finding(Case):
         self.check("q", ("ip:2001:db8::/32", [A]), ("2001:db8::7", [A]), ("ip:2001:db8::7", [A]))
 
     def test_exact_values_without_regard_to_case(self):
-        self.three({"title": "Our Shop", "network": runs_at("aws"), "tls_issuer": "Example CA", "cname": ["x.cdn.test", "Y.cdn.test"],
+        self.three({"title": "Our Shop", "network": runs_at("aws"), **read(), "cname": ["x.cdn.test", "Y.cdn.test"],
                     "tech": software("PHP 8.1"), "categories": ["language"], "labels": ["Login"], "tags": ["Berlin"],
                     "domain": "one.test", "cloud": "missing", "mine": "confirmed"},
                    {"title": "Shop"}, {"domain": "", "title": "ΟΔΟΣ İ"})
@@ -311,8 +337,8 @@ class Finding(Case):
 
     def test_an_empty_text_is_no_value(self):
         empty = {name: [""] for name in ("tags", "labels", "categories", "cname")}
-        self.three({**empty, "tech": software(""), "network": runs_at(""), "tls_issuer": "", "cloud": "", "mine": ""},
-                   {**{name: ["", "x"] for name in empty}, "tech": software("", "x"), "network": runs_at("x"), "tls_issuer": "x",
+        self.three({**empty, "tech": software(""), "network": runs_at(""), **read(issuer=""), "cloud": "", "mine": ""},
+                   {**{name: ["", "x"] for name in empty}, "tech": software("", "x"), "network": runs_at("x"), **read(issuer="x"),
                     "cloud": "x", "mine": "x"}, {"mine": "x"})
         for name in ("tag", "label", "category", "cname", "tech", "network", "issuer", "cloud"):
             self.check(name, ("", [A, C]), ("x", [B]))
@@ -332,18 +358,39 @@ class Finding(Case):
         self.check("port", ("22", [ssh]), (22, [ssh]), ("9" * 40, []), ("none", []))
 
     def test_certificates(self):
-        read = {"tls_state": "read", "tls_self_signed": False}
         self.keep(*(row(f"{name}.corp.test", 443, **more) for name, more in {
-            "ended": {**read, "tls_not_after": in_days(-1)}, "soon": {**read, "tls_not_after": in_days(29)},
-            "later": {**read, "tls_not_after": in_days(31), "tls_self_signed": True},
-            "plain": {"tls_state": "none"}, "silent": {"tls_state": "silent", "tls_not_after": in_days(-1)},
-            "unknown": {"tls_not_after": in_days(1)}, "old": {"tls_state": "none", "tls_not_after": in_days(99)},
+            "ended": read(-1), "soon": read(29), "later": read(31, self_signed=True),
+            "plain": unread("none"), "silent": unread("silent"), "unknown": unread("unknown"),
         }.items()))
         for value, wanted in (("ended", ["ended"]), ("soon", ["soon"]), ("later", ["later"]), ("self", ["later"]),
-                              ("plain", ["old", "plain"]), ("unread", ["silent", "unknown"]),
-                              ("none", ["old", "plain"]), ("", ["old", "plain"]),
+                              ("plain", ["plain"]), ("unread", ["silent", "unknown"]), ("none", ["plain"]), ("", ["plain"]),
                               (["ended", "soon"], ["ended", "soon"])):
             self.check("cert", (value, [f"{name}.corp.test:443" for name in wanted]))
+        self.assertEqual({(value, count) for value, count, _ in self.groups("cert")},
+                         {("ended", 1), ("soon", 1), ("later", 1), ("self", 1), ("plain", 1), ("unread", 2)})
+
+    def test_the_border_of_30_days(self):
+        self.three(read(), read(), read())
+        with self.conn.transaction():  # in which now() stands still
+            for name, left in (("a", "30 days"), ("b", "30 days 1 microsecond"), ("c", "0")):
+                self.conn.execute("UPDATE services SET tls_not_after=now() + %s::interval WHERE tenant=%s AND host=%s",
+                                  (left, self.t, f"{name}.corp.test"))
+            self.check("cert", ("soon", [A, C]), ("later", [B]), ("ended", []))
+            self.assertEqual(self.groups("cert"), [("soon", 2, 0), ("later", 1, 0)])
+
+    def test_a_certificate_comes_nearer_to_its_end_without_a_new_row(self):
+        """The day of the request counts. No row is written because a day has passed."""
+        rows = [row("a.corp.test", 443, **read(31)), row("b.corp.test", 443, **read(29))]
+        services.save(self.conn, self.t, "corp", rows)
+        self.assertEqual((self.hosts(cert="soon"), self.hosts(cert="later")), ([B], [A]))
+        # The clock of PostgreSQL can't be set, so two days pass by moving the one column that the filter reads.
+        self.conn.execute("UPDATE services SET tls_not_after=tls_not_after - interval '2 days' WHERE tenant=%s", (self.t,))
+        self.assertEqual(self.hosts(cert="soon"), [A, B])
+        self.assertEqual([g[:2] for g in self.groups("cert")], [("soon", 2)])
+
+    def test_services_with_the_same_certificate(self):
+        self.three(read(sha256="a" * 64), read(sha256="b" * 64), read(sha256="a" * 64))
+        self.check("sha256", ("a" * 64, [A, C]), ("a" * 63, []))
 
     def test_yes_and_no(self):
         self.three({"url": "https://a.corp.test/", "src": "/a.jpeg", "new": True}, {}, {})
@@ -428,11 +475,11 @@ class Finding(Case):
 
     def test_each_sort_and_its_usual_way(self):
         self.three({"score": 5, "title": "b", "status": 404, "ips": ["198.51.100.1"], "domain": "x.test",
-                    "tls_not_after": in_days(1), "first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-01-02T00:00:00Z"},
+                    **read(1), "first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-01-02T00:00:00Z"},
                    {"score": 70, "title": "A", "status": 200, "ips": ["9.9.9.9"], "domain": "w.test",
-                    "tls_not_after": in_days(9), "first_seen": "2026-01-03T00:00:00Z", "last_seen": "2026-01-03T00:00:00Z"},
+                    **read(9), "first_seen": "2026-01-03T00:00:00Z", "last_seen": "2026-01-03T00:00:00Z"},
                    {"score": 5, "title": "c", "status": 500, "ips": ["2001:db8::1"], "domain": "y.test",
-                    "tls_not_after": in_days(5), "first_seen": "2026-01-02T00:00:00Z", "last_seen": "2026-01-04T00:00:00Z"})
+                    **read(5), "first_seen": "2026-01-02T00:00:00Z", "last_seen": "2026-01-04T00:00:00Z"})
         wanted = {"priority": (B, A, C), "name": (A, B, C), "host": (A, B, C), "domain": (B, A, C), "ip": (B, A, C),
                   "port": (A, B, C), "title": (B, A, C), "status": (B, A, C), "cert": (A, C, B), "first": (B, C, A),
                   "last": (C, B, A)}
@@ -452,8 +499,8 @@ class Finding(Case):
         self.assertEqual(self.hosts(sort="host", way="down"), ["b.corp.test:22", "a.corp.test:80", A])
 
     def test_empty_values_come_last_both_ways(self):
-        self.three({}, {"status": 200, "title": "b", "ips": ["192.0.2.1"], "tls_not_after": in_days(1)},
-                   {"status": 404, "title": "c", "ips": ["192.0.2.2"], "tls_not_after": in_days(2)})
+        self.three({}, {"status": 200, "title": "b", "ips": ["192.0.2.1"], **read(1)},
+                   {"status": 404, "title": "c", "ips": ["192.0.2.2"], **read(2)})
         for sort in ("status", "title", "ip", "cert"):
             with self.subTest(sort):
                 self.assertEqual(self.hosts(sort=sort, way="up"), [B, C, A])
@@ -484,10 +531,10 @@ class Finding(Case):
         self.assertEqual(services.known(self.conn, self.t, "corp"), {"total": 0, "groups": []})
         self.keep(row("a.corp.test", 22, domain="", mine=""), row("b.corp.test", 443, domain="", tags=[""]))
         found = services.known(self.conn, self.t, "corp")
-        self.assertEqual((found["total"], set(found["groups"])), (2, {"host", "port", "mine", "web"}))
-        self.keep(row("a.corp.test", 443, score=1, labels=["Login"], tls_issuer="CA", ips=["192.0.2.1"], tags=["x"]))
+        self.assertEqual((found["total"], set(found["groups"])), (2, {"host", "port", "mine", "web", "cert"}))
+        self.keep(row("a.corp.test", 443, score=1, labels=["Login"], **read(), ips=["192.0.2.1"], tags=["x"]))
         self.assertEqual(set(services.known(self.conn, self.t, "corp")["groups"]),
-                         {"host", "port", "domain", "mine", "web", "priority", "label", "issuer", "ip", "tag"})
+                         {"host", "port", "domain", "mine", "web", "cert", "priority", "label", "issuer", "ip", "tag"})
         other, conn = self.tenant()
         self.assertEqual(services.known(conn, other, "corp"), {"total": 0, "groups": []})
         self.assertEqual(services.known(self.conn, other, "corp"), {"total": 0, "groups": []})
@@ -508,10 +555,11 @@ class Finding(Case):
             tech=some(n, 5, software("PHP 8.1", "PHP 8.2", f"T{n % 3}"), []), categories=some(n, 4, ["web", "language"], []),
             labels=some(n, 3, ["Login", "login", f"L{n % 2}"], []), tags=some(n, 3, ["Berlin"], []),
             cname=some(n, 6, ["x.cdn.test", f"Y{n % 2}.cdn.test"], []), cloud=some(n, 4, "missing", None),
-            mine=some(n, 5, ("confirmed", "unsure")[n % 2], ""), url=some(n, 3, f"https://h{n}.corp.test/", ""), tls_issuer=some(n, 4, ("CA", "ca", "Other")[n % 3], None),
+            mine=some(n, 5, ("confirmed", "unsure")[n % 2], ""), url=some(n, 3, f"https://h{n}.corp.test/", ""),
+            **(read(n - 5, issuer=("CA", "ca", "Other")[n % 3], self_signed=n % 7 == 0) if n % 4 else unread(("none", "silent", "unknown")[n % 3])),
         ) for n in range(40)), *(row(
             f"none{n}.corp.test", 443, title=word, tags=[word], tech=software(word), labels=[word], cname=[word],
-            categories=[word], network=runs_at(word), tls_issuer=word, domain=word) for n, word in enumerate(("none", "None"))))
+            categories=[word], network=runs_at(word), **read(issuer=word), domain=word) for n, word in enumerate(("none", "None"))))
         for by in services.GROUPS:
             groups = services.groups(self.conn, self.t, "corp", {}, by)
             self.assertGreater(len(groups), 1, by)
@@ -539,10 +587,10 @@ class Finding(Case):
 
     def test_the_names_of_the_design(self):
         self.assertEqual(set(services.FILTERS), set(
-            "q priority status tech category label tag domain host port network issuer cname title ip cert cloud mine web picture tracked new "
+            "q priority status tech category label tag domain host port network issuer cname title ip cert sha256 cloud mine web picture tracked new "
             "gone seen_since first_since changed_since".split()))
         self.assertEqual(set(services.GROUPS), set(
-            "tech label category tag domain host ip network port status issuer cname title priority cloud mine tracked web".split()))
+            "tech label category tag domain host ip network port status issuer cname title cert priority cloud mine tracked web".split()))
 
     def test_one_service(self):
         kept = row("2001:db8::7", 443, title="Shop")

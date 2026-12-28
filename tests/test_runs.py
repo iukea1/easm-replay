@@ -493,6 +493,20 @@ class Runs(Folder):
         self.assertEqual(self.conn.execute("SELECT count(*) FROM projections").fetchone(), (2,))
         replay.promote(self.conn, self.t, done["projection"])
 
+    def test_1_4_0_waits_for_an_admin(self):
+        self.assertEqual(replay.VERSION, "1.4.0")
+        facts = {"host": "www.corp.test", "port": 443, "issuer": "CA", "subject": "www.corp.test", "names": [],
+                 "not_before": "2026-10-01T00:00:00Z", "not_after": "2027-01-01T00:00:00Z", "self_signed": False, "sha256": "a"}
+        run = self.keep(self.folder(files={"kit.json": json.dumps({"tls": [facts]})}))
+        with mock.patch.object(replay, "VERSION", "1.3.0"):
+            old = self.refresh()
+        done = self.refresh()
+        self.assertEqual((old["promoted"], done["promoted"]), (True, False))
+        active = self.conn.execute("SELECT p.id, p.pipeline FROM tenants t JOIN projections p ON p.tenant=t.id "
+                                   "AND p.id=t.active_projection").fetchall()
+        self.assertEqual(active, [(old["projection"], "1.3.0")])
+        self.assertEqual(self.body(run)["snapshot"]["tls"], {"www.corp.test:443": facts})  # that of the candidate
+
     def test_refresh_continues_after_a_crash(self):
         self.keep()
         with mock.patch.object(runs, "write_snapshot", side_effect=KeyboardInterrupt):

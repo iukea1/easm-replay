@@ -7,6 +7,7 @@ secrets are masked here so that no caller can leak them.
 import dataclasses
 import datetime as dt
 import hashlib
+import ipaddress
 import json
 import re
 from dataclasses import dataclass, field
@@ -17,7 +18,12 @@ from .diff import SCAN_DIR, VERIFY, in_scope  # noqa: F401 (VERIFY is part of th
 
 EXTRA = 'kit.json'  # written by the kit: {"modules": [all that ran], "findings": [...], "failed": {check: reason},
 # "silent": ["host:port" without a readable certificate], "rules": {module: version},
-# "certificates": [{host, org, domains}]}
+# "certificates": [{host, org, domains}], "tls": [see `_certificates`], "tools": {see scan/tools.py}}
+# How much of the facts is kept. The scanner writes no more than this, and `read` takes no more from it.
+MAX_CERTIFICATES, MAX_NAMES = 1000, 100  # of one scan, and names on one certificate
+MAX_ADDRESSES, MAX_PLACES, MAX_VERSIONS = 10_000, 2000, 10  # networks, places with TLS and versions of it at one place
+MAX_ALIASES = 20  # on the way from one name. DNS servers give up earlier
+MAX_HOST, MAX_WHO, MAX_NETWORK, MAX_VERSION, MAX_TITLE, MAX_URL = 253, 200, 100, 20, 300, 500  # letters
 SEVERITIES = ('INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')
 CVE = re.compile(r'CVE-\d{4}-\d{4,7}', re.I)
 # Everything after such a label is hidden, up to the end: a secret may contain brackets, spaces and line breaks.
@@ -49,6 +55,8 @@ TOKENS = (
 HARMLESS = re.compile(r"[ !-')-<>?A-IK-Z\\-~]*")
 HINT = re.compile(r'(?:.{3})?….{0,2}', re.S)  # what `mask` leaves of a secret; masking it again changes nothing
 ID = re.compile(r'[a-z0-9-]{1,64}')
+BEFORE_VERSION = re.compile(r':(?=v?\d)')  # "nginx:1.24.0", but not "re:guest", which is a name
+PAGE = {'redirect': '', 'server': '', 'login': False}  # what is not known of a site
 
 
 @dataclass
@@ -61,13 +69,19 @@ class Snapshot:
     modules: list = field(default_factory=list)
     hosts: dict = field(default_factory=dict)  # name -> {host, ips, tags, path}
     ports: dict = field(default_factory=dict)  # "host:port" -> {host, port, path}
-    sites: dict = field(default_factory=dict)  # origin -> {url, host, port, title, status, body_hash, screenshot, path}
+    sites: dict = field(default_factory=dict)  # origin -> {url, host, port, title, status, body_hash, screenshot, path,
+    # redirect, server, login}: where it sends people, as the server wrote it, and whether a page asks for a password
     tech: list = field(default_factory=list)  # [{name, version, cpe, host, port, url}]
     tech_paths: dict = field(default_factory=dict)  # (origin, name, version) -> path
     findings: list = field(default_factory=list)  # see `finding`
     rules: dict = field(default_factory=dict)  # "rule-<id>" -> which version of the rule was checked
     certificates: list = field(default_factory=list)  # [{host, org, domains}]
     silent: frozenset = frozenset()  # "host:port" where the certificate check got no certificate to read
+    tls: dict = field(default_factory=dict)  # "host:port" -> the facts of its certificate, always with an end
+    tls_read: bool = False  # whether the scan kept such facts. Older ones did not, so there silence means nothing
+    aliases: dict = field(default_factory=dict)  # host -> [names in order], or None if the order is unknown
+    networks: dict = field(default_factory=dict)  # address -> {kind: waf, cdn or cloud, name}
+    protocols: dict = field(default_factory=dict)  # "host:port" -> {version, versions} of TLS
 
     @property
     def at(self):
@@ -87,6 +101,7 @@ class Snapshot:
     def from_json(cls, body):
         paths = {tuple(key): path for *key, path in body['tech_paths']}
         pairs = {name: dict(body[name]) for name in ('hosts', 'ports', 'sites')}
+        pairs['sites'] = {where: PAGE | site for where, site in pairs['sites'].items()}  # before 1.4.0 without
         return cls(**{**body, **pairs, 'tech_paths': paths, 'silent': frozenset(body['silent'])})
 
 
@@ -255,8 +270,9 @@ def read(name, events, extra=None, origins=None):
     except ValueError:
         raise KitError(f"'{name}' does not say when the scan started") from None
     try:
-        whole = _read_events(snap, events, origins or {})
+        whole, leads = _read_events(snap, events, origins or {})
         _add_extra(snap, extra)
+        _add_tools(snap, (extra or {}).get('tools'), leads)
     except (LookupError, TypeError, ValueError, AttributeError) as error:
         raise KitError(f'the results of {name} are damaged ({type(error).__name__})') from None
     snap.finished = snap.finished and whole
@@ -268,7 +284,7 @@ def read(name, events, extra=None, origins=None):
 
 
 def _read_events(snap, source, origins):
-    """Fill the snapshot. Returns whether no line was damaged."""
+    """Fill the snapshot. Returns whether no line was damaged, and {name: the aliases it leads to}."""
     kept, whole = [], True
     for event in source:
         if not isinstance(event, dict):
@@ -276,7 +292,7 @@ def _read_events(snap, source, origins):
             break
         kept.append(event)
     by_uuid = {e['uuid']: e for e in kept if e.get('uuid')}
-    shots, seen, made = {}, set(), {}
+    shots, seen, made, leads = {}, set(), {}, {}
     for event in kept:
         kind, data = event.get('type'), _data(event)
         host, port = str(event.get('host') or ''), _port(event.get('port'))
@@ -284,6 +300,9 @@ def _read_events(snap, source, origins):
             snap.finished = data.get('status') == 'FINISHED'
             snap.modules = sorted(set(snap.modules) | set((data.get('preset') or {}).get('modules') or []))
             continue
+        if kind == 'DNS_NAME' and isinstance(children := event.get('dns_children'), dict):
+            # Also of names that are out of scope: only they know what comes after them.
+            _lead(leads, str(event.get('data')), children.get('CNAME'))
         if not in_scope(event):
             continue
         if kind == 'DNS_NAME':
@@ -313,15 +332,18 @@ def _read_events(snap, source, origins):
                     'status': status,
                     'body_hash': str((data.get('hash') or {}).get('body_mmh3') or ''),
                     'screenshot': '',
+                    **PAGE,
+                    'redirect': cut(mask(cut(data.get('redirect_location'), None)), MAX_URL),
                     'path': _path(event, by_uuid, origins, made),
                 }
         elif kind == 'WEBSCREENSHOT':
             if data.get('url') and data.get('path'):
                 shots.setdefault(_origin(str(data['url'])), str(data['path']))
         elif kind == 'TECHNOLOGY':
-            name, _, version = str(data.get('technology') or '').partition(':')
+            name, version = [*BEFORE_VERSION.split(str(data.get('technology') or ''), maxsplit=1), ''][:2]
             if name.startswith('cpe') or name.startswith('/'):  # "cpe:/a:vendor:product:1.0"
                 parts = str(data['technology']).replace('cpe:2.3:', '').replace('cpe:/', '').split(':')
+                name = name.partition(':')[0]
                 name, version = parts[2] if len(parts) > 2 else name, parts[3] if len(parts) > 3 else ''
             url = str(data.get('url') or '')
             row = {
@@ -354,7 +376,7 @@ def _read_events(snap, source, origins):
     for where, shot in shots.items():
         if where in snap.sites:
             snap.sites[where]['screenshot'] = shot
-    return whole
+    return whole, leads
 
 
 def _add_extra(snap, extra):
@@ -369,8 +391,136 @@ def _add_extra(snap, extra):
          'domains': [str(domain) for domain in c.get('domains') or ()]}
         for c in extra.get('certificates') or ()
     ]
+    snap.tls_read = isinstance(extra.get('tls'), list)
+    snap.tls = _certificates(_rows(extra.get('tls')))
     # BBOT records presets and flags, not always every module they resolve to.
     snap.modules = sorted(set(snap.modules) | set(map(str, extra.get('modules') or ())))
+
+
+def _certificates(rows):
+    """{"host:port": facts}. One without an end is left out, so whoever reads them can rely on it."""
+    found = {}
+    for row in rows:
+        host, port, end = _host(row.get('host')), _port(row.get('port')), _date(row.get('not_after'))
+        if host and port and end and len(found) < MAX_CERTIFICATES:
+            names, more = strings(row.get('names')), row.get('more_names')
+            more = (more if type(more) is int and more > 0 else 0) + max(0, len(names) - MAX_NAMES)
+            found[f'{host}:{port}'] = {
+                'host': host,
+                'port': port,
+                **{key: cut(row.get(key), MAX_WHO) for key in ('issuer', 'subject')},
+                'names': [cut(name, MAX_HOST) for name in names[:MAX_NAMES]],
+                'not_before': _date(row.get('not_before')),
+                'not_after': end,
+                'self_signed': row.get('self_signed') is True,
+                'sha256': cut(row.get('sha256'), 64),
+                **({'more_names': more} if more else {}),
+            }
+    return found
+
+
+def moment(at):
+    """2026-12-28T00:00:00Z. Not strftime, which writes the year 900 with three digits, and then nobody can read it."""
+    return at.astimezone(dt.timezone.utc).replace(tzinfo=None, microsecond=0).isoformat() + 'Z'
+
+
+def _date(text):
+    """The moment, always written in the same way, or "" if it is none."""
+    try:
+        at = dt.datetime.fromisoformat(text)
+        return moment(at) if at.tzinfo else ''
+    except (TypeError, ValueError, OverflowError):
+        return ''
+
+
+# The facts are extras: one of the wrong kind costs only itself, and never the scan. `findings` are another matter.
+
+
+def strings(value):
+    """The texts in a list. Nothing else is a list of texts, least of all a text."""
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def cut(value, most):
+    return value[:most] if isinstance(value, str) else ''
+
+
+def _host(value):
+    """A name that is too long is none. Its beginning would be another one."""
+    return value if isinstance(value, str) and len(value) <= MAX_HOST else ''
+
+
+def _rows(value):
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
+def _table(value):
+    return {key: row for key, row in value.items() if isinstance(row, dict)} if isinstance(value, dict) else {}
+
+
+def _is_ip(text):
+    try:
+        return bool(ipaddress.ip_address(text))
+    except ValueError:
+        return False
+
+
+def _add_tools(snap, facts, leads):
+    """What the tools after BBOT know (scan/tools.py), and the aliases, which they and BBOT know together."""
+    facts = facts if isinstance(facts, dict) else {}
+    for host, about in _table(facts.get('names')).items():
+        if host not in leads:
+            _lead(leads, host, about.get('cname'))
+    snap.aliases = _aliases(snap.hosts, leads)
+    networks = [(address, {'kind': about['kind'], 'name': cut(about.get('name'), MAX_NETWORK)})
+                for address, about in _table(facts.get('networks')).items()
+                if about.get('kind') in ('waf', 'cdn', 'cloud') and _host(address) and _is_ip(address)]
+    snap.networks = dict(networks[:MAX_ADDRESSES])
+    for row in _rows(facts.get('tls')):
+        host, port = _host(row.get('host')), _port(row.get('port'))
+        if host and port and len(snap.protocols) < MAX_PLACES:
+            versions = [cut(version, MAX_VERSION) for version in strings(row.get('versions'))[:MAX_VERSIONS]]
+            snap.protocols[f'{host}:{port}'] = {'version': cut(row.get('version'), MAX_VERSION), 'versions': versions}
+    for row in _rows(facts.get('web')):
+        if site := snap.sites.get(_origin(cut(row.get('url'), MAX_URL))):
+            site['redirect'] = site['redirect'] or cut(row.get('location'), MAX_URL)
+            site['server'] = cut(row.get('server'), MAX_TITLE) or site['server']
+    for page in _rows(facts.get('pages')):
+        if page.get('login') is True and (site := snap.sites.get(_origin(cut(page.get('url'), MAX_URL)))):
+            site['login'] = True
+
+
+def _lead(leads, name, aliases):
+    """Note where a name leads. One more than the maximum is enough to know that there are too many."""
+    if found := {alias for alias in strings(aliases) if _host(alias)}:
+        leads[name] = set(sorted(leads.get(name, set()) | found)[:MAX_ALIASES + 1])
+
+
+def _aliases(hosts, leads):
+    """{host: all aliases behind it, the next one first}. BBOT keeps them without an order, but the first leads to all
+    others and the last to none. None if that does not settle it: a name in the middle was not looked up, a circle, or
+    more names than any DNS server would follow."""
+    known = {}
+
+    def behind(name):
+        """All of them, or enough to know that there are too many."""
+        if name not in known:
+            found, todo = set(), [name]
+            while todo and len(found) <= MAX_ALIASES:
+                new = leads.get(todo.pop(), set()) - found
+                found |= new
+                todo += new
+            known[name] = found
+        return known[name]
+
+    def in_order(host):
+        if len(found := behind(host)) > MAX_ALIASES:
+            return None
+        follow = {name: len(behind(name)) for name in found}
+        names = sorted(follow, key=follow.get, reverse=True)
+        return names if [follow[name] for name in names] == list(range(len(names)))[::-1] else None
+
+    return {host: in_order(host) for host in hosts if host in leads}
 
 
 def _known_finding(found):

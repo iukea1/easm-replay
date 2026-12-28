@@ -19,7 +19,9 @@ For an owned target, a score of 70 out of 100 or higher verifies the asset autom
 
 **Assets → Inventory** has one row for each service, which is a host and a port. Search, filter and group the rows, and save what you use often under **Views**. **Add filter → Tracked by you** finds what somebody added, tagged or answered for.
 
-Open a row to see its picture, all websites on the port, software, open issues, the evidence of ownership, tags, how the host was found and its other ports. An issue that belongs to the host and not to a port is listed apart. A tag or an answer is for the whole host. "No website seen" and "Not known" mean that no scan saw any. They don't mean that there is none.
+**Certificate** counts the days from today, and says when a scan read it if that was more than a week ago. **Certificate ends soon** finds those with 30 days or less. "Not encrypted" means that the last scan that looked saw only plain http. "Not read" means that nobody knows. Open the row for the reason: the last scan got no certificate, no scan has looked, the check failed, or no encrypted website was seen. If an older scan did read one, that reading stands there with its date. It never means that all is well.
+
+Open a row to see its picture, all websites on the port, where they send visitors, the certificate with its names and the other services that show the same one, the names the host is an alias of, software, open issues, the evidence of ownership, tags, how the host was found and its other ports. An issue that belongs to the host and not to a port is listed apart. A tag or an answer is for the whole host. "No website seen" and "Not known" mean that no scan saw any. They don't mean that there is none.
 
 **Screenshots** shows the pictures of the services that fit the search and filters of the inventory.
 

@@ -2,11 +2,13 @@
 import hashlib, json, ipaddress
 from datetime import datetime, timezone
 
+# 1.4.0: certificates, aliases in order, redirects, networks and versions of TLS.
+#        A name of software with a colon ("re:guest") stays whole.
 # 1.3.0: a source that did not answer is a blind spot, also when its module went on.
 # 1.2.0: a snapshot of every run (easm.recon.model), from which issues and assets are judged.
 # 1.1.0: native BBOT 3.x events (epoch timestamps, resolved_hosts, scope_distance),
 #        underscores allowed in DNS labels, uninterpreted BBOT types kept as observations.
-VERSION = '1.3.0'
+VERSION = '1.4.0'
 
 # Native BBOT events are recognized by the scan ID BBOT stamps on every event.
 # Types this version does not turn into assets are recorded as observations without

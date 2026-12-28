@@ -39,9 +39,10 @@ BBOT = [sys.executable, "-m", "easm.scan.bounded"]  # the bbot that belongs to t
 MESSAGE = re.compile(r"\[[A-Z]{4}\] ")  # BBOT's own messages; events look like "[FINDING]  ..."
 MAX_FOLDERS = 8  # of one address, that a recheck visits
 # These guess names in DNS, all with BBOT's one slow helper. It asks public resolvers, tries again up to 20
-# times, and keeps the agreed speed. At 1/s, the shortest list took 27 minutes for one domain.
+# times, and keeps the agreed speed. At 1/s, the shortest list took 27 minutes for one domain. At 20/s, the 5,000 names
+# of `full` were not done after the hour that BBOT gives a domain, and a scan has dozens of domains.
 GUESSING = frozenset({"dnsbrute", "dnsbrute_mutations", "dnscommonsrv"})
-GUESSING_RATE = 5  # requests per second; slower scans leave them out
+GUESSING_RATE = 100  # requests per second; slower scans leave them out
 CONSOLE, OUTPUT, ORIGINS = "console.log", "output.json", "origins.json"
 
 
@@ -81,8 +82,9 @@ def scan(job):
         args = _arguments(tmp, job, preset)
         baked = gate.resolve(args)
         unguessed = _too_slow_to_guess(allowed, baked)
-        if unguessed:
-            args = _arguments(tmp, job, {**preset, "exclude_modules": sorted(unguessed)})
+        excluded = GUESSING & set(baked.scan_modules) if allowed.strict else set(unguessed)
+        if excluded:
+            args = _arguments(tmp, job, {**preset, "exclude_modules": sorted(excluded)})
             baked = gate.resolve(args)
         modules = gate.authorize(
             allowed, baked, job.name, job.interactive is True, known=job.seeds, stopped=job.stopped(), lab=job.lab
@@ -111,9 +113,12 @@ def scan(job):
 
 
 def _too_slow_to_guess(allowed, baked):
-    """{module: why its results have a gap} for the modules that would hold up this scan for hours."""
+    """{module: why its results have a gap} for the modules that would hold up this scan for hours.
+
+    Under a strict scope there is no gap: it names every host, so a guessed one would never count.
+    """
     rate = allowed.limits.max_rate if allowed.limits else None
-    if not rate or rate >= GUESSING_RATE:
+    if allowed.strict or not rate or rate >= GUESSING_RATE:
         return {}
     why = f"left out: too slow at the agreed {rate} requests/s"
     return dict.fromkeys(GUESSING & set(baked.scan_modules), why)
@@ -305,6 +310,17 @@ def _add_tools(job):
     return found
 
 
+def _no_website(snap, modules):
+    """{module: why its results have a gap}, if there are web servers and not one of them answered.
+
+    BBOT doesn't mention that. When the network gives way under a scan, it ends well and finds no website.
+    """
+    servers = [place for place in snap.ports.values() if place["port"] in (80, 443)]
+    if "http" not in modules or snap.sites or not servers:
+        return {}
+    return {"http": f"none of {len(servers)} web servers answered, so the network may have failed"}
+
+
 def _add_checks(job, modules, active, own_rules, left_out, extra):
     from . import checks
 
@@ -312,11 +328,10 @@ def _add_checks(job, modules, active, own_rules, left_out, extra):
     snap = _read(job)
     found = checks.run(job.scope, snap, active, known=job.known, may_continue=may_continue)
     ran = modules | set(extra["ran"]) | set(found["ran"]) | set(own_rules)
-    kit = {"modules": sorted(ran), "failed": left_out | extra["failed"] | found["failed"]}
+    kit = {"modules": sorted(ran), "failed": _no_website(snap, modules) | left_out | extra["failed"] | found["failed"]}
     kit["findings"] = found["findings"] + rules.findings(own_rules, snap)
     kit["silent"] = found.get("silent", [])
     kit["certificates"] = found.get("certificates", [])
-    # Not read yet: kept now, because no later scan can bring them back.
     kit["tls"] = found.get("tls", [])
     kit["tools"] = extra["facts"]
     kit["rules"] = rules.versions(own_rules)

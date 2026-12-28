@@ -304,8 +304,34 @@ class Scan:
         extra["findings"] = [f for f in found if f] + rules.findings(own, model.read(self.name, events))
         if "certificate" in checks:
             extra["certificates"] = self.company.get("certificates", [])
+            extra["tls"], extra["silent"] = self.certificates()
         (folder / runs.KIT).write_text(json.dumps(extra, indent=2) + "\n")
         return folder
+
+    def certificates(self):
+        """(facts of the certificates, places that did not answer), as the certificate check writes them."""
+        seen = {_parts(url) for url in self.sites if url.startswith("https:")}
+        seen |= {(event["host"], event["port"]) for event in self.ports.values() if event["port"] == 443}
+        silent = {place for place in seen if place[0] in self.company["silent"]}
+        return [self.certificate(*place) for place in sorted(seen - silent)], sorted(f"{h}:{p}" for h, p in silent)
+
+    def certificate(self, host, port):
+        about = next((row for row in self.company["tls"] if host in row["hosts"]), {})
+        # What sslcert read on it is on it.
+        read = [name for name, h in self.company["hosts"].items() if h.get("via") == "sslcert" and h["from"] == host]
+        names = about.get("names") or [host, *read]
+        before, after = about.get("days", (10, 80))
+        start = self.company["newest"].replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=before)
+        life = dt.timedelta(days=before + after)
+        while start > self.started:  # an earlier scan saw the one before. They are renewed after two thirds of their time
+            start -= life * 2 / 3
+        own = about.get("self_signed", False)
+        return {
+            "host": host, "port": port, "issuer": names[0] if own else "Example Trust CA 3", "subject": names[0],
+            "names": sorted(names), "not_before": f"{start:%Y-%m-%dT%H:%M:%SZ}",
+            "not_after": f"{start + life:%Y-%m-%dT%H:%M:%SZ}", "self_signed": own,
+            "sha256": _digest(f"{names}{start}", 64),
+        }  # fmt: skip
 
     def _status(self, status):
         started, took = self.started.timestamp(), round(self.clock - self.started.timestamp(), 3)
@@ -376,6 +402,11 @@ def _expand(company, modules):
 
     company["hosts"] = {full(name): tidy(about or {}) for name, about in company["hosts"].items()}
     company["sites"] = {link(url): about for url, about in (company.get("sites") or {}).items()}
+    company["silent"] = [full(name) for name in company.get("silent") or ()]
+    company["tls"] = [
+        {**row, **{key: [full(name) for name in row[key]] for key in ("hosts", "names") if key in row}}
+        for row in company.get("tls") or ()
+    ]
     for key in ("issues", "checks", "decisions"):
         company[key] = [tidy(item) for item in company.get(key) or []]
     company |= {key: modules[key] for key in ("modules", "checks_run", "no_key")}

@@ -269,9 +269,9 @@ class Tools(Case):
 class NameGuessing(Case):
     """BBOT asks thousands of DNS questions for it, one after the other when the agreed speed is low."""
 
-    def guessed(self, profile, rate):
-        """(the guessing modules that ran, what the scan's health says)"""
-        allowed = make_scope(limits=limits.Limits(max_rate=rate))
+    def guessed(self, profile, rate, **about):
+        """(the guessing modules that ran, those left out, what the scan's health says)"""
+        allowed = make_scope(limits=limits.Limits(max_rate=rate), **about)
         job = self.scan(profile, allowed, interactive=True)
         kit = self.kit(job)
         excluded = set(self.preset().get("exclude_modules", []))
@@ -294,9 +294,44 @@ class NameGuessing(Case):
                 self.assertEqual(self.guessed("standard", rate)[:2], ({"dnscommonsrv"}, set()))
         self.assertEqual(self.guessed("standard", scanner.GUESSING_RATE - 1)[0], set())
 
+    def test_twenty_a_second_is_too_slow(self):
+        """In a real scan, one domain took longer than the hour that BBOT gives it."""
+        self.assertEqual(self.guessed("full", 20)[0], set())
+
+    def test_a_strict_scope_needs_no_guesses_and_misses_nothing(self):
+        for rate in (1, None):
+            with self.subTest(rate=rate):
+                ran, excluded, report = self.guessed("full", rate, strict=True)
+                self.assertEqual((ran, excluded), (set(), scanner.GUESSING))
+                self.assertEqual((report["failed"], report["blind"]), ({}, []))
+
     def test_nothing_is_missing_from_a_profile_that_never_guesses(self):
         ran, excluded, report = self.guessed("passive", 1)
         self.assertEqual((ran, excluded, report["blind"]), (set(), set(), []))
+
+
+class SilentWeb(Case):
+    """In a real scan the network gave way at the start. It ended well, with seven web servers and no website."""
+
+    def blind(self, *events, profile="standard"):
+        self.plan(events=events)
+        job = self.scan(profile, interactive=True)
+        return health.report(scanner._logs(job), self.kit(job)["failed"])
+
+    def test_web_ports_without_any_website_are_a_blind_spot(self):
+        ports = [{**PORT, "port": port, "data": f"dev.example.com:{port}"} for port in (80, 443, 22)]
+        report = self.blind(*ports)
+        self.assertEqual(report["failed"]["http"], "none of 2 web servers answered, so the network may have failed")
+        self.assertIn("Websites may be missing", report["blind"])
+
+    def test_one_website_is_enough(self):
+        web = {**PORT, "port": 80, "data": "dev.example.com:80"}
+        self.assertNotIn("http", self.blind(web, SITE)["failed"])
+
+    def test_nothing_to_visit_and_nobody_visiting_is_no_gap(self):
+        self.assertNotIn("http", self.blind({**PORT, "port": 22, "data": "dev.example.com:22"})["failed"])
+        web = {**PORT, "port": 80, "data": "dev.example.com:80"}
+        self.assertNotIn("http", self.blind(web, profile="passive")["failed"])
 
 
 class PortProbes(Case):

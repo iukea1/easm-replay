@@ -23,7 +23,8 @@ if support.ADMIN:
 else:
     ApiCase = unittest.TestCase
 
-FIGURES = (Path(easm.__path__[0]) / 'ui' / 'figures.js').read_text()
+UI = Path(easm.__path__[0]) / 'ui'
+FIGURES = (UI / 'figures.js').read_text()
 needs_node = unittest.skipUnless(shutil.which('node'), 'needs node')
 
 
@@ -205,6 +206,28 @@ class RollUp(ApiCase):
             self.assertEqual(days, [[p['open'], p['new'], p['fixed']] for p in shown['trend']], row['name'])
             typical = count(alone, 'const m = read(answer); return median(moment(m, m.now).fixed);')
             self.assertEqual(typical, None if shown['time_to_fix'] is None else round(shown['time_to_fix']))
+
+    @needs_node
+    def test_every_link_into_assets_shows_the_hosts_it_counted(self):
+        led = {}
+        for tenant in (self.tenant, seed.SHAPES):
+            person, base = self.person(tenant, 'viewer'), f'/api/tenants/{tenant}'
+            answer = person.get(f'{base}/executive').json()
+            names = [t['name'] for t in answer['targets'] if t.get('scans')]
+            given = {
+                'answer': {**answer, 'tenant': tenant},
+                'states': {name: person.get(f'{base}/targets/{name}/state').json() for name in names},
+                'services': {name: person.get(f'{base}/targets/{name}/services?limit=200').json()['rows']
+                             for name in names}}
+            # The seed writes some rows by hand, for hosts that no scan has seen. Real rows come from the same scans.
+            for name, rows in given['services'].items():
+                known = {asset['host'] for asset in given['states'][name]['assets']}
+                given['services'][name] = [row for row in rows if row['host'] in known]
+            done = subprocess.run(['node', str(Path(__file__).with_name('executive_links.js')), UI.as_uri()],
+                                  input=json.dumps(given), capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, f'{tenant}: {done.stderr}')
+            led |= {label: n for label, n in json.loads(done.stdout).items() if n}
+        self.assertEqual(len(led), 5, led)  # each of them led somewhere, at one customer or the other
 
     def test_ownership_as_in_assets(self):
         real = self.get(self.url)['targets'][0]
