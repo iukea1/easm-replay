@@ -388,7 +388,7 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .exec-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; position: sticky; top: 0; z-index: 4; background: var(--bg); } .exec-top .grow { flex: 1 1 240px; } .exec-top .soft { font-size: 14px; }
 .exec > section { border-top: 1px solid var(--ink); padding: 14px 0 44px; scroll-margin-top: 66px; transition: opacity .3s; }
 .exec h2 { font-size: 23px; max-width: 32em; text-wrap: balance; } .exec h1 { margin-top: 4px; }
-.ask { display: flex; gap: 10px; color: var(--soft); font-size: 14px; margin-bottom: 8px; } .ask b { color: var(--route); font-weight: 680; }
+.ask:not(dialog) { display: flex; gap: 10px; color: var(--soft); font-size: 14px; margin-bottom: 8px; } .ask:not(dialog) b { color: var(--route); font-weight: 680; }
 .mood { display: flex; align-items: center; gap: 8px; font-weight: 680; } .mood i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
 .mood.act { color: var(--critical); } .mood.watch { color: var(--high); } .mood.unsure { color: var(--warn-ink); } .mood.steady { color: var(--good); }
 .say { font-size: 17px; max-width: 44em; margin-top: 10px; } .say .host { overflow-wrap: anywhere; }
