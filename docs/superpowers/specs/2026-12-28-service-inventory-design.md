@@ -1,6 +1,7 @@
 # Service inventory: production design
 
-Status: waiting for the owner's approval. Part 1a and part 0 are built in a pull request of their own ("ProjectDiscovery's tools"), because every scan without them
+Status: approved by the owner on 2026-12-28, with the table (B). The [plan](../plans/2026-12-28-service-inventory.md) says how it gets built.
+Part 1a and part 0 are built in a pull request of their own ("ProjectDiscovery's tools"), because every scan without them
 loses facts for good. Nothing else is.
 
 Prototype: `docs/superpowers/mockups/ui-redesign/` (Assets). Study: `FEASIBILITY.md` in the same folder.
@@ -31,7 +32,7 @@ customer changed something; if a host without a port disappears from view; or if
 | **B** | A table `services`, filled from the saved scans | Database filters, sorts, counts and pages. Can be emptied and refilled | One migration, a list API |
 | C | Extend the SQL table `assets` | Exists already | No target, no ports, another ownership list, not used by the UI |
 
-This design takes **B**. The owner has not picked it in so many words, so please check it.
+This design takes **B**, and the owner approved it.
 
 ## Part 0: ProjectDiscovery's tools in the scanner (built)
 
@@ -94,7 +95,7 @@ Going back: 1.3.0 can't read a snapshot that 1.4.0 wrote. The old projection sta
 
 ## Part 2: table and API
 
-`services`, primary key `(tenant, target, host, port)`: domain, ip, title, status, network, country, `tls_not_after`, `tls_issuer`,
+`services`, primary key `(tenant, target, host, port)`: domain, addresses, title, status, network (no country yet: nothing we store says it), `tls_not_after`, `tls_issuer`,
 `tls_sha256`, tech[], labels[], tags[], ownership, score, present, first and last seen, last change, a search text, and `body`
 (the row as the page shows it). Row level security and grants as for `target_states`, plus DELETE. The draft of the migration is
 in [storage.md](../mockups/ui-redesign/feasibility/storage.md).
@@ -163,7 +164,7 @@ Step 4 comes after the page so that there is somewhere to show it. Nothing is lo
 
 Index choice after measuring, exact SQL, the wording of errors, file names, how rows are compared before writing.
 
-## Please check
+## What the approval covers
 
 1. The table (B) instead of more JSON.
 2. The first scan after the update reports hosts that BBOT had missed as new.
