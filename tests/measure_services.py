@@ -43,7 +43,7 @@ def row(n):
         **(site if url else {**site, "title": "", "status": None}),
         "sites": [site] if url else [], "tech": tech, "host_tech": [], "issues": issues, "score": 70 if issues else 0,
         "mine": "confirmed", "tags": ["Berlin"] if n % 6 == 0 else [], "cloud": "missing", "new": n % 50 == 0,
-        "first_seen": "2026-01-11T00:00:00Z", "last_seen": "2026-01-12T00:00:00Z", "redirect": "", "server": "",
+        "first_seen": "2026-01-11T00:00:00Z", "last_seen": "2026-01-12T00:00:00Z", "redirect": "", "server": "", "seen": "here",
         "tls": {"state": "read", "why": "", "at": "2026-01-12T00:00:00Z", "not_after": f"2027-{n % 12 + 1:02}-01T00:00:00Z",
                 "issuer": f"CA {n % 5}", "sha256": f"{n:064}", "self_signed": n % 40 == 0}, "protocols": None, "labels": ["Login"] * (n % 2),
         "cname": [f"c{n % 300}.cdn.test"] if n % 3 else [], "categories": ["web"],
@@ -112,7 +112,7 @@ def measure(conn, t, count):
 def scan(number, count, restless):
     """One finished scan of `count` services. In each, one of 50 is missing and one of `restless` is different."""
     snap = model.Snapshot(f"corp.standard.202601{number + 1:02}-000000", "corp", "standard",
-                          f"202601{number + 1:02}-000000", True, ["crt", "http", "portscan"])
+                          f"202601{number + 1:02}-000000", True, ["certificate", "crt", "http", "portscan"], tls_read=True)
     start = {"type": "DNS_NAME", "value": "corp.test", "module": "SEED", "text": ""}
     snap.hosts["corp.test"] = {"host": "corp.test", "ips": ["10.0.0.1"], "tags": [], "path": [start]}
     for n in range(count):
@@ -127,7 +127,10 @@ def scan(number, count, restless):
         if url := r["url"]:
             path = [*path, {"type": "URL", "value": url, "module": "http", "text": ""}]
             snap.sites[model.origin(url)] = {"url": url, "host": host, "port": port, "title": f"{r['title']} {news}", "body_hash": "",
-                                             "status": r["status"], "screenshot": "", "path": path}
+                                             "status": r["status"], "screenshot": "", "path": path, **model.PAGE}
+            if url.startswith("https:"):
+                snap.tls[f"{host}:{port}"] = {"host": host, "port": port, **{name: r["tls"][name] for name in ("not_after", "issuer")},
+                                              "sha256": f"{n}.{news}", "self_signed": False, "names": [host]}
             for tech in r["tech"]:
                 version = f"{tech['version']}.{news}"
                 snap.tech.append({"name": tech["name"], "version": version, "cpe": "", "host": host, "port": port, "url": url})
