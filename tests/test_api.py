@@ -107,7 +107,8 @@ class Reading(ApiCase):
     def test_answers_with_input_or_secrets_are_never_compressed(self):
         self.post(self.base + "/proofs", {"value": "packed.example"})
         for path in (self.real, self.real + "/affected?q=nginx", self.base + "/proofs", self.base + "/integrations",
-                     self.base + "/jobs", self.real + "/rules", self.base + "/audit", self.real + "/affected?q=%3C"):
+                     self.base + "/jobs", self.real + "/rules", self.base + "/audit", self.real + "/affected?q=%3C",
+                     self.real + "/services/groups?by=host&chosen=" + "x" * 1500):
             answer = self.owner.get(path, headers={"Accept-Encoding": "gzip"})
             self.assertNotIn("content-encoding", answer.headers, path)
 

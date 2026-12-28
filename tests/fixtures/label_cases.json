@@ -85,7 +85,11 @@
 {"host": "t.acme.example", "port": 443, "status": 200, "title": "Welcome to nginx training", "tech": [], "expected": []},
 {"host": "error.acme.example", "port": 443, "status": 200, "title": "Trial and error: a podcast", "tech": [], "expected": []},
 {"host": "192.0.2.77", "port": 22, "status": null, "title": "", "tech": [], "web": false, "expected": ["Remote access"]},
-{"host": "192.0.2.78", "port": 443, "status": 200, "title": "Printer", "tech": [], "expected": []}
+{"host": "192.0.2.78", "port": 443, "status": 200, "title": "Printer", "tech": [], "expected": []},
+{"host": "ba.acme.example", "port": 443, "status": 200, "title": "Repository - Sonatype Nexus Repository", "tech": [], "expected": ["Internal tool"]},
+{"host": "bb.acme.example", "port": 443, "status": 200, "title": "Harbor", "tech": [], "expected": ["Internal tool"]},
+{"host": "bc.acme.example", "port": 443, "status": 200, "title": "Harbor cruises and boat tours", "tech": [], "expected": []},
+{"host": "bd.acme.example", "port": 443, "status": 200, "title": "What is new in Sonatype Nexus Repository this year", "tech": [], "expected": []}
 ],
 "second": [
 {"host": "testimonials.acme.example", "port": 443, "status": 200, "title": "What customers say", "tech": [], "expected": []},

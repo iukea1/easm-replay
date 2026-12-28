@@ -295,6 +295,8 @@ class AssetsTest(unittest.TestCase):
         marks = assets.mark(marks, allowed(), ['a.acme.com'], add=['Payments'], drop=['BERLIN'], today=NOW)
         self.assertEqual(marks, {'a.acme.com': {'mine': '', 'tags': ['two words', 'Payments'],
                                                 'at': '2029-01-01T00:00:00Z'}})
+        marks = assets.mark(marks, allowed(), ['a.acme.com'], drop=[' Two \x07  WORDS'], today=NOW)  # spelled as `add` takes it
+        self.assertEqual(marks['a.acme.com']['tags'], ['Payments'])
         for bad in (['x' * 41], [str(n) for n in range(11)]):
             with self.assertRaises(KitError):
                 assets.mark(marks, allowed(), ['a.acme.com'], tags=bad)

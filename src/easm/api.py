@@ -321,7 +321,7 @@ def group_services(member: Viewer, target: Target, request: Request, by: str = '
     _ready(request, member, target)
     with _inventory(request, member) as conn:
         found = services.groups(conn, member.tenant, target, filters, by)
-    return _send(request, {'groups': found, 'chosen': services.spelled(by, list(chosen))})
+    return {'groups': found, 'chosen': services.spelled(by, list(chosen))}  # not `_send`: it repeats what was asked
 
 
 @tenant_routes.get('/targets/{target}/services/known')

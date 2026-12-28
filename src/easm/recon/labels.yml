@@ -52,6 +52,8 @@ labels:
     title:
       - '^(phpmyadmin|adminer|jenkins|grafana|kibana|portainer|webmin|rabbitmq management)\b.{0,20}$'
       - '[-|–:] *(phpmyadmin|adminer|jenkins|grafana|kibana|portainer|webmin)$'
+      - '(^|[-|–:] *)(sonatype )?nexus repository( manager)?$'
+      - '^harbor$'  # with more words it is a place by the sea
       - '\bintranet$'
       - '\binternal use only\b'
       - '\badmin(istration)? (panel|console|area|login|sign[ -]?in)\b'

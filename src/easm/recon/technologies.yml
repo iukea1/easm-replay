@@ -46,6 +46,7 @@
 - {name: Fastly, also: [fastly cdn], category: cdn, text: Delivers websites from places near the visitor and changes them quickly.}
 - {name: Azure Front Door, also: [microsoft azure front door], maker: [microsoft], category: cdn, text: The entrance to websites that run on Microsoft's cloud.}
 - {name: Google Cloud CDN, maker: [google], category: cdn, text: Delivers websites through Google's own network.}
+- {name: bunny.net, also: [bunny, bunny cdn, bunnycdn], category: cdn, text: Delivers websites and videos from places near the visitor.}
 - {name: jsDelivr, category: cdn, text: Hands out public JavaScript files for other websites.}
 - {name: cdnjs, category: cdn, text: Hands out well-known JavaScript libraries for other websites.}
 
@@ -157,6 +158,7 @@
 
 # Security
 - {name: HSTS, also: [http strict transport security, strict-transport-security], category: security, text: Tells browsers to open a website with encryption only.}
+- {name: HTTP/3, category: security, text: The newest way for browsers to fetch a website. It is always encrypted.}
 - {name: reCAPTCHA, also: [google recaptcha], maker: [google], category: security, text: Google's check that a visitor is a person.}
 - {name: hCaptcha, category: security, text: Checks that a visitor is a person.}
 - {name: Cloudflare Bot Management, maker: [cloudflare], category: security, text: Tells people and programs apart and stops unwanted programs.}
