@@ -130,8 +130,17 @@ def day(number, *events, **more):
 
 
 def start(name, kind="DNS_NAME"):
-    """What the scan was told to look at."""
-    return event(kind, name, name, host=name, module="SEED", resolved_hosts=["192.0.2.1"])
+    """What the scan was told to look at. BBOT tags it, also where `origins` replaces its path."""
+    return event(kind, name, name, host=name, module="SEED", resolved_hosts=["192.0.2.1"], tags=["in-scope", "seed"])
+
+
+def seeded(number, origins, *events):
+    """The scan of one day, which knows how its starting points were found before."""
+    rows = [{"type": "SCAN", "data_json": {"status": "STARTING", "preset": {"modules": list(ALL)}}},
+            start("corp.test"), *events, {"type": "SCAN", "data_json": {"status": "FINISHED"}}]
+    paths = {name: [{"type": "DNS_NAME", "value": value, "module": module, "text": ""} for value, module in path]
+             for name, path in origins.items()}
+    return dataclasses.replace(day(number), snapshot=model.read(f"corp.standard.202601{number:02}-000000", rows, {}, paths))
 
 
 def below(parent, found):
@@ -346,17 +355,40 @@ class History(unittest.TestCase):
         self.assertEqual(self.judged(first, day(2, shop))[0], "gone")
 
     def test_a_confirmed_host_that_another_profile_found_is_not_gone(self):
-        def seeded(number, *events):
-            rows = [{"type": "SCAN", "data_json": {"status": "STARTING", "preset": {"modules": list(ALL)}}},
-                    start("corp.test"), *events, {"type": "SCAN", "data_json": {"status": "FINISHED"}}]
-            found = [{"type": "DNS_NAME", "value": "corp.test", "module": "SEED", "text": ""},
-                     {"type": "DNS_NAME", "value": "www.corp.test", "module": "dnsbrute", "text": ""}]
-            snap = model.read(f"corp.standard.202601{number:02}-000000", rows, {}, {"www.corp.test": found})
-            return dataclasses.replace(day(number), snapshot=snap)
+        found = {"www.corp.test": [("corp.test", "SEED"), ("www.corp.test", "dnsbrute")]}
+        first = seeded(1, found, start("www.corp.test"), site("www.corp.test"))
+        self.assertEqual(self.judged(first, seeded(2, {})), ("unseen", "The scan did not start from www.corp.test", []))
+        self.assertEqual(self.judged(first, seeded(2, found, start("www.corp.test")))[0], "gone")
+        # Without BBOT's tag, the path alone still says enough.
+        plain = seeded(1, found, {**start("www.corp.test"), "tags": []}, site("www.corp.test"))
+        self.assertEqual(self.judged(plain, seeded(2, {})), ("unseen", "dnsbrute did not run", []))
 
-        first = seeded(1, start("www.corp.test"), site("www.corp.test"))
-        self.assertEqual(self.judged(first, seeded(2)), ("unseen", "dnsbrute did not run", []))
-        self.assertEqual(self.judged(first, seeded(2, start("www.corp.test")))[0], "gone")
+    def test_a_host_that_was_a_starting_point_for_a_while(self):
+        """Its path tells of the module that found it first, not that the scan was told to look there."""
+        corp, found = start("corp.test"), {"www.corp.test": [("corp.test", "SEED"), ("www.corp.test", "crt")]}
+        named = below(corp, host("www.corp.test"))
+        runs = [seeded(1, {}, named, below(named, site("www.corp.test"))),
+                seeded(2, found, start("www.corp.test"), site("www.corp.test"))]
+        why = "The scan did not start from www.corp.test"
+        self.assertEqual(self.judged(*runs, seeded(3, {})), ("unseen", why, []))
+        # Put on the blacklist: what still names it is out of scope.
+        self.assertEqual(self.judged(*runs, seeded(3, {}, {**named, "scope_distance": 1})), ("unseen", why, []))
+        # BBOT names a starting point also when it has no address any more.
+        still = {**start("www.corp.test"), "resolved_hosts": []}
+        self.assertEqual(self.judged(*runs, seeded(3, found, still))[0], "gone")
+
+    def test_what_such_a_host_led_to_is_not_gone_without_it(self):
+        found = {"shop.test": [("corp.test", "SEED"), ("shop.test", "crt")]}
+        shop = start("shop.test")
+        named = below(shop, host("www.corp.test", module="excavate"))
+        first = seeded(1, found, shop, named, below(named, site("www.corp.test")))
+        self.assertEqual(self.judged(first, seeded(2, {})), ("unseen", "The scan did not start from shop.test", []))
+        self.assertEqual(self.judged(first, seeded(2, found, shop))[0], "gone")
+
+    def test_a_silent_address_may_have_been_looked_at(self):
+        ip = start("192.0.2.7", "IP_ADDRESS")
+        row = rows(day(1, ip, below(ip, port("192.0.2.7", 22))), day(2, ip))["192.0.2.7", 22]
+        self.assertEqual((row["seen"], row["seen_why"]), ("unseen", "Nothing shows that the scan looked at 192.0.2.7"))
 
     def test_a_host_that_dns_named_is_gone_when_dns_does_so_no_longer(self):
         corp = start("corp.test")

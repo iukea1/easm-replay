@@ -86,7 +86,10 @@ class _Scan:
             return NO_RECORD
         for step in path:
             if step["module"] in STARTS and step["value"] not in self.starts:
-                return f"The scan did not start from {step['value']}"
+                if step["type"] == "DNS_NAME":
+                    return _not_from(step["value"])
+                # Of addresses and networks, a snapshot keeps only those where something was found.
+                return f"Nothing shows that the scan looked at {step['value']}"
         # BBOT leaves some steps out of its output, so not all of them say who took them.
         return self.gap({"dnsresolve" if step["module"] in RECORDS else step["module"] for step in path} - {"", *STARTS})
 
@@ -119,6 +122,10 @@ class _Scan:
     @cached_property
     def hosts(self):
         return view._hosts(self.snap)
+
+
+def _not_from(name):
+    return f"The scan did not start from {name}"
 
 
 def _module(path):
@@ -196,6 +203,11 @@ class _Story:
             return why
         # Nobody got to look at the ports of a host that nothing led to.
         paths = shown.paths(key)
+        names = [key[0], *(step["value"] for path in paths for step in path if step["type"] == "DNS_NAME")]
+        for name in names:
+            # Its path may tell of what found it first, in an earlier scan, and not that it was a starting point since.
+            if name not in scan.hosts and "seed" in shown.snap.hosts.get(name, {}).get("tags", ()):
+                return _not_from(name)
         return next(filter(None, map(scan.astray, paths)), "") if paths else NO_RECORD
 
     # What is different
