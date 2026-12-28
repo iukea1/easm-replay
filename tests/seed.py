@@ -310,6 +310,8 @@ def story(conn, store):
         host("cdn.everything.example", "2001:db8:c::1"), host("partner.everything.example", "eu.supplier.example", "198.51.100.7"),
         host("dangling.everything.example", "gone-1.eu-central-1.elb.amazonaws.com"),
         host("not-ours.everything.example", "198.51.100.8"),
+        event("TECHNOLOGY", {"technology": "Jetty", "url": "https://lost.everything.example:8443/"},
+              host="lost.everything.example", module="gowitness"),
         manifest={"ended": (second + dt.timedelta(hours=1)).isoformat()},
         **{"scan.log": log("bbot.modules.wayback", 'Query "everything.example" failed (no response)'),
            runs.LEFT_OUT: json.dumps({"excluded": [{"host": "not-ours.everything.example",

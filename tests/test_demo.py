@@ -18,7 +18,7 @@ from unittest import mock
 import support
 from easm import db, demo, jobs, replay, runs, state, targets
 from easm.evidence import LocalEvidence
-from easm.recon import KitError
+from easm.recon import KitError, view
 
 NOW = dt.datetime(2026, 12, 23, 12, 0, tzinfo=dt.timezone.utc)
 FIXTURE = Path(__file__).with_name("fixtures") / "demo_state.json.gz"
@@ -72,8 +72,11 @@ def expected(reference, tenant, found, made):
     want["target"] |= {"can_scan": False, "unproven": found["target"]["unproven"]}
     # What people said is not theirs is left out of scans here. Nobody in the story said so about anything.
     want["excluded"], want["target"]["left_out"] = [], 0
+    # Whether a host has a row in the list of services. In the story a port is always seen as one, or has an issue.
+    ports = {i["host"] for i in want["issues"] if i["port"] and i["status"] in view.UNRESOLVED}
     for asset in want["assets"]:
         asset["mine"] |= {"left_out": "", "held": ""}
+        asset["listed"] = bool(asset["ports"]) or asset["host"] in ports
     for row in want["scans"]:
         row["left_out"] = {"count": 0, "hosts": []}
     # The story's public lists are as old as the target.
