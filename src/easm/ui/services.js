@@ -6,7 +6,7 @@ import { back, hostSections, tabs } from "./assets.js";
 import { cloudSheet } from "./cloud.js";
 import { filterMenu } from "./filters.js";
 import { X, can, link } from "./place.js";
-import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
+import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, groupsBy, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
 import { selection, shown } from "./selection.js";
 import { serviceSheet } from "./service.js";
 import { dialog, field, fill, form, h, icon, keyed, keyedAt, menu, plural, scoreMark, tip, toast } from "./ui.js";
@@ -255,11 +255,9 @@ export function servicesView(s, { openIssue, refresh, scan }) {
 
   const inside = (by, value) => (by ? { ...keep.filters, [by]: [value ?? ""] } : keep.filters);
   const groupsOf = async (by, stop) => {
-    const { groups } = await get(`${X(target)}/services/groups?by=${by}&${query({ q: keep.q, filters: keep.filters })}`, stop);
-    // A service with nginx and PHP is in both groups, but only nginx was asked for. A value that is no group may be
-    // another spelling of one, such as httpd. Which one, only the service knows, so all of them are shown.
-    const known = own(by).every((v) => groups.some(({ value }) => like(v, value)));
-    const some = groups.filter(({ value }) => !FIELDS[by].each || !own(by).length || !known || own(by).some((v) => like(v, value)));
+    const { groups, chosen } = await groupsBy(target, by, keep.filters, stop);
+    // A service with nginx and PHP is in both groups, but only nginx was asked for.
+    const some = groups.filter(({ value }) => !FIELDS[by].each || !chosen.length || chosen.some((v) => like(v, value)));
     const worst = keep.sort === "priority" ? (keep.way === "up" ? 1 : -1) : 0; // otherwise the largest first, as they come
     return { by, cut: groups.length >= GROUPS, groups: some.sort((a, b) => (a.value === null) - (b.value === null) || worst * (a.score - b.score)) };
   };

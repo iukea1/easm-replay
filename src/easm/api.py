@@ -312,12 +312,14 @@ def list_services(member: Viewer, target: Target, request: Request, sort: str = 
 
 
 @tenant_routes.get('/targets/{target}/services/groups')
-def group_services(member: Viewer, target: Target, request: Request, by: str = ''):
-    filters = _filters(request, 'by')
+def group_services(member: Viewer, target: Target, request: Request, by: str = '',
+                   chosen: Annotated[list[str], Query()] = ()):
+    """`chosen` are values of this group that a person chose. They come back in its spelling, and don't filter."""
+    filters = _filters(request, 'by', 'chosen')
     _ready(request, member, target)
     with _inventory(request, member) as conn:
         found = services.groups(conn, member.tenant, target, filters, by)
-    return _send(request, {'groups': found})
+    return _send(request, {'groups': found, 'chosen': services.spelled(by, list(chosen))})
 
 
 @tenant_routes.get('/targets/{target}/services/known')

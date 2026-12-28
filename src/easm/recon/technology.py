@@ -3,6 +3,7 @@
 Only for people to read. Rules and the search for affected hosts go by the name as the scan gave it.
 """
 import functools
+import itertools
 import re
 from pathlib import Path
 
@@ -12,10 +13,19 @@ FILE = Path(__file__).with_name("technologies.yml")
 OTHER = "other"
 
 
+# What may be cut off the end of a name. Not the rest of intel.SUFFIXES: Spring Data is not Spring.
+EDITIONS = set("edition editions enterprise community ce ee".split())
+
+
+def words(text):
+    """The words of a name, because scanners write next.js, Next.JS and next_js. A dot in front counts: NET is not .NET."""
+    return intel.words(re.sub(r"(?<!\w)\.(?=\w)", "dot ", str(text or "")))
+
+
 @functools.cache
 def _book():
-    """{words of a spelling: entry}. As words, because scanners write next.js, Next.JS and next_js."""
-    return {intel.words(name): entry for entry in bundled.read(FILE) for name in (entry["name"], *entry.get("also", ()))}
+    """{words of a spelling: entry}"""
+    return {words(name): entry for entry in bundled.read(FILE) for name in (entry["name"], *entry.get("also", ()))}
 
 
 def about(name, cpe=""):
@@ -32,15 +42,21 @@ def proper(text):
 
 @functools.lru_cache(4096)  # a large target names the same few on every service
 def _find(name, cpe=""):
-    words = intel.words(name)
-    if found := _book().get(words) or _book().get(intel.words(_product(cpe))):
+    name = words(name)
+    if found := _book().get(name) or _by_cpe(cpe):
         return found
+    if not set(itertools.takewhile(intel.SUFFIXES.__contains__, reversed(name))) <= EDITIONS:
+        return None  # a wrong product is worse than none
     # Several only if two products share a spelling. Then nobody knows which one it is.
-    others = {entry["name"]: entry for spelling in intel.variants(words) if (entry := _book().get(spelling))}
+    others = {entry["name"]: entry for spelling in intel.variants(name) if (entry := _book().get(spelling))}
     return next(iter(others.values())) if len(others) == 1 else None
 
 
-def _product(cpe):
-    """"http_server" of cpe:/a:apache:http_server:2.4 and of cpe:2.3:a:apache:http_server:2.4"""
-    parts = re.sub(r"^cpe:(/|2\.3:)", "", cpe).split(":")
-    return re.sub(r"\\(.)", r"\1", parts[2]) if len(parts) > 2 else ""
+def _by_cpe(cpe):
+    """The entry for cpe:/a:apache:http_server:2.4 or cpe:2.3:a:apache:http_server:2.4, if the maker is the right one."""
+    parts = [re.sub(r"\\(.)", r"\1", part) for part in re.sub(r"^cpe:(/|2\.3:)", "", cpe).split(":")]
+    if len(parts) < 3 or not (entry := _book().get(words(parts[2]))):
+        return None
+    maker = words(parts[1].removesuffix("_project"))
+    makers = {words(name.removesuffix("_project")) for name in entry.get("maker", ())}
+    return entry if maker in makers or _book().get(maker) is entry else None

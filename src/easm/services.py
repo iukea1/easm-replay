@@ -115,9 +115,9 @@ def _contains(column):
         f"OR %s AND NOT EXISTS (SELECT FROM unnest({column}) x WHERE x <> '')", [values, "" in values])
 
 
-def _technology(values):
-    """As the column has it, whatever spelling somebody typed or saved in a view."""
-    return _contains("tech")([value and technology.about(value)["name"] for value in values])
+def spelled(name, values):
+    """The values of a filter as its groups have them, whatever spelling somebody typed or saved in a view."""
+    return [value and technology.about(value)["name"] for value in values] if name == "tech" else values
 
 
 def _choice(**choices):
@@ -212,7 +212,7 @@ FILTERS = {
     "q": _search,
     **{name: _exactly(text) for name, text in TEXTS.items()},
     **{name: _contains(column) for name, column in LISTS.items()},
-    "tech": _technology,
+    "tech": lambda values: _contains("tech")(spelled("tech", values)),
     "status": _status,
     "ip": _address,
     "priority": _choice(critical="score >= 80", high="score BETWEEN 60 AND 79", medium="score BETWEEN 35 AND 59",

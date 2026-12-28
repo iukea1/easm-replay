@@ -280,6 +280,11 @@ class Services(ApiCase):
         self.assertEqual({one.lower(), two.lower()} - set().union(*names), set())
         within = self.get(self.real + "/services/groups", params={"by": "tech", "tech": ""})["groups"]
         self.assertEqual([g["value"] for g in within], [None])
+        # In the order asked, in the spelling of the groups. They don't filter.
+        spelled = self.get(self.real + "/services/groups", params={"by": "tech", "chosen": ["httpd", "", "made up"]})
+        self.assertEqual(spelled, {"groups": groups, "chosen": ["Apache HTTP Server", "", "made up"]})
+        tags = self.get(self.real + "/services/groups", params={"by": "tag", "chosen": "httpd"})
+        self.assertEqual(tags["chosen"], ["httpd"])
         self.assertEqual(self.rows("q="), self.rows())
 
     def test_what_there_is_to_filter_by(self):
@@ -315,7 +320,7 @@ class Services(ApiCase):
         self.post(self.base + "/targets", {"id": "empty"}, 201)  # and has no permission
         path = self.base + "/targets/empty"
         self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "hosts": 0, "scanned": None})
-        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": []})
+        self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": [], "chosen": []})
         self.assertEqual(self.get(path + "/services/known"), {"total": 0, "groups": []})
         self.assertEqual(self.csv(path=path)[1], [])
 
