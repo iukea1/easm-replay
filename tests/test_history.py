@@ -40,6 +40,14 @@ class History(unittest.TestCase):
         self.assertEqual(old['issues'][0]['status'], 'open')
         self.assertEqual(history.frame(data, events, intel.EMPTY, '2026-01-02')['issues'][0]['status'], 'fixed')
 
+    def test_denial_applies_to_past_reports_and_fix_counts(self):
+        data = parts([check('01-02', 'gone')])
+        data[2]['assets'] = {HOST: {'mine': 'no'}}
+        events = [('2026-01-01', 'assets_marked', dict(hosts=[HOST], mine='yes'))]
+        old = history.frame(data, events, intel.EMPTY, '2026-01-01')
+        self.assertEqual((old['assets'], old['issues']), ([], []))
+        self.assertEqual(history.durability(data, events)['rows'], [])
+
     def test_manual_closure_and_inconclusive_checks_are_never_proof(self):
         close = decision('01-02', 'close', reason='done')
         inconclusive = check('05-01', 'inconclusive')

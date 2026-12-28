@@ -6,9 +6,9 @@ import unittest
 from unittest import mock
 
 import support
-from easm.recon import KitError, alerts, assets, scope
+from easm.recon import KitError, alerts, assets, scope, view
 from test_recon_feeds import NOW, issue, register as record_of
-from test_recon_register import GONE, PLACE, THERE, events, only, scan
+from test_recon_register import GONE, PLACE, THERE, dns, events, finding, only, scan
 
 TODAY = dt.datetime(2029, 1, 1, tzinfo=dt.timezone.utc)
 
@@ -53,14 +53,14 @@ class Exclusions(unittest.TestCase):
             with self.subTest(host):
                 self.assertEqual(by(host), found)
 
-    def test_a_target_of_the_permission_is_never_taken_away(self):
+    def test_even_a_target_of_the_permission_can_be_denied(self):
         permission = allowed('acme.com', 'api.dev.acme.com', '192.0.2.7')
         left, mine, _ = judged(permission, no=['acme.com', 'dev.acme.com', '192.0.2.7'])
         self.assertEqual({h: bool(e['held']) for h, e in left.items()},
-                         {'acme.com': True, 'dev.acme.com': False, '192.0.2.7': True})
+                         {'acme.com': False, 'dev.acme.com': False, '192.0.2.7': False})
         self.assertEqual(left['dev.acme.com']['keeps'], ['api.dev.acme.com'])
-        self.assertIn('permission', mine['acme.com']['held'])
-        self.assertEqual(mine['acme.com']['left_out'], '')
+        self.assertIn('not yours', mine['acme.com']['left_out'])
+        self.assertFalse(assets.LeftOut(left.values()).by('api.dev.acme.com'))
 
     def test_what_a_target_or_a_confirmed_asset_points_at(self):
         """BBOT drops a name as soon as one of its addresses or aliases is on the blacklist."""
@@ -68,19 +68,20 @@ class Exclusions(unittest.TestCase):
                 ('blog.acme.com', 'x.cdn.acme.com', '192.0.2.4')]
         no = ['192.0.2.1', '192.0.2.2', '192.0.2.3', 'cdn.acme.com']
         left, mine, seeds = judged(allowed('acme.com', '192.0.2.0/24'), rows, no, ['vpn.acme.com', 'blog.acme.com'])
-        self.assertEqual({h for h, e in left.items() if e['held']}, {'192.0.2.1', '192.0.2.2', 'cdn.acme.com'})
-        self.assertIn('vpn.acme.com', left['192.0.2.2']['held'])
+        self.assertEqual(set(left), set(no))
+        self.assertFalse(any(e['held'] for e in left.values()))
+        self.assertIn('points at 192.0.2.2', mine['vpn.acme.com']['left_out'])
         self.assertIn('points at 192.0.2.3', mine['www.acme.com']['left_out'])  # nobody confirmed it
-        self.assertEqual(seeds, ['blog.acme.com', 'vpn.acme.com', 'acme.com'])
+        self.assertEqual(seeds, [])
 
     def test_outside_the_permission(self):
-        """Names there can be reached through a network of ours, or as cloud storage. Addresses can't."""
+        """An alias or address outside the permission can still belong to a name in it."""
         rows = [('www.acme.com', 'shops.example.net', '203.0.113.9')]
         no = ['stranger.example', 'shops.example.net', '203.0.113.9']
         left, mine, seeds = judged(allowed(), rows, no)
         self.assertEqual({h: bool(e['held']) for h, e in left.items()},
-                         {'stranger.example': False, 'shops.example.net': True})
-        self.assertEqual(seeds, ['www.acme.com'])
+                         {'stranger.example': False, 'shops.example.net': False, '203.0.113.9': False})
+        self.assertEqual(seeds, [])
 
     def test_what_is_off_limits_already_needs_no_second_entry(self):
         self.assertEqual(judged(allowed(blacklist=['old.acme.com']), no=['x.old.acme.com'])[0], {})
@@ -107,6 +108,15 @@ class NeverFixed(unittest.TestCase):
                 self.assertEqual((found['status'], events(found)), ('unseen', [(1, 'found'), (2, 'unseen')]))
                 self.assertIn('not yours', found['history'][-1]['detail'])
 
+    def test_denied_lookalike_is_not_fixed_or_announced(self):
+        name = 'Lookalike domain shop.test'
+        before = scan(1, finding('lookalike', '', 'a.test', None, name=name), modules=('lookalike',))
+        after = scan(2, dns('a.test'), modules=('lookalike',))
+        after.excluded = [{'host': 'shop.test', 'keeps': []}]
+        self.assertEqual(only(before, after)['status'], 'unseen')
+        known = record_of(issue(name=name, host='a.test'))
+        self.assertEqual(alerts.news(known, NOW, None, assets.LeftOut(after.excluded).by), [])
+
     def test_what_stays_can_be_fixed(self):
         run = scan(2, *GONE)
         run.excluded = [{'host': 'a.test', 'keeps': ['web.a.test']}]
@@ -120,10 +130,13 @@ class NeverFixed(unittest.TestCase):
         self.assertTrue(build(old, new)['changes']['gone']['findings'])
         new = saw('20260103-000000')
         new.excluded = [{'host': 'shop.corp.test', 'keeps': []}]
-        state = build(old, new, records={'assets': {'shop.corp.test': {'mine': 'no', 'tags': [], 'at': ''}}})
+        marks = {'shop.corp.test': {'mine': 'no', 'tags': [], 'at': ''}}
+        state = build(*view.report_runs([old, new], marks, ['corp.test']), records={'assets': marks})
         self.assertEqual(state['changes']['gone'], {'hosts': [], 'ports': [], 'findings': []})
-        self.assertEqual([i['status'] for i in state['issues']], ['unseen'])
-        self.assertEqual(state['target']['open'], 1)  # still there to see
+        self.assertEqual(state['issues'], [])
+        self.assertEqual(state['target']['open'], 0)
+        self.assertEqual([point['open'] for point in state['trend']], [0, 0])
+        self.assertEqual(len(build(old, new)['issues']), 1)  # the original evidence survives undo
         self.assertEqual((state['target']['left_out'], state['scans'][0]['left_out']), (1, {
             'count': 1, 'hosts': ['shop.corp.test']}))
         self.assertEqual(state['excluded'], [{'host': 'shop.corp.test', 'keeps': [], 'held': ''}])
@@ -138,8 +151,7 @@ class Quiet(unittest.TestCase):
         with mock.patch.object(alerts.score, 'rate', lambda *_: {'value': 1}):
             told = alerts.news(found, NOW, None, assets.not_ours(['a.test'], marks))
             everything = alerts.news(found, NOW, None)
-        # Saying no to a target of the permission silences that name, not everything that is still scanned below it.
-        self.assertEqual({i['host'] for _, i, _ in told}, {'api.shop.a.test', 'www.a.test'})
+        self.assertEqual({i['host'] for _, i, _ in told}, {'api.shop.a.test'})
         self.assertEqual(len(everything), 6)
 
 
@@ -182,20 +194,41 @@ class InTheWorker(Case):
         self.assertEqual(order['excluded'], [])
         self.assertEqual(self.kept(job['run']), {'excluded': [], 'held': []})
         self.assertIn(self.HOST, order['seeds'] or [self.HOST])
-        self.say('no', self.HOST, 'acme-corp.com')
+        self.say('no', self.HOST)
         job, order = self.again()
         self.assertEqual((job['status'], order['seeds']), ('done', []))
         self.assertEqual(order['excluded'], [{'host': self.HOST, 'keeps': []}])
         self.assertEqual(order['scope']['targets'], ['acme-corp.com'])  # the permission itself is as it was
         record = self.kept(job['run'])
         self.assertEqual(record['excluded'], order['excluded'])
-        self.assertEqual([h['host'] for h in record['held']], ['acme-corp.com'])
+        self.assertEqual(record['held'], [])
         shown = self.now()
-        self.assertEqual([i['status'] for i in shown['issues']], ['unseen'])
+        self.assertEqual(shown['issues'], [])
         self.assertEqual(shown['scans'][0]['left_out']['count'], 1)
         self.say('', self.HOST)  # taken back: the next scan looks again
         job, order = self.again(HOST, *EVENTS[2:3])
         self.assertEqual((order['excluded'], self.now()['issues'][0]['status']), ([], 'open'))
+
+    def test_rejection_after_queue_blocks_the_last_target(self):
+        job = self.queue()
+        self.say('no', 'ACME-CORP.COM.')
+        with mock.patch.object(spool, 'put') as put:
+            self.worker.work(jobs.claim(self.pool))
+        put.assert_not_called()
+        self.assertIn('not yours', jobs.get(self.app, self.t, job['id'])['error'])
+        self.nothing_kept()
+
+    def test_rejection_removes_only_the_denied_target_from_the_order(self):
+        self.permission['targets'].append(self.HOST)
+        targets.grant(self.app, self.t, 'web', self.permission, *self.person)
+        self.say('no', self.HOST)
+        job, order = self.work()  # even if the scanner rediscovers that host
+        self.assertEqual(job['status'], 'done')
+        self.assertEqual(order['scope']['targets'], ['acme-corp.com'])
+        self.assertEqual(order['excluded'], [{'host': self.HOST, 'keeps': []}])
+        self.assertEqual(targets.current(self.app, self.t, 'web')[1].targets, self.permission['targets'])
+        self.assertEqual(self.now()['issues'], [])
+        self.assertEqual(self.again()[1]['excluded'], order['excluded'])
 
     def test_a_scanner_cannot_write_that_record(self):
         def lie(box, order):
@@ -225,7 +258,7 @@ class InTheWorker(Case):
             job, _ = self.work(scanner)
             self.assertEqual((job['status'], posted), ('done', []))
             self.assertEqual(self.kept(job['run'])['excluded'], [])  # what was really in force
-            self.assertEqual([i['status'] for i in self.now()['issues']], ['open'])
+            self.assertEqual(self.now()['issues'], [])
 
     def test_news_reaches_slack_without_an_answer(self):
         posted = []
@@ -240,7 +273,7 @@ class InTheWorker(Case):
         issue = self.now()['issues'][0]['id']
         self.say('no', self.HOST)
         self.now()
-        with self.assertRaisesRegex(KitError, 'not yours'):
+        with self.assertRaises(LookupError):
             self.queue(kind='verify', issue=issue)
         self.say('', self.HOST)
         self.now()
@@ -250,7 +283,7 @@ class InTheWorker(Case):
             self.worker.work(jobs.claim(self.pool))
         put.assert_not_called()
         self.assertIn('not yours', jobs.get(self.app, self.t, job['id'])['error'])
-        self.assertEqual(self.now()['issues'][0]['status'], 'open')
+        self.assertEqual(self.now()['issues'], [])
 
     def test_another_tenants_answer_changes_nothing_here(self):
         from easm import db

@@ -293,7 +293,8 @@ def _ruleset(record):
 
 def _fold(conn, t, target, now):
     """(runs, register, records, rule set) of the target as they are now."""
-    return _told(*_gathered(conn, t, target, now))
+    grant = targets.current(conn, t, target)
+    return _told(*_gathered(conn, t, target, now), report_targets=grant[1].targets if grant else ())
 
 
 def _gathered(conn, t, target, now):
@@ -303,7 +304,9 @@ def _gathered(conn, t, target, now):
             _unreadable(conn, t, target))
 
 
-def _told(target, now, records, found, decisions, checks, unreadable):
+def _told(target, now, records, found, decisions, checks, unreadable, *, report_targets=None):
+    if report_targets is not None:
+        found = view.report_runs(found, records.get('assets', {}), report_targets)
     ruleset = _ruleset(records.get('rules') or {})
     folded = register.fold(target, found, decisions, checks, now.date(), rules.versions(ruleset))
     folded['unreadable'] = unreadable
@@ -324,14 +327,15 @@ def _workspace(conn, store, t, target, now, known):
     return ws, parts
 
 
-def _complete(ws, parts):
-    ws.runs, ws.register, ws.records, ws.ruleset = _told(*parts)
+def _complete(ws, parts, *, reporting=True):
+    listed = ws.scope.targets if ws.scope else ()
+    ws.runs, ws.register, ws.records, ws.ruleset = _told(*parts, report_targets=listed if reporting else None)
     return ws
 
 
 def workspace(conn, store, t, target, now=None):
-    """All that is known about a target, for whoever computes something from it."""
-    return _complete(*_workspace(conn, store, t, target, _utc(now), _targets(conn, t)))
+    """Raw evidence for the worker and blind ownership audits. Web reports use fresh_workspace."""
+    return _complete(*_workspace(conn, store, t, target, _utc(now), _targets(conn, t)), reporting=False)
 
 
 def fresh_workspace(connection, store, t, target, now=None):
@@ -570,12 +574,14 @@ def issue_history(connection, t, target, key):
     with connection() as conn:
         _exists(conn, t, target)
         about = _targets(conn, t)[target]
+        allowed = _scope(target, about)
         current = _story(about[-1])[0] if about[2] else _public(conn, 'intel', intel.parse, intel.EMPTY)
         _, _, records, found, decisions, checks, _ = _gathered(conn, t, target, now)
         tickets = conn.execute(
             "SELECT at, actor, action, detail->>'ticket' FROM audit_log WHERE tenant=%s "
             "AND action IN ('ticket_opened','ticket_updated') AND detail->>'target'=%s AND detail->>'issue'=%s "
             "ORDER BY at, id", (t, target, key)).fetchall()
+    found = view.report_runs(found, records.get('assets', {}), allowed.targets if allowed else ())
     versions = rules.versions(_ruleset(records.get('rules') or {}))
     folded = register.fold(target, found, decisions, checks, now.date(), versions, full_history=key, current_intel=current)
     if key not in folded['issues']:
@@ -596,8 +602,11 @@ def workspace_record(conn, t, target, section):
 def comparison(connection, store, t, target, before, after):
     with connection() as conn:
         reviews = workspace_record(conn, t, target, 'reviews')
+        marks = _records(conn, t, target).get('assets', {})
+        grant = targets.current(conn, t, target)
         found = _runs(conn, t, target, {before, after} if before or after else None)
     lost = []
+    found = view.report_runs(found, marks, grant[1].targets if grant else ())
     compared = view.compare_runs(t, target, found, before, after, _pictures(connection, store, t, lost), _Signs(t))
     if not compared:
         return {'rows': []}

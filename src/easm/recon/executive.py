@@ -25,8 +25,7 @@ def part(ws, body):
     ended = {run.snapshot.name: run.ended for run in ws.runs}
     whose = {a['host']: a['mine']['state'] for a in assets}
     ours = [a for a in assets if a['last_seen'] and a['mine']['state'] != 'rejected']
-    unsure = [a for a in assets if ws.kind != 'supplier' and a['mine']['state'] == 'unsure'
-              and a['mine']['scope'] != 'excluded']  # as the filter "To confirm" in Assets
+    unsure = [a for a in assets if a['mine']['review']]  # as the filter "To confirm" in Assets
     idle = [row for row in body['retire'] if whose.get(row['host']) != 'rejected']
     return {
         'issues': [_issue(issue, states[issue['id']]) for issue in body['issues']],

@@ -1,5 +1,5 @@
 // Results belong to one target. Fix deadlines apply to every target of the current customer.
-import { assetSheet } from "./views.js";
+import { assetSheet, needsReview, showOnly } from "./views.js";
 import { get, post } from "./api.js";
 import { T, X, can, link } from "./place.js";
 import { ago, choice, day, dialog, download, field, fill, form, h, plural, sheetHead, sure, toast } from "./ui.js";
@@ -40,9 +40,9 @@ export function coverageView(s, { openIssue, refresh }) {
   const counted = s.assets.filter((a) => a.mine.state !== "rejected");
   const confirmed = counted.filter((a) => a.mine.state === "confirmed");
   const stale = counted.filter((a) => !a.last_seen || Date.parse(s.generated) - Date.parse(a.last_seen) > 30 * 864e5);
-  const check = counted.filter((a) => a.mine.state === "unsure");
+  const check = counted.filter(needsReview);
   const inventory = h("div", { class: "stack" }, h("h2", null, "Current inventory"),
-    h("div", { class: "stats" }, stat(confirmed.length, "Confirmed by a person"), stat(check.length, "Ownership uncertain"),
+    h("div", { class: "stats" }, stat(confirmed.length, "Confirmed by a person"), stat(check.length, "Awaiting ownership review"),
       stat(percent(counted.length - stale.length, counted.length), "Seen in 30 days")),
     h("p", { class: "soft" }, `Across ${plural(counted.length, "asset")} excluding those marked as someone else’s. Automatic ownership estimates are separate from manual confirmation.`),
     h("a", { href: link(target, "assets"), class: "link" }, "Review ownership and cloud matches"));
@@ -223,10 +223,15 @@ function watchSheet(s, refresh) {
   submit("Create watch")));
 }
 
-export const unread = (s) => s?.watches?.inbox.filter((e) => e.id > (s.preferences.read_through || 0)).length || 0;
+const unread = (s) => s?.watches?.inbox.filter((e) => e.id > (s.preferences.read_through || 0)).length || 0;
+
+// Each host has one current verdict. Reading watch notifications never resolves an ownership question.
+const reviews = (s) => s && can("analyst") ? s.assets.filter(needsReview) : [];
+export const inboxCount = (s) => unread(s) + reviews(s).length;
 
 export function inboxView(s, { openIssue, refresh }) {
   const { rules, inbox } = s.watches, target = s.target.name, ids = new Set(s.issues.map((i) => i.id));
+  const pending = reviews(s);
   const mark = () => guard(async () => {
     await post(`${X(target)}/preferences`, { read_through: inbox[0].id });
     refresh();
@@ -243,8 +248,15 @@ export function inboxView(s, { openIssue, refresh }) {
   };
   return h("div", { class: "wrap operations" }, heading("Inbox", button("Refresh", refresh),
     unread(s) ? button("Mark all read", mark) : null, can("analyst") ? button("New watch", () => watchSheet(s, refresh), "btn main") : null),
+  pending.length ? h("section", { class: "stack" },
+    h("div", { class: "tools" }, h("h2", { class: "grow" }, plural(pending.length, "asset"), " awaiting ownership review"),
+      h("a", { class: "link", href: link(target, "assets"), onclick: () => showOnly("unsure") }, "Review in Assets")),
+    h("p", { class: "soft" }, "These assets scored below 70/100. Check the evidence and tell us whether each belongs to your organization."),
+    h("div", { class: "rows" }, pending.slice(0, 5).map((a) => h("button", { class: "row", onclick: () => assetSheet(s, a.host, { openIssue, refresh }) },
+      h("span", { class: "host grow" }, a.host), h("span", { class: "soft" }, `${a.mine.score}/100`), h("span", { class: "link" }, "Review")))),
+    pending.length > 5 ? h("p", { class: "soft" }, `Showing 5 of ${pending.length}. See all in Assets.`) : null) : null,
   h("div", { class: "duo" }, h("section", null, h("h2", null, plural(unread(s), "unread notification")),
-    !inbox.length ? h("p", { class: "soft" }, "No notifications yet.") : null,
+    !inbox.length ? h("p", { class: "soft" }, "No watch notifications yet.") : null,
     inbox.map((e) => h("details", { class: "notice" }, h("summary", null,
       h("strong", { class: e.id > (s.preferences.read_through || 0) ? "off" : "" }, e.title, e.value && ` · ${e.value}`, ` (${e.count})`),
       h("small", null, " · ", ago(e.at), e.delivery ? ` · Slack ${e.delivery}` : "")),

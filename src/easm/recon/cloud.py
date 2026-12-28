@@ -497,8 +497,10 @@ def compare(record, assets, domains, scanned_at, ranges):
     inventory = Inventory(parts, scanned_at)
     hosts = {}
     for asset in assets:
-        ips = [v for v in asset["ips"] if _is_ip(v)]
-        names = [_name(v) for v in asset["ips"] if not _is_ip(v)]
+        # A port event on a bare address has no DNS results. Match the address itself in the export.
+        places = [asset["host"]] if _is_ip(asset["host"]) else asset["ips"]
+        ips = [v for v in places if _is_ip(v)]
+        names = [_name(v) for v in places if not _is_ip(v)]
         if judged := _judge(asset["host"], ips, names, inventory, ranges):
             hosts[asset["host"]] = judged
     return {

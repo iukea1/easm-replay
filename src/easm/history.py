@@ -4,7 +4,7 @@ from datetime import timedelta
 from statistics import mean
 
 from . import state
-from .recon import KitError, assets, intel, owners, register, score
+from .recon import KitError, assets, intel, owners, register, score, view
 
 
 def owner(records, host):
@@ -12,8 +12,9 @@ def owner(records, host):
     return owners.find(records.get('owners', {}), host, tags)[0]
 
 
-def durability(parts, events=()):
+def durability(parts, events=(), targets=()):
     target, now, records, found, decisions, checks, unreadable = parts
+    found = view.report_runs(found, records.get('assets', {}), targets)
     cycles = defaultdict(list)
     ownership = ownership_history(events)
     next(ownership)
@@ -122,9 +123,11 @@ class DatedIntel:
         return None
 
 
-def frame(parts, events, current, day):
+def frame(parts, events, current, day, targets=()):
     target, now, records, found, decisions, checks, unreadable = parts
-    runs = [r for r in found if r.snapshot.finished]
+    marks = records.get('assets', {})
+    denied = assets.not_ours(targets, marks)
+    runs = [r for r in view.report_runs(found, marks, targets) if r.snapshot.finished]
 
     def date_of(run):
         return max(run.snapshot.at[:10], (run.ended or '')[:10])
@@ -145,12 +148,12 @@ def frame(parts, events, current, day):
     folded = register.fold(target, selected, [d for d in decisions if d['at'][:10] <= day],
                            [c for c in checks if c['at'][:10] <= day], day, None)
     latest = {r.snapshot.profile: r.snapshot for r in selected}
-    hosts = set(past['assets'])
+    hosts = {host for host in past.get('assets', {}) if not denied(host)}
     addresses, ports = defaultdict(set), defaultdict(set)
     for snap in latest.values():
         hosts.update(snap.hosts)
         for host, info in snap.hosts.items():
-            addresses[host].update(info.get('ips', []))
+            addresses[host].update(ip for ip in info.get('ips', []) if not denied(ip))
         for item in [*snap.ports.values(), *snap.sites.values()]:
             ports[item['host']].add(item['port'])
         hosts.update(x['host'] for x in [*snap.ports.values(), *snap.sites.values(), *snap.tech] if x['host'])
@@ -175,11 +178,13 @@ def report(connection, tenant, target, day):
     with connection() as conn:
         state._exists(conn, tenant, target)
         parts = state._gathered(conn, tenant, target, state._utc(None))
+        about = state._targets(conn, tenant)[target]
+        allowed = state._scope(target, about)
+        listed = allowed.targets if allowed else ()
         if day is not None:
-            about = state._targets(conn, tenant)[target]
             current = state._story(about[-1])[0] if about[2] else state._public(conn, 'intel', intel.parse, intel.EMPTY)
         events = conn.execute(
             """SELECT to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'), action, detail FROM audit_log
                WHERE tenant=%s AND detail->>'target'=%s AND action IN ('assets_marked','owner_changed')
                ORDER BY at,id""", (tenant, target)).fetchall()
-    return durability(parts, events) if day is None else frame(parts, events, current, day)
+    return durability(parts, events, listed) if day is None else frame(parts, events, current, day, listed)

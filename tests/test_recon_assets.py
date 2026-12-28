@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import itertools
 import unittest
+from unittest.mock import patch
 
 from easm.recon import KitError, assets, model, owners, ranges, scope
 
@@ -48,6 +49,24 @@ class AssetsTest(unittest.TestCase):
                 self.assertEqual(mine['score'] >= assets.AUTO, state == 'verified')
                 self.assertIn('In your permission, as part of acme.com', mine['why'])
                 self.assertGreater(len(mine['why']), 1)
+
+    def test_review_stops_at_seventy_even_when_both_name_and_network_are_ours(self):
+        for score, state in ((69, 'unsure'), (70, 'verified'), (71, 'verified')):
+            with self.subTest(score), patch.object(assets, 'PROVEN', score - 40):
+                mine = judge(row('www.acme.com'))['www.acme.com']
+                self.assertEqual((mine['score'], mine['state'], mine['review']), (score, state, score < 70))
+
+    def test_an_address_needs_evidence_independent_of_its_network(self):
+        host = '192.0.2.9'
+        mine = judge(row(host, ips=[], ports=[443]))[host]
+        self.assertEqual((mine['score'], mine['state'], mine['review']), (60, 'unsure', True))
+        self.assertIn('Its network alone cannot show who runs this address now', mine['why'])
+        cloud = judge(row(host, ips=[], ports=[443], cloud={'verdict': 'yours'}))[host]
+        self.assertEqual((cloud['state'], cloud['review']), ('verified', False))
+
+    def test_an_approved_network_cannot_identify_the_account_behind_a_shared_service(self):
+        mine = judge(row('www.acme.com', cloud={'verdict': 'shared'}))['www.acme.com']
+        self.assertEqual((mine['state'], mine['review']), ('unsure', True))
 
     def test_a_forgotten_name_at_a_strangers_server_is_not_verified(self):
         mine = judge(row('old-promo.acme.com', ips=['203.0.113.9'], ports=[443]))['old-promo.acme.com']
@@ -155,7 +174,7 @@ class AssetsTest(unittest.TestCase):
         self.assertEqual((mine['state'], mine['name'], mine['server'], mine['seed']),
                          ('unsure', 'unsure', 'yours', False))
         self.assertIn('Nobody has proven control of acme.com', mine['why'])
-        self.assertEqual(found['192.0.2.1']['state'], 'verified')
+        self.assertEqual(found['192.0.2.1']['name'], 'yours')
         # Without proof of the network, an address in it says nothing.
         mine = judge(row('www.acme.com', evidence={'unproven': ['192.0.2.0/24']}))['www.acme.com']
         self.assertEqual((mine['state'], mine['name'], mine['server']), ('unsure', 'yours', 'unsure'))
@@ -236,6 +255,7 @@ class AssetsTest(unittest.TestCase):
         marks = assets.mark({}, allowed(), ['www.acme.com'], mine='no')
         marks = assets.mark(marks, allowed(), ['dead.acme.com'], mine='yes', tags=['Berlin'])
         found = judge(row('www.acme.com'), row('dead.acme.com', ips=[]), marks=marks)
+        self.assertFalse(any(m['review'] for m in found.values()))
         self.assertEqual((found['www.acme.com']['state'], found['www.acme.com']['seed']), ('rejected', False))
         self.assertEqual((found['dead.acme.com']['state'], found['dead.acme.com']['seed']), ('confirmed', True))
         marks = assets.mark(marks, allowed(), ['www.acme.com'], mine='')
@@ -267,6 +287,7 @@ class AssetsTest(unittest.TestCase):
             assets.mark({}, supplier, ['www.acme.com'], mine='yes')
         marks = assets.mark({}, supplier, ['www.acme.com'], tags=['Payroll'])
         mine = assets.judge(supplier, [row('www.acme.com')], [], [], marks, NOW)[0]['mine']
+        self.assertFalse(mine['review'])
         self.assertEqual((mine['state'], mine['seed'], mine['tags']), ('unsure', False, ['Payroll']))
 
     def test_tags(self):

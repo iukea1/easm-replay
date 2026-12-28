@@ -97,12 +97,10 @@ def _split(host):
     return (parts.domain, parts.suffix) if parts.domain and parts.suffix and not parts.subdomain else None
 
 
-def _bbot_target(scope, excluded=True):
-    """`excluded=False` keeps what people marked as not theirs, for questions that contact nobody there."""
+def _bbot_target(scope):
     from bbot.scanner.target import BBOTTarget
 
-    blacklist = scope.off_limits if excluded else scope.blacklist
-    return BBOTTarget(target=scope.targets, blacklist=blacklist, strict_scope=scope.strict)
+    return BBOTTarget(target=scope.targets, blacklist=scope.off_limits, strict_scope=scope.strict)
 
 
 def domains(scope):
@@ -260,8 +258,7 @@ def _same_owner(own_ns, own_ips, ns, ips):
 
 async def _lookalike(job):
     ours = domains(job.scope)
-    # A lookalike that somebody marked as not ours is still a lookalike. Without a lookup it would seem to be gone.
-    allowed = _bbot_target(job.scope, excluded=False)
+    allowed = _bbot_target(job.scope)
     problems = []
 
     async def one(domain):
@@ -472,10 +469,16 @@ CHECKS = {"email": _email, "lookalike": _lookalike, "certificate": _certificate}
 class _Job:
     def __init__(self, scope, snapshot, lookup, connect, now, known, may_continue):
         self.scope, self.snapshot, self.now, self.known = scope, snapshot, now, known
-        self.lookup, self.connect = lookup, connect
+        self._lookup, self.connect = lookup, connect
+        self._excluded = _bbot_target(scope) if scope.excluded else None
         self.findings, self.silent, self.certificates = [], set(), []
         self._may_continue = may_continue
         self.stopped = asyncio.get_running_loop().create_future()  # the reason, once there is one
+
+    async def lookup(self, name, kind):
+        if self._excluded and self._excluded.blacklisted(name):
+            raise NoAnswer(name)
+        return await self._lookup(name, kind)
 
     def ask(self):
         """Raise Stopped unless the scan may go on. Asked before every connection and batch of lookups."""

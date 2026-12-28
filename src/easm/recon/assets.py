@@ -8,7 +8,7 @@ A person can tag, confirm or reject an asset, and that always counts. For the re
 
 Only when both are ours is the asset verified. Our name on somebody else's server is `vendor`. Everything else is
 `unsure`, a question for a person: evidence that is weak, missing or contradicts itself never decides, and nothing
-but a person's answer rejects an asset. The points say how much is known and decide nothing.
+but a person's answer rejects an asset. Verification requires at least 70 points from the evidence.
 
 Assets are extra starting points (BBOT calls them seeds) for normal scans when a person confirmed them, or when the
 name is ours and answered lately. Whose server it is doesn't matter for that, as long as nothing warns that a
@@ -30,8 +30,8 @@ from .family import _key, registered
 from .scope import HOST, Border
 from .score import TAKEOVER
 
-SCORING = "ownership-2"  # change it with every change of the rules below, so that measurements can name them
-AUTO = 80  # verified assets have at least that many points, and assets that need a person have less
+SCORING = "ownership-3"  # change it with every change of the rules below, so that measurements can name them
+AUTO = 70  # inclusive threshold on the 0–100 ownership score
 RECENT = dt.timedelta(days=60)
 MAX_TRACKED, MAX_SEEDS, MAX_TAGS = 5000, 5000, 10
 ORIGINS = "origins.json"  # a file of a run: how its seeds were found in earlier scans
@@ -207,7 +207,10 @@ def _server(row, allowed, related, unproven, evidence):
 
     networks = {ip: border.covering(ip) for ip in ips if border.in_scope(ip)}
     networks = {ip: network for ip, network in networks.items() if network not in unproven}
-    if ips and len(networks) == len(ips):
+    if cloud._is_ip(row["host"]) and row["host"] in networks:
+        # The permission already counted this same network in _name. A port can still answer after reassignment.
+        signs.append((0, "Its network alone cannot show who runs this address now"))
+    elif ips and len(networks) == len(ips):
         found.add(YOURS)
         signs.append((40, f"Its address is in your network {networks[ips[0]]}"))
     elif networks:
@@ -251,6 +254,9 @@ def _server(row, allowed, related, unproven, evidence):
     if UNSURE in found or {YOURS, VENDOR} <= found:  # what contradicts itself is for a person to sort out
         return UNSURE, signs
     if YOURS in found:
+        if "edge" in found and verdict != "yours":
+            signs.append((0, "The network identifies the shared service, not the account behind it"))
+            return UNSURE, signs
         return YOURS, signs
     # Behind an edge can be anyone, also whoever registered a domain that a forgotten name still points to.
     if VENDOR in found or "edge" in found and "stranger" not in found:
@@ -309,17 +315,22 @@ def judge(allowed, rows, issues, domains, marks, now=None):
             signs.append((-50, "Somebody else may control what it points to"))
         score = max(0, min(100, sum(points for points, _ in signs)))
         ours = name == YOURS and allowed.kind != "supplier"
+        # Hints can strengthen a case but cannot substitute for either side of the ownership evidence.
+        if not ours or server != YOURS:
+            score = min(score, AUTO - 1)
         answer = said.get("mine")
         if answer:
             state = "confirmed" if answer == "yes" else "rejected"
+        elif score >= AUTO:
+            state = "verified"
         else:
-            state = {YOURS: "verified", VENDOR: "vendor"}.get(server, "unsure") if ours else "unsure"
-            score = max(score, AUTO) if state == "verified" else min(score, AUTO - 1)
+            state = "vendor" if ours and server == VENDOR else "unsure"
         # The same names as before the server was judged apart, so that discovery reaches as far as it did.
         start = ours and answered and not lost and verdict != "missing"
         row["mine"] = {
             "state": state,
             "score": score,
+            "review": allowed.kind != "supplier" and not answer and score < AUTO,
             "why": [model.mask(text) for _, text in signs if text],
             "name": name,
             "server": server,
@@ -386,48 +397,31 @@ class LeftOut:
 
 
 def leave_out(allowed, rows):
-    """[{host, keeps, held}]: what people said is not theirs, for the next scan to stay away from.
+    """Reject the named hosts and their descendants, except more specific permissions and confirmations.
 
-    Such an answer covers the host and everything below it, but not `keeps`: names below it that the permission lists
-    or a person confirmed. `held` says why an answer is not followed. BBOT also drops every name that points at an
-    excluded host or address, so one answer could end the scan of a target, or of an asset that somebody confirmed.
-
-    This only takes away. Each row's `mine` gets `left_out`, why the next scan stays away from it, and `held`; what is
-    left out is no seed. `rows` come from `judge`. An automatic verdict is no answer of a person and excludes nothing.
+    A rejection overrides the permission to visit that host, even when another name points to it.
+    Keep the empty held field for readers of older states and run manifests.
     """
     said = {row["host"] for row in rows if row["mine"]["state"] == "rejected" and row["mine"]["scope"] != "excluded"}
-    inside = [row for row in rows if row["mine"]["scope"] == "inside" and row["host"] not in said]
-    listed = set(allowed.targets)
-    keep = listed | {row["host"] for row in inside if row["mine"]["state"] == "confirmed"}
-    covered = {row["host"] for row in rows if row["mine"]["scope"] == "inside"}
-    # No scan contacts an address outside the permission. A name there can lead to a network of ours, or be a storage.
-    said = {host for host in said if host in covered or not _is_address(host)}
-    keeps, held = {host: set() for host in said}, {}
+    keep = set(allowed.targets) - said
+    keep.update(row["host"] for row in rows
+                if row["mine"]["scope"] == "inside" and row["mine"]["state"] == "confirmed")
+    keeps = {host: set() for host in said}
     for kept in keep:
         for name in list(_above(kept))[1:]:
             if name in keep:
                 break  # that one is kept with everything below it
             if name in said:
                 keeps[name].add(kept)
-    for host in said & listed:
-        held[host] = "Your permission lists it, so only an admin can take it out, by changing the permission"
-    for row in sorted(inside, key=lambda row: row["host"]):
-        for place in row["ips"]:
-            for name in _above(place):
-                if name in keep:
-                    break
-                # Nobody's "no" to a stranger's host is meant to take away what the permission covers.
-                if name in said and (row["host"] in keep or name not in covered):
-                    held.setdefault(name, f"{row['host']} points at it, and would be left out too")
-    found = [{"host": host, "keeps": sorted(keeps[host]), "held": held.get(host, "")} for host in sorted(said)]
-    _explain(rows, LeftOut(found), held)
+    found = [{"host": host, "keeps": sorted(keeps[host]), "held": ""} for host in sorted(said)]
+    _explain(rows, LeftOut(found))
     return found
 
 
-def _explain(rows, left, held):
+def _explain(rows, left):
     for row in rows:
         mine, host = row["mine"], row["host"]
-        mine["left_out"], mine["held"] = "", held.get(host, "")
+        mine["left_out"], mine["held"] = "", ""
         if by := left.by(host):
             mine["left_out"] = "It is not yours" if by == host else f"It is below {by}, which is not yours"
         elif by := next(filter(None, map(left.by, row["ips"])), ""):
@@ -435,27 +429,27 @@ def _explain(rows, left, held):
         mine["seed"] = mine["seed"] and not mine["left_out"]
 
 
-def _is_address(host):
-    try:
-        return bool(ipaddress.ip_address(host))
-    except ValueError:
-        return False
-
-
 def not_ours(targets, marks):
     """A function that says whether a person's nearest answer about a host is "no". For messages: `marks` is the record.
 
-    A "no" to a target of the permission is about that name alone, because scans go on below it.
+    Explicit permission for a child still protects it from a rejection higher up.
     """
     listed = set(targets)
 
     def refused(host):
-        for number, name in enumerate(_above(host)):
+        for name in _above(host):
             answer = marks.get(name, {}).get("mine")
-            if answer == "no" and (not number or name not in listed):
+            if answer == "no":
                 return True
             if answer == "yes" or name in listed:
                 return False
         return False
 
     return refused
+
+
+def finding_denied(issue, denied):
+    """Check both the host and any lookalike reported against the legitimate domain."""
+    prefix = "Lookalike domain "
+    name = issue.get("name") or ""
+    return denied(issue.get("host") or "") or (name.startswith(prefix) and denied(name[len(prefix):]))

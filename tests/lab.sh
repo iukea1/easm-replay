@@ -492,9 +492,12 @@ shop_goes_on() {
     expect "the next scan is done" holds "$job" "it['status'] == 'done'"
     expect "it never asked a server that is not ours" test "$(requests)" = "$asked"
     expect "it says what it left out" holds "$state" "it['scans'][0]['left_out'] == {'count': 1, 'hosts': ['old.shop.test']}"
-    expect "the issue there is neither gone nor fixed" holds "$state" \
-        "any('old.shop.test:8081/.git' in i['place'] and i['status'] == 'unseen' for i in it['issues'])"
+    expect "the report omits issues on the denied host" holds "$state" \
+        "all(i['host'] != 'old.shop.test' for i in it['issues'])"
     api POST $at/assets '{"hosts": ["old.shop.test"], "mine": ""}' >/dev/null
+    api GET $at/state >"$state"
+    expect "undo restores the issue without marking it fixed" holds "$state" \
+        "any(i['id'] == '$issue' and i['status'] == 'unseen' for i in it['issues'])"
 
     step "the emergency stop"
     scans() { psql "SELECT count(*) FROM scan_runs WHERE tenant='$TENANT' AND purpose='scan'"; }

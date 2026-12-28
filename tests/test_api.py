@@ -176,6 +176,23 @@ class Exports(ApiCase):
         self.assertEqual(answer.status_code, 200, answer.text[:300])
         return answer
 
+    def test_denial_hides_saved_findings_and_undo_restores_them(self):
+        host = f"files.{REAL}.example"
+        before = self.get(self.real + "/state")
+        issues = {i["id"] for i in before["issues"] if i["host"] == host}
+        self.assertTrue(issues)
+        self.post(self.real + "/assets", {"hosts": [host.upper() + "."], "mine": "no"})
+        self.addCleanup(self.post, self.real + "/assets", {"hosts": [host], "forget": True})
+        after = self.get(self.real + "/state")
+        self.assertFalse(issues.intersection(i["id"] for i in after["issues"]))
+        self.assertLess(after["target"]["open"], before["target"]["open"])
+        self.assertNotIn(host, [a["name"] for a in after["cloud"]["unseen"]])
+        for file in api.EXPORTS:
+            with self.subTest(file=file):
+                self.assertNotIn(host, self.export(file).text)
+        self.post(self.real + "/assets", {"hosts": [host], "mine": ""})
+        self.assertEqual(self.get(self.real + "/state")["issues"], before["issues"])
+
     def test_names_and_types(self):
         for file, (_, kind) in api.EXPORTS.items():
             with self.subTest(file=file):

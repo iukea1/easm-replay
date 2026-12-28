@@ -5,7 +5,7 @@ feeds the browser, the printable report and the CSV files, so they can't disagre
 """
 import datetime as dt
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import quote, urlsplit
 
 from . import KitError, cloud, family, kinds, model, owners, playbook, register, retire, rules, score, tickets, visual
@@ -145,6 +145,34 @@ def _finished(runs):
     return sorted((s for s in found if not s.profile.startswith(model.VERIFY)), key=lambda s: (s.stamp, s.name))
 
 
+def report_runs(runs, marks, targets=()):
+    """Remove denied hosts before replaying counts, issues and changes. Never edit cached evidence.
+
+    Keep the DNS answers of other hosts for the scan exclusion check. The ownership record itself
+    remains available to undo a denial and to enforce it even after the host disappears.
+    """
+    if not any(answer.get("mine") == "no" for answer in marks.values()):
+        return runs
+
+    denied = owned.not_ours(targets, marks)
+
+    def visible(row):
+        return not denied(row["host"])
+
+    def filtered(snap):
+        return replace(
+            snap,
+            hosts={key: row for key, row in snap.hosts.items() if not denied(key)},
+            ports={key: row for key, row in snap.ports.items() if visible(row)},
+            sites={key: row for key, row in snap.sites.items() if visible(row)},
+            tech=[row for row in snap.tech if visible(row)],
+            findings=[row for row in snap.findings if not owned.finding_denied(row, denied)],
+            certificates=[row for row in snap.certificates if visible(row)],
+        )
+
+    return [replace(run, snapshot=filtered(run.snapshot)) for run in runs]
+
+
 def _history(runs):
     """(summaries of all finished scans, Snapshots still needed), both newest first.
 
@@ -181,6 +209,10 @@ def body(ws):
     matched = cloud.compare(
         records.get("cloud") or {}, assets, allowed.targets, summaries[0]["at"] if summaries else None, ws.ranges
     )
+    marks = records.get("assets") or {}
+    denied = owned.not_ours(allowed.targets, marks)
+    if matched:
+        matched["unseen"] = [row for row in matched["unseen"] if not denied(row["name"])]
     for asset in assets:
         asset["cloud"] = matched["hosts"].get(asset["host"]) if matched else None
     certificates = [c for snap in newest.values() for c in snap.certificates]
@@ -188,7 +220,6 @@ def body(ws):
     related = family.build(records.get("family") or {}, allowed, certificates, ws.others, now=midnight)
     discovered = tree(ws.target, allowed, assets, rated)
     unresolved = [i for i in rated if i["status"] in UNRESOLVED]
-    marks = records.get("assets") or {}
     assets = owned.gather(
         assets, marks, certificates=certificates, companies=related["companies"], others=ws.others,
         ranges=cloud.with_own(records.get("cloud") or {}, ws.ranges),
@@ -196,8 +227,12 @@ def body(ws):
     )  # fmt: skip
     assets = owned.judge(allowed, assets, unresolved, related["domains"], marks, midnight)
     excluded = owned.leave_out(allowed, assets)
+    # Preserve aliases through leave_out so a denial also blocks seeds pointing at that address.
+    if any(answer.get("mine") == "no" for answer in marks.values()):
+        for asset in assets:
+            asset["ips"] = [place for place in asset["ips"] if not denied(place)]
     answers = {a["host"]: a["mine"]["state"] for a in assets if a["mine"]["tracked"]}
-    related["domains"] = [d for d in related["domains"] if answers.get(d["domain"]) != "rejected"]
+    related["domains"] = [d for d in related["domains"] if not denied(d["domain"])]
     for domain in related["domains"]:
         if answers.get(domain["domain"]) == "confirmed":
             domain.update(certainty="yours", why=["You confirmed it", *domain["why"]])

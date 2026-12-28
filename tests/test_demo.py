@@ -55,6 +55,7 @@ def expected(reference, tenant, found, made):
         if asset["mine"]["state"] in ("verified", "unsure"):
             asset["mine"]["state"] = ours["mine"]["state"]
         asset["mine"] |= {key: ours["mine"][key] for key in ("score", "why", "name", "server")}
+        asset["mine"]["review"] = name != SUPPLIER and asset["mine"]["state"] in ("unsure", "vendor")
     for row in want["retire"]:
         picture(row, "src")
     for row in want["visual"]:

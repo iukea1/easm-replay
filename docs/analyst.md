@@ -4,6 +4,16 @@ These tools use saved results within one customer and target. Opening history or
 
 Your saved views, Time Machine bookmarks, pinned baseline and read position in the inbox are personal, even if you're a viewer. Analysts and higher roles can change shared work, including checklists, review labels, campaigns, reference inventories and inbox watches. Administrators also control customer deadlines and Slack watches.
 
+## Review asset ownership
+
+Open **Inbox** on a target to see unanswered ownership questions. Analysts and higher roles can open a host to see the evidence or choose **Review in Assets** for the full list. Marking notifications read leaves these questions open.
+
+For an owned target, a score of 70 out of 100 or higher verifies the asset automatically. Lower scores need a decision. The score summarizes evidence about the name and the server. It is not a measured probability. Supplier targets have separate permissions and do not enter this queue.
+
+- **Yes, ours** saves the answer for this target. Scan permissions still apply.
+- **Not ours** excludes the host from future scans and removes its findings from reports, including comparisons of saved scans. A scan already running may finish.
+- **Assets → Not yours → Undo** restores the saved evidence to reports and lets the system assess the host again.
+
 ## Make a personal queue
 
 1. Open **Exposure → Fix first → Filters**. Pick a status and combine search, owner, severity, asset tag, age and fix deadline.

@@ -2,7 +2,7 @@
  "format": 1,
  "tenant": "synthetic",
  "target": "corpus",
- "scoring": "ownership-2",
+ "scoring": "ownership-3",
  "evidence": {
   "scans": 2,
   "last_scan": "2026-01-18T00:00:00Z",
@@ -14,34 +14,34 @@
    "yours": 23,
    "not_yours": 20,
    "precision": {
-    "count": 12,
-    "of": 13,
+    "count": 11,
+    "of": 11,
     "rate": null,
     "low": null,
     "high": null
    },
    "found": {
-    "count": 12,
+    "count": 11,
     "of": 23,
     "rate": null,
     "low": null,
     "high": null
    },
    "left": {
-    "count": 30,
+    "count": 32,
     "of": 43,
-    "rate": 0.698,
-    "low": 0.549,
-    "high": 0.814
+    "rate": 0.744,
+    "low": 0.598,
+    "high": 0.851
    },
    "states": {
-    "verified": {
-     "yes": 12,
-     "no": 1
-    },
     "unsure": {
-     "yes": 10,
-     "no": 19
+     "yes": 11,
+     "no": 20
+    },
+    "verified": {
+     "yes": 11,
+     "no": 0
     },
     "vendor": {
      "yes": 1,
@@ -77,37 +77,23 @@
    "states": {}
   }
  },
- "wrong": [
-  {
-   "host": "192.0.2.50",
-   "score": 100,
-   "why": [
-    "In your permission, as part of 192.0.2.0/26",
-    "It answered in a recent scan",
-    "Its address is in your network 192.0.2.0/26"
-   ],
-   "scope": "inside",
-   "seed": true,
-   "group": "asserted",
-   "source": "synthetic corpus, reassigned address"
-  }
- ],
+ "wrong": [],
  "assets": [
   {
    "host": "192.0.2.17",
    "answer": "yes",
    "source": "synthetic corpus, own server",
    "group": "asserted",
-   "state": "verified",
-   "score": 100
+   "state": "unsure",
+   "score": 60
   },
   {
    "host": "192.0.2.50",
    "answer": "no",
    "source": "synthetic corpus, reassigned address",
    "group": "asserted",
-   "state": "verified",
-   "score": 100
+   "state": "unsure",
+   "score": 60
   },
   {
    "host": "api.example.com",
