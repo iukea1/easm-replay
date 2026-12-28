@@ -1,0 +1,142 @@
+"""Throwaway. Automatic labels as plain rules. label(service) -> [{name, why}]."""
+import ipaddress, re
+
+DB = {1433, 1521, 3306, 5432, 5984, 6379, 7474, 8086, 9042, 9200, 11211, 27017, 27018}   # score.py:20
+REMOTE = {22: 'SSH', 23: 'Telnet', 3389: 'Remote Desktop', 5900: 'VNC', 5901: 'VNC', 5985: 'Windows remote management',
+          5986: 'Windows remote management', 1194: 'OpenVPN'}
+MAIL = {25: 'mail delivery', 465: 'mail sending', 587: 'mail sending', 110: 'mail reading', 143: 'mail reading',
+        993: 'mail reading', 995: 'mail reading'}
+FILES = {21: 'FTP', 139: 'Windows file sharing', 445: 'Windows file sharing', 873: 'rsync', 2049: 'NFS'}
+CONTROL = {2375: 'Docker control', 2376: 'Docker control', 2379: 'etcd', 10250: 'Kubernetes control'}
+ORDER = ['Database', 'Remote access', 'Internal tool', 'Test or old', 'Sign-in', 'Payments', 'API', 'Mail', 'Files',
+         'Public site', 'Error page', 'Empty page']
+
+# Whole words of the name before the registered domain. Digits at the end do not count: dev2 is dev.
+WORDS = {
+    'Test or old': 'staging stage stg dev devel development test testing uat qa preprod sandbox demo beta old legacy tmp temp backup deprecated',
+    'Internal tool': 'admin intranet internal corp backoffice jenkins ci gitlab git grafana kibana prometheus jira sonarqube phpmyadmin portainer',
+    'Remote access': 'vpn sslvpn rdp rdweb citrix bastion jumphost',
+    'Database': 'db database',
+    'Sign-in': 'login signin logon sso auth idp adfs oauth',
+    'Payments': 'pay payment payments checkout billing shop store webshop',
+    'API': 'api apis graphql webhook webhooks hooks',
+    'Mail': 'mail webmail smtp imap owa autodiscover mx',
+    'Files': 'cdn static assets img images files file ftp sftp download downloads',
+    'Public site': 'www blog careers jobs news press investors docs help support status about',
+}
+WORDS = {k: set(v.split()) for k, v in WORDS.items()}
+KNOWN = set().union(*WORDS.values())
+# Words that mean something else next to these.
+NOT = [re.compile(p) for p in (
+    r'(book|request|get)-(a-)?demo|demo-(request|booking)', r'internal-(medicine|audit-report)', r'(drug|blood|covid|eye|speed)-test',
+    r'test-(results?|drive|centers?|centres?)', r'old-(town|city)', r'stage-(door|lighting)', r'shop-floor',
+    r'(app|play)-store', r'press-(shop|brake)', r'dev-(?=rel|docs|portal|blog|community)', r'pay-(gap|scale)',
+    r'(first|legal)-aid', r'(file|patent)-a-', r'help-wanted')]
+PLACE = ('Test or old', 'Internal tool')          # say something about the machine, so every port gets them
+TECH = {
+    'Internal tool': r'phpmyadmin|adminer|jenkins|grafana|kibana|prometheus|portainer|webmin|cockpit|rabbitmq|airflow|gitea|gitlab|sonarqube|jira|confluence|teamcity|argo ?cd|graylog|splunk|zabbix|nagios|alertmanager|rancher|consul|harbor',
+    'Database': r'phpmyadmin|adminer|pgadmin|mongo express|elasticsearch|couchdb|influxdb',
+    'Remote access': r'openvpn|globalprotect|fortinet|fortigate|citrix gateway|netscaler|pulse secure|ivanti connect|anyconnect|guacamole|sonicwall',
+    'Sign-in': r'keycloak|okta|auth0|authentik|adfs|active directory federation services|authelia|shibboleth',
+    'Payments': r'woocommerce|magento|adobe commerce|prestashop|opencart|shopify|shopware|bigcommerce',
+    'Mail': r'microsoft exchange|roundcube|zimbra|outlook web|postfix|exim|dovecot',
+    'API': r'swagger ui|graphql|kong|redoc',
+    'Files': r'minio|amazon s3|nextcloud|owncloud',
+}
+TITLE = {
+    'Test or old': r'(?<![\w-])(staging|sandbox|uat|preprod|legacy|deprecated)(?![\w-])|[\[(](dev|test|old|beta|demo)[\])]|\bdo not use\b|^(dev|test)\b(?! drive| results?)',
+    'Internal tool': r'^(phpmyadmin|adminer|jenkins|grafana|kibana|portainer|webmin|rabbitmq management)\b.{0,20}$|[-|–:] *(phpmyadmin|adminer|jenkins|grafana|kibana|portainer|webmin)$|\bintranet$|\binternal use only\b|\badmin(istration)? (panel|console|area|login|sign[ -]?in)\b',
+    'Remote access': r'\b(ssl[ -]?vpn|vpn (portal|login|gateway)|remote (access|desktop)|globalprotect|citrix gateway)\b',
+    'Database': r'^(phpmyadmin|adminer|mongo express)\b.{0,20}$|\bdatabase server$',
+    'Payments': r'\b(checkout|web ?shop|online (shop|store))\b',
+    'API': r'\b(swagger ui|api (documentation|reference|explorer)|graphi?ql)\b|\bapi$',
+    'Mail': r'\b(webmail|outlook web|roundcube)\b',
+    'Files': r'^index of /|\bfile (drop|share|sharing|server|transfer)\b|\bdownloads$',
+}
+LOGIN = r'\b(log[ -]?in|log[ -]?on|sign[ -]?in|sign[ -]?on|anmeld(en|ung)|connexion|iniciar sesi[oó]n|inloggen|accedi)\b'
+NOT_LOGIN = r'\b(how to|help|problems?|sheet|guide|trouble|cannot|can.t)\b'
+FINDING = {'ntlm': ('Sign-in', 'It asks for a Windows login'), 'oauth': ('Sign-in', 'It offers OpenID Connect sign-in'),
+           'graphql_introspection': ('API', 'It answers GraphQL questions')}
+BLOCKED = r'just a moment|attention required|access denied|request (blocked|rejected)|are you (a )?(human|robot)|captcha|checking your browser|security check|too many requests'
+WELCOME = r"welcome to (nginx|openresty|centos|jboss|wildfly|xampp|caddy)\b(!| on .*| to .*|[ \d.]*)?|(apache2? .*)?it works!?|(apache2? )?(ubuntu |debian )?(apache2? )?default page(: it works)?|(apache )?(http server )?test page( for the| powered by|$).*|(iis ?[\d.]*( windows( server)?)?)|(microsoft )?internet information services( [\d.]+)?|apache tomcat(/[\d.]+)?|default web ?site page|web server's default page|domain default page"
+PARKED = r"[\w-]+\.[a-z]{2,} (is |may be )(for sale|parked)\b|\bdomain( name)? (is |may be )?(for sale|parked|parking|expired)\b|\bparked (domain|free|page)\b|^parked$|\bbuy this domain\b|\b(account|website|site) (has been |is )?suspended\b"
+TWO = {'co.uk', 'com.au', 'co.jp'}                # stands in for the Public Suffix List (scope.registrable)
+
+
+def front(host):
+    try:
+        ipaddress.ip_address(host); return ''
+    except ValueError:
+        parts = host.lower().rstrip('.').split('.')
+        return '.'.join(parts[:-3 if '.'.join(parts[-2:]) in TWO else -2])
+
+
+def words(host):
+    text = front(host)
+    for p in NOT:
+        text = p.sub(' ', text)
+    found = {}
+    for raw in re.split(r'[\s._-]+', text):
+        bare = raw.strip('0123456789')
+        if bare:
+            found.setdefault(bare, raw)
+            for cut in range(3, len(bare) - 2):      # "apitest": two known words, one of them for a test system
+                a, b = bare[:cut], bare[cut:]
+                if bare not in KNOWN and a in KNOWN and b in KNOWN and {a, b} & WORDS['Test or old']:
+                    found.setdefault(a, raw), found.setdefault(b, raw)
+    return found
+
+
+def label(s):
+    """s: host port status title tech[names] ips[] web(bool) findings[modules]"""
+    port, title, status = s['port'], ' '.join((s.get('title') or '').split())[:200], s.get('status')
+    web, named, out = s.get('web', status is not None), words(s['host']), {}
+    webport = web or port in (80, 443)
+
+    def add(name, why):
+        out.setdefault(name, why)
+
+    # 1. The port
+    for table, name, text in ((REMOTE, 'Remote access', 'Port {} is open: {}'), (MAIL, 'Mail', 'Port {} is open: {}'),
+                              (FILES, 'Files', 'Port {} is open: {}'), (CONTROL, 'Internal tool', 'Port {} is open: {}')):
+        if port in table: add(name, text.format(port, table[port]))
+    if port in DB: add('Database', f'Port {port} is open, which databases use')
+    # A test system says so in its name first; the clearest reason
+    if 'qa' in named and re.search(r'q ?& ?a|questions|faq', title, re.I): named.pop('qa')
+    test = next((raw for bare, raw in named.items() if bare in WORDS['Test or old']), None)
+    if test: add('Test or old', f'The name contains “{test}”')
+    # 2. What the page itself shows
+    empty = web and (status in (200, 403, None) and re.fullmatch(WELCOME, title, re.I) or (status or 200) < 500 and re.search(PARKED, title, re.I))
+    guard = web and (re.search(BLOCKED, title, re.I) or status == 429)
+    if empty: add('Empty page', f'The page only says “{title}”')
+    if web:
+        for name, pattern in TECH.items():
+            hit = next((t for t in s.get('tech', ()) if re.search(rf'\b({pattern})\b', t, re.I)), None)
+            if hit: add(name, f'It runs {hit}')
+        for name, pattern in TITLE.items():
+            if re.search(pattern, title, re.I): add(name, f'The page title is “{title}”')
+        if re.search(LOGIN, title, re.I) and not re.search(NOT_LOGIN, title, re.I): add('Sign-in', f'The page title is “{title}”')
+        if s.get('form'): add('Sign-in', 'The page has a password field')     # needs new work in the scan
+        for module in s.get('findings', ()):
+            if module in FINDING: add(*FINDING[module])
+            if module.startswith('bucket_'): add('Files', 'It is a cloud storage bucket')
+    # 3. The name
+    for name, known in WORDS.items():
+        hit = next((raw for bare, raw in named.items() if bare in known), None)
+        if not hit or not (name in PLACE or webport and not empty): continue
+        if name == 'Public site' and (status in (401, 403) or {'Test or old', 'Internal tool'} & out.keys()): continue
+        add(name, f'The name contains “{hit}”')
+    if s['host'] and not front(s['host']) and '.' in s['host'] and not re.fullmatch(r'[\d.:a-f]+', s['host']) and web and not empty and status not in (401, 403):
+        add('Public site', 'It is the main name of the domain')
+    year = re.search(r'(?<!\d)(20[012]\d)(?!\d)', front(s['host']))
+    if year and int(year[1]) < s.get('year', 2026): add('Test or old', f'The name contains the year {year[1]}')
+    ips = [ipaddress.ip_address(i) for i in s.get('ips', ()) if re.fullmatch(r'[\d.]+|[\da-f:]+', i)]
+    lan = [ipaddress.ip_network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7')]
+    if ips and all(any(i in n for n in lan if n.version == i.version) for i in ips): add('Internal tool', f'It points to {ips[0]}, an office address')
+    # 4. The answer
+    if web and status == 401 and 'API' not in out: add('Sign-in', 'It asks for a login first (401)')
+    if web and status and not empty and not guard:
+        quiet = {'API', 'Files', 'Mail', 'Sign-in'} & out.keys()   # an empty front page is normal there
+        if status >= 500 or status >= 400 and status not in (401, 407) and not quiet:
+            add('Error page', f'It answers with an error ({status})' if status != 403 else 'It refuses visitors (403)')
+    return [{'name': n, 'why': out[n]} for n in ORDER if n in out]
