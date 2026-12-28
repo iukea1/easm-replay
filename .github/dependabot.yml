@@ -15,6 +15,9 @@ updates:
     ignore:
       # What a scan profile may do was checked against one version, see collector/scanner.Dockerfile.
       - dependency-name: blacklanternsecurity/bbot
+      # A new Python is a decision: pyproject.toml, uv.lock and the versions that CI tests change with it.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }

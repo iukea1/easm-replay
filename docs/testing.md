@@ -64,4 +64,4 @@ All of it is free. GitHub charges nothing for its [standard runners in a public 
 
 `pyproject.toml` says which versions can work, and `uv.lock` which ones we test and ship. Dependabot opens one pull request a week for each group. A release has to be seven days old. To raise them yourself: `uv lock --upgrade`, then `make test`.
 
-BBOT and the major version of PostgreSQL are left out on purpose. What a scan profile may do was checked against one BBOT version. And a newer PostgreSQL can't read the volume of an older one: that needs a dump and a restore.
+BBOT, the Python version of our image and the major version of PostgreSQL are left out on purpose. What a scan profile may do was checked against one BBOT version. And a newer PostgreSQL can't read the volume of an older one: that needs a dump and a restore.
