@@ -1,7 +1,7 @@
 name: easm-replay
 
 # One image, several jobs. Each container gets only the database user its job needs:
-#   the owner   migrate, admin, test (and demo, for the one step that creates its tenant)
+#   the owner   migrate, admin (and demo, for the one step that creates its tenant)
 #   easm_app    easm, demo, collector, web    one tenant's evidence and inventory
 #   easm_auth   web                           accounts and sessions
 #   easm_worker worker                        the job queue, and one tenant's data at a time
@@ -26,7 +26,7 @@ x-tenant: &tenant "${TENANT:-homelab}"
 
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16-trixie     # the system's libraries decide how text is sorted, so they don't change by themselves
     environment:
       POSTGRES_USER: easm
       POSTGRES_PASSWORD: ${EASM_OWNER_PASSWORD:-local-dev-only}   # only read when the volume is created
@@ -178,22 +178,6 @@ services:
     volumes:
       - evidence:/data/evidence
     depends_on: *migrated
-
-  # Unit + PostgreSQL integration tests, in databases of their own:  docker compose run --rm test
-  test:
-    build:
-      context: .
-      target: test
-    image: easm-replay:test
-    profiles: [test]
-    environment:
-      EASM_TEST_DATABASE_URL: *owner-dsn
-      EASM_APP_PASSWORD: ${EASM_APP_PASSWORD:-app-local-dev-only}
-      EASM_AUTH_PASSWORD: ${EASM_AUTH_PASSWORD:-auth-local-dev-only}
-      EASM_WORKER_PASSWORD: ${EASM_WORKER_PASSWORD:-worker-local-dev-only}
-    depends_on:
-      postgres:
-        condition: service_healthy
 
   # One scan of config/targets.txt by the operator, without targets, permissions or issues:  make collect
   # It handles hostile data, so it never gets the owner's or the accounts' credentials.

@@ -235,7 +235,7 @@ class Worker:
     def _order(self, conn, job):
         """(what the scanner is told, values that must never appear in what it writes, "not yours" that isn't followed)."""
         from . import integrations, state
-        from .recon import assets, register, rules
+        from .recon import assets, rules
 
         t, target = job['tenant'], job['target']
         with conn.transaction():

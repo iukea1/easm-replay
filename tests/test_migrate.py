@@ -3,7 +3,6 @@ import shutil
 import tempfile
 import threading
 import unittest
-import uuid
 from pathlib import Path
 
 import support
@@ -15,21 +14,8 @@ ALL = [path.name for path in sorted(migrate.DIRECTORY.glob("*.sql"))]
 @support.needs_postgres
 class Migrate(unittest.TestCase):
     def setUp(self):
-        import psycopg
-        from psycopg.conninfo import make_conninfo
-
-        name = f"easm_test_{uuid.uuid4().hex[:12]}"
-        self.dsn = make_conninfo(support.ADMIN, dbname=name)
-        with psycopg.connect(support.ADMIN, autocommit=True) as conn:
-            conn.execute(f"CREATE DATABASE {name}")
-        self.addCleanup(self.drop, name)
+        self.dsn = self.enterContext(support.new_database())["admin"]
         self.conn = self.connect()
-
-    def drop(self, name):
-        import psycopg
-
-        with psycopg.connect(support.ADMIN, autocommit=True) as conn:
-            conn.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
 
     def connect(self):
         import psycopg

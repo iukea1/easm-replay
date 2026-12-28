@@ -381,7 +381,7 @@ Admin = Annotated[Member, Depends(needs('admin'))]
 
 # What they send
 
-def text(length):
+def limited(length):
     return Annotated[str, StringConstraints(max_length=length)]
 
 
@@ -390,28 +390,28 @@ class Body(BaseModel):
 
 
 class Login(Body):
-    email: text(254)
-    password: text(1024)
+    email: limited(254)
+    password: limited(1024)
 
 
 class PasswordChange(Body):
-    current: text(1024)
-    new: text(1024)
+    current: limited(1024)
+    new: limited(1024)
 
 
 class Acceptance(Body):
-    token: text(200)
-    name: text(200) | None = None
-    password: text(1024) | None = None
+    token: limited(200)
+    name: limited(200) | None = None
+    password: limited(1024) | None = None
 
 
 class Role(Body):
-    role: text(20)
+    role: limited(20)
 
 
 class Invitation(Body):
-    email: text(254)
-    role: text(20)
+    email: limited(254)
+    role: limited(20)
 
 
 class Promotion(Body):
@@ -419,8 +419,8 @@ class Promotion(Body):
 
 
 class Decision(Body):
-    label: text(20)
-    reason: text(2000)
+    label: limited(20)
+    reason: limited(2000)
 
 
 BIGINT = 2**63 - 1

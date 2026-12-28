@@ -6,9 +6,9 @@ import unittest
 from unittest import mock
 
 import support
-from easm.recon import KitError, alerts, assets, register, scope
+from easm.recon import KitError, alerts, assets, scope
 from test_recon_feeds import NOW, issue, register as record_of
-from test_recon_register import GONE, PLACE, THERE, dns, events, only, port, scan, site
+from test_recon_register import GONE, PLACE, THERE, events, only, scan
 
 TODAY = dt.datetime(2029, 1, 1, tzinfo=dt.timezone.utc)
 

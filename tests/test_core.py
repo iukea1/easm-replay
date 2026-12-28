@@ -1,7 +1,7 @@
 import io, unittest, tempfile
 from pathlib import Path
 from easm.evidence import encode,digest,records,for_tenant,LocalEvidence,S3Evidence
-from easm.pipeline import normalize,asset_id,assessment
+from easm.pipeline import normalize,assessment
 
 class Core(unittest.TestCase):
     def setUp(self): self.raw={'type':'DNS_RESOLUTION','data':{'name':'EXAMPLE.test.','ip':'192.0.2.1'},'timestamp':'2026-11-01T01:00:00+01:00'}

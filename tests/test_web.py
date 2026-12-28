@@ -7,21 +7,19 @@ import os
 import tempfile
 import unittest
 import uuid
-from pathlib import Path
 from unittest import mock
 
 import fastapi.routing
 import psycopg
-from argon2 import PasswordHasher
 from cryptography.fernet import Fernet
 from psycopg_pool import PoolTimeout
 from starlette.testclient import TestClient
 
+import seed
 import support
-from easm import accounts, db, demo, inventory, replay, state, targets, web
-from easm.evidence import LocalEvidence, digest, encode
+from easm import accounts, db, inventory, targets, web
+from easm.evidence import LocalEvidence
 
-EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 URL = "http://127.0.0.1:8080"
 PASSWORD = "correct horse battery"
 JSON = {"Content-Type": "application/json"}
@@ -96,10 +94,6 @@ def address(path, ids):
     return (TENANT + path).format(**ids, file=file) + QUERY.get(path, "")
 
 
-def load(name):
-    return [json.loads(line) for line in (EXAMPLES / name).read_text().splitlines() if line.strip()]
-
-
 def routes(app):
     """Every route with its full path. `app.routes` alone hides those of included routers in newer FastAPI."""
     return list(getattr(fastapi.routing, "iter_route_contexts", iter)(app.routes))
@@ -114,12 +108,17 @@ def calls(dependant):
 
 @support.needs_postgres
 class WebCase(unittest.TestCase):
+    SEEDED = False  # with a database of its own, in which the customers of seed.py are
+
     @classmethod
     def setUpClass(cls):
-        cheap = mock.patch.object(accounts, "hasher", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
+        cheap = mock.patch.object(accounts, "hasher", seed.CHEAP)
         cheap.start()
         cls.addClassCleanup(cheap.stop)
-        cls.folder = cls.enterClassContext(tempfile.TemporaryDirectory())
+        if cls.SEEDED:
+            cls.folder, cls.seed = cls.enterClassContext(support.seeded())
+        else:
+            cls.folder = cls.enterClassContext(tempfile.TemporaryDirectory())
         cls.dsn = support.database()
         cls.enterClassContext(mock.patch.dict(os.environ, {"EASM_SECRET_KEY": Fernet.generate_key().decode()}))
         for name in ("EASM_ANALYST_URL", "EASM_ANALYST_MODEL"):
@@ -130,6 +129,7 @@ class WebCase(unittest.TestCase):
                                  store=LocalEvidence(cls.folder))
         cls.enterClassContext(TestClient(cls.app, base_url=URL))  # keeps the pools open
         cls.admin = cls.enterClassContext(psycopg.connect(cls.dsn["admin"], autocommit=True))
+        cls._states = {}  # for `state`
 
     def browser(self, **headers):
         return TestClient(self.app, base_url=URL, headers={**JSON, **headers})
@@ -146,63 +146,31 @@ class WebCase(unittest.TestCase):
         return browser
 
     def build(self, tenant, *files, promote=False):
-        """Evidence and a projection, made the way the command line makes them."""
-        with contextlib.closing(db.connect(self.dsn["app"], tenant)) as conn:
-            store = LocalEvidence(self.folder)
-            for file in files:
-                records = load(file)
-                key, data = f"tenants/{tenant}/runs/t/events/{file}.gz", encode(records)
-                replay.register(conn, tenant, key, store.put(key, data), digest(data), len(records))
-            projection = replay.start(conn, tenant)
-            replay.run(conn, store, tenant, projection)
-            if promote:
-                replay.promote(conn, tenant, projection, allow_quarantine=True)
-        return projection
-
-    def companies(self, tenant):
-        """The demo's targets, of which the first is made a real one with proof: what to put into the paths."""
-        with contextlib.closing(psycopg.connect(self.dsn["admin"], autocommit=True)) as conn:
-            conn.execute("SET search_path=easm,public")
-            demo.create(conn, LocalEvidence(self.folder), tenant)
-            conn.execute("UPDATE targets SET demo=false WHERE tenant=%s AND id=%s", (tenant, "northwind-robotics"))
-        with db.scope(self.app.state.app_pool, tenant=tenant) as conn:
-            found = {name: state.state(conn, LocalEvidence(self.folder), tenant, name)
-                     for name in ("northwind-robotics", "quillfeather-freight")}
-        real, made_up = found.values()
-        quiet = next(i for i in real["issues"] if i["status"] == "open" and i["profile"] == "standard")
-        src = next(part for part in json.dumps(real["assets"]).split('"') if "/shots/" in part)
-        run, _, shot = src.partition("/shots/")[2].partition("/")
-        return {"target": "northwind-robotics", "issue": quiet["id"], "run": run, "shot": shot, "kind": "github",
-                "demo": "quillfeather-freight", "demo_issue": made_up["issues"][0]["id"]}
-
-    def customer(self):
-        """A tenant with data of every kind: (tenant, what to put into the paths of ROUTES)."""
-        tenant = support.new_tenant()
-        self.build(tenant, "events.jsonl", "late-evidence.jsonl", promote=True)
-        ids = self.companies(tenant)
-        with contextlib.closing(psycopg.connect(self.dsn["admin"], autocommit=True)) as conn:
-            conn.execute("UPDATE easm.target_records SET body=body || %s WHERE tenant=%s AND target=%s AND kind='assets'",
-                         ('{"added.example": {"mine": "yes", "tags": [], "at": ""}}', tenant, ids["target"]))
-            conn.execute("INSERT INTO easm.scan_proofs(tenant, value, token, checked_at, verified_at) "
-                         "VALUES(%s,'added.example','x',now(),now())", (tenant,))
-        projection = self.build(tenant)
-        asset, = self.admin.execute("SELECT id FROM easm.assets WHERE projection=%s LIMIT 1", (projection,)).fetchone()
-        invitation = accounts.operator_invite(self.admin, tenant, "invited@example.test", "viewer")["id"]
-        self.admin.execute(
-            "INSERT INTO easm.ownership_decisions(tenant, asset_id, label, actor, reason) "
-            "VALUES(%s,%s,'owned','x','y')", (tenant, asset))
-        return tenant, {**ids, "tenant": tenant, "projection": projection, "asset": asset, "invitation": invitation,
-                        "user": self.person(tenant, "viewer").id}
+        return seed.build(self.dsn, LocalEvidence(self.folder), tenant, *files, promote=promote)
 
     def state(self, tenant):
-        """A checksum of every table's rows of the tenant, but for the cache that reading fills."""
-        tables = self.admin.execute(
+        """A checksum of every table's rows of the tenant, but for the cache that reading fills.
+
+        PostgreSQL never changes a row in place, it writes a new version of it. A table with the same versions as the
+        last time therefore has the same content, and only the others are read in full.
+        """
+        tables = [t for t, in self.admin.execute(
             "SELECT table_name::text FROM information_schema.columns WHERE table_schema='easm' "
-            "AND column_name='tenant' AND table_name<>'target_states' ORDER BY 1").fetchall()
+            "AND column_name='tenant' AND table_name<>'target_states' ORDER BY 1")]
         self.assertGreater(len(tables), 20)
-        part = "SELECT '{0}', md5(string_agg(x::text, ' ' ORDER BY x::text)) FROM easm.{0} x WHERE {1}=%(tenant)s"
-        parts = [part.format(t, "tenant") for t, in tables] + [part.format("tenants", "id")]
-        return dict(self.admin.execute(" UNION ALL ".join(parts), {"tenant": tenant}).fetchall())
+
+        def ask(what, tables):
+            part = "SELECT '{0}', md5(string_agg({1}, ' ' ORDER BY {1})) FROM easm.{0} x WHERE {2}=%(tenant)s"
+            parts = [part.format(t, what, "id" if t == "tenants" else "tenant") for t in tables]
+            return dict(self.admin.execute(" UNION ALL ".join(parts), {"tenant": tenant}).fetchall()) if parts else {}
+
+        with self.admin.transaction():
+            self.admin.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            versions = ask("(x.ctid::text || x.xmin::text)", [*tables, "tenants"])
+            known, content = self._states.get(tenant, ({}, {}))
+            content = {**content, **ask("x::text", [t for t in versions if t not in known or known[t] != versions[t]])}
+        self._states[tenant] = versions, content
+        return content
 
     def assertRefused(self, answer, status, code):
         self.assertEqual(answer.status_code, status, answer.text)
@@ -329,12 +297,11 @@ class Journey(WebCase):
 
 
 class Isolation(WebCase):
-    @classmethod
-    def victim(cls):
+    SEEDED = True
+
+    def victim(self):
         """One customer for all the tests in which nobody may change it."""
-        if "_victim" not in cls.__dict__:
-            cls._victim = cls().customer()
-        return cls._victim
+        return seed.CUSTOMER, self.seed[seed.CUSTOMER]
 
     def test_every_route_is_guarded(self):
         seen = set()
@@ -412,8 +379,15 @@ class Isolation(WebCase):
             self.assertRefused(answer, 404, "not_found")
         self.assertEqual(self.state(tenant), before)
 
+
+class Everything(WebCase):
+    """Every route once, in the order of ROUTES. Each role changes the customer, so each has a class and a copy."""
+    SEEDED = True
+
     def try_everything(self, role):
-        tenant, ids = self.customer()
+        tenant, ids = seed.CUSTOMER, self.seed[seed.CUSTOMER]
+        # Another customer has targets, issues and runs of the same names.
+        neighbour = self.state(seed.NEIGHBOUR)
         person = self.person(tenant, role)
         before = self.state(tenant)
         for (method, path), (least, body, status) in ROUTES.items():
@@ -429,22 +403,27 @@ class Isolation(WebCase):
                 else:
                     self.assertNotEqual(after, before)
                 before = after
+        self.assertEqual(self.state(seed.NEIGHBOUR), neighbour)
 
+
+class Viewer(Everything):
     def test_what_a_viewer_may_do(self):
         self.try_everything("viewer")
 
+
+class Analyst(Everything):
     def test_what_an_analyst_may_do(self):
         self.try_everything("analyst")
 
+
+class Admin(Everything):
     def test_what_an_admin_may_do(self):
         self.try_everything("admin")
 
+
+class Owner(Everything):
     def test_what_an_owner_may_do(self):
-        # Another customer has targets, issues and runs of the same names.
-        neighbour, _ = self.victim()
-        before = self.state(neighbour)
         self.try_everything("owner")
-        self.assertEqual(self.state(neighbour), before)
 
 
 class Requests(WebCase):

@@ -1,6 +1,5 @@
 """How good automatic answers are: labels, blindness, the numbers, and the check for regressions."""
 import copy
-import dataclasses
 import ipaddress
 import json
 import re

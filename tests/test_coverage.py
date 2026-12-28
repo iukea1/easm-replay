@@ -4,13 +4,12 @@ import importlib.util
 import io
 import json
 import os
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import support
-from easm import db, state, targets
+from easm import targets
 from easm.recon import KitError
 
 import test_state

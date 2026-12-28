@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.pytest_cache/
 build/
 dist/
 # local evidence store written by the CLI
@@ -18,3 +19,6 @@ config/blacklist.txt
 
 # real hosts and answers about them (docs/first-real-scan.md). This repository is public
 /private/
+
+# worktrees of coding agents
+/.claude/worktrees/

@@ -16,6 +16,7 @@ from easm.recon import executive, kinds, register
 from test_recon_register import BLIND, GONE, KEY, THERE, check, decide, fold, scan
 
 if support.ADMIN:
+    import seed
     from easm import executive as whole
     from easm import db, state
     from test_api import REAL, SMALL, SUPPLIER, ApiCase
@@ -198,7 +199,9 @@ class RollUp(ApiCase):
         for row in found['targets']:
             shown = self.get(f"{self.base}/targets/{row['name']}/state")
             alone = {**found, 'targets': [row]}
-            days = count(alone, 'return series(read(answer)).map((d) => [d.open, d.added, d.fixed]);')
+            # The page has one more stop for today when somebody decided something after the day of the last scan.
+            days = count(alone, 'return series(read(answer)).filter((d) => d.who.length)'
+                                '.map((d) => [d.open, d.added, d.fixed]);')
             self.assertEqual(days, [[p['open'], p['new'], p['fixed']] for p in shown['trend']], row['name'])
             typical = count(alone, 'const m = read(answer); return median(moment(m, m.now).fixed);')
             self.assertEqual(typical, None if shown['time_to_fix'] is None else round(shown['time_to_fix']))
@@ -228,8 +231,7 @@ class RollUp(ApiCase):
 
     def test_nothing_of_another_customer(self):
         """Another customer has targets of the same names. Each sees only their own decisions."""
-        other = support.new_tenant()
-        ids = self.companies(other)
+        other, ids = seed.CUSTOMER, self.seed[seed.CUSTOMER]
         stranger = self.person(other, 'viewer')
         mark = 'Only for the first customer'
         self.post(f"{self.real}/issues/{ids['issue']}", {'action': 'assign', 'owner': mark})

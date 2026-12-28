@@ -7,47 +7,111 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
+
+# A new push to a pull request ends the run of the one before. Each commit on main keeps its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  unit:
+  # Text alone breaks nothing, so a pull request that only changes documents skips the rest. Not done with `paths`,
+  # because a required check would wait forever for a workflow that never starts.
+  changes:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.11", "3.12", "3.13"]
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: pip install '.[test]'
-      - run: python -m unittest discover -s tests -v
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            gh api --paginate "$FILES" -q '.[] | .filename, (.previous_filename // empty)' > files.txt
+            # README.md is part of the package. Without a list, or with a very long one, everything runs.
+            if [ -s files.txt ] && [ "$(wc -l < files.txt)" -lt 1000 ] && ! grep -qvE '^(docs/|LICENSE$)' files.txt; then code=false; fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
-  docker:
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     steps:
-      - uses: actions/checkout@v4
-      - run: docker compose --profile cli --profile test --profile demo build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv sync --locked --extra test
+      - run: uv run --no-sync ruff check
+      - run: uv run --no-sync pytest -n auto --durations 10
+
+  # The image as we ship it: the tests inside it, the guided demo and the web service.
+  docker:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker compose --profile cli --profile demo build
+      - run: make test-docker
       - run: docker compose up -d --wait postgres
-      - run: docker compose run --rm -T test
       - run: docker compose run --rm -T demo
       - run: docker compose up -d --wait web
-      - if: always()
-        run: docker compose down -v
 
   collector:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose --profile scan build collector
       - name: BBOT and easm both work inside the collector image
         run: docker compose run --rm -T --no-deps --entrypoint sh collector -c 'bbot --version && easm --help >/dev/null && echo ok'
 
   scanner:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Gate, scanner and checks against the real BBOT
         run: make test-scanner
+
+  lab:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: End to end, in a network without a way out
         run: tests/lab.sh
+
+  # The one check to require in the settings of the branch: everything passed, or was skipped on purpose.
+  ci:
+    if: always()
+    needs: [changes, test, docker, collector, scanner, lab]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e --arg code "$CODE" 'all(to_entries[]; .value.result == "success" or
+            ($code == "false" and .key != "changes" and .value.result == "skipped"))' > /dev/null

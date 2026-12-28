@@ -21,7 +21,7 @@ from .accounts import allows
 from .evidence import for_tenant
 from .recon import KitError, affected, analyst, assets, cloud, exports, family, owners, report, rules
 from .web import (NOT_FOUND, STREAM, UPLOAD_LIMIT, Admin, Analyst, Body, Viewer, _inventory, accepts_gzip, refuse,
-                  tenant_routes, text)
+                  limited, tenant_routes)
 
 log = logging.getLogger('easm.web')
 # A model needs a whole computer, so few questions at once, one per customer, and none for ever.
@@ -42,9 +42,9 @@ DECISIONS = {'accept': ('until', 'reason'), 'reopen': (), 'assign': ('owner',), 
 # What they send
 
 class NewTarget(Body):
-    id: text(63)
-    description: text(2000) = ''
-    kind: text(20) = 'owned'
+    id: limited(63)
+    description: limited(2000) = ''
+    kind: limited(20) = 'owned'
     permission: dict[str, Any] | None = None
 
 
@@ -52,11 +52,11 @@ class Permission(Body):
     permission: dict[str, Any]
 
 
-Remark = text(2000) | None
+Remark = limited(2000) | None
 
 
 class Action(Body):
-    action: text(20)
+    action: limited(20)
     until: Remark = None
     reason: Remark = None
     owner: Remark = None
@@ -64,68 +64,68 @@ class Action(Body):
 
 
 class Confirmation(Body):
-    confirm: text(100) | None = None
+    confirm: limited(100) | None = None
 
 
 class Marks(Body):
-    hosts: list[text(300)]
-    mine: text(10) | None = None
-    tags: list[text(300)] | None = None
+    hosts: list[limited(300)]
+    mine: limited(10) | None = None
+    tags: list[limited(300)] | None = None
     forget: bool = False
 
 
 class Addition(Body):
-    host: text(300)
+    host: limited(300)
 
 
 class Domain(Body):
-    domain: text(253)
+    domain: limited(253)
     ours: bool
 
 
 class Company(Body):
-    action: text(20)
-    name: text(1000) = ''
-    domains: text(20000) = ''
-    since: text(100) = ''
-    until: text(100) = ''
-    owner: text(1000) = ''
-    was: text(1000) = ''
-    list: text(64 * 1024) = ''
-    company: text(200) = ''
+    action: limited(20)
+    name: limited(1000) = ''
+    domains: limited(20000) = ''
+    since: limited(100) = ''
+    until: limited(100) = ''
+    owner: limited(1000) = ''
+    was: limited(1000) = ''
+    list: limited(64 * 1024) = ''
+    company: limited(200) = ''
 
 
 class Owner(Body):
-    what: text(300)
-    owner: text(300)
+    what: limited(300)
+    owner: limited(300)
 
 
 class CloudExport(Body):
-    export: text(UPLOAD_LIMIT)
+    export: limited(UPLOAD_LIMIT)
 
 
 class Question(Body):
-    question: text(analyst.LONGEST)
-    issue: text(200) | None = None
-    earlier: list[list[text(20000)]] = []
+    question: limited(analyst.LONGEST)
+    issue: limited(200) | None = None
+    earlier: list[list[limited(20000)]] = []
 
 
 class Scan(Body):
-    profile: text(100)
-    confirm: text(100) | None = None
+    profile: limited(100)
+    confirm: limited(100) | None = None
 
 
 class Schedule(Body):
-    profile: text(100) = ''
+    profile: limited(100) = ''
     every_hours: int | None
 
 
 class RuleText(Body):
-    text: text(64 * 1024)
+    text: limited(64 * 1024)
 
 
 class ProofOf(Body):
-    value: text(300)
+    value: limited(300)
 
 
 class Settings(Body):
@@ -133,7 +133,7 @@ class Settings(Body):
 
 
 class Where(Body):
-    target: text(63) | None = None
+    target: limited(63) | None = None
 
 
 Target = Annotated[str, Path(max_length=63)]

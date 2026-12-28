@@ -1,5 +1,4 @@
 """Targets, permission and proof, against a tenant admin who tries to scan someone else's systems."""
-import datetime as dt
 import threading
 import types
 import unittest
@@ -150,7 +149,7 @@ class Targets(Case):
         with self.assertRaises(KitError):
             self.make(kind="mine")
         for text in ("x" * 1001, "\0", "\ud800", 5):
-            with self.subTest(text), self.assertRaises(KitError):
+            with self.subTest(repr(text)), self.assertRaises(KitError):
                 targets.create(self.app, self.t, "web", text, "owned", *SAM)
 
     def test_other_tenants_target_does_not_exist(self):
@@ -238,7 +237,7 @@ class Proof(Case):
     def test_values_that_cannot_be_proven_by_dns(self):
         for value in ("co.uk", "github.io", "com", "", " ", "1.2.3.4", "8.8.8.0/24", "2606:4700::1", "127.1", "0x7f.1",
                       "a b.com", "a.com/x", "x" * 400, "\0.com", "\ud800.com", None, 5):
-            with self.subTest(value), self.assertRaises(KitError):
+            with self.subTest(repr(value)), self.assertRaises(KitError):
                 targets.ask_proof(self.app, self.t, value)
         self.assertEqual(targets.proofs(self.app, self.t), [])
 
@@ -335,7 +334,7 @@ class Operator(Case):
 
     def test_refused(self):
         for value in ("10.0.0.0/24", "8.0.0.0/8", "0.0.0.0/0", "::/0", "co.uk", "www.acme-corp.com", "github.io", "x"):
-            with self.subTest(value), self.assertRaises(KitError):
+            with self.subTest(repr(value)), self.assertRaises(KitError):
                 targets.approve(self.owner, self.t, value)
 
     def test_supplier_needs_the_operator(self):

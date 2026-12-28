@@ -121,7 +121,7 @@ class Folder(Case):
         keep = self.root / "keep"
         keep.mkdir()
         (keep / "file").write_text("x")
-        folder = self.put()
+        self.put()
         (runner.claim(self.root) / spool.OUT).symlink_to(keep)
         spool.discard(self.root)
         self.assertEqual((keep / "file").read_text(), "x")

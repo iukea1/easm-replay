@@ -14,6 +14,7 @@ from unittest import mock
 import support
 
 if support.ADMIN:
+    import seed
     from easm import api, integrations, runs, state, targets, web
     from easm.evidence import LocalEvidence
     from easm.recon import KitError, analyst, cloud, family, view
@@ -28,11 +29,12 @@ SECRET = "hunter2-hunter2"
 
 @support.needs_postgres
 class ApiCase(WebCase):
+    SEEDED = True
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.tenant = support.new_tenant()
-        cls.ids = cls().companies(cls.tenant)
+        cls.tenant, cls.ids = seed.DEMO, cls.seed[seed.DEMO]
         cls.owner = cls().person(cls.tenant, "owner")
         cls.base = f"/api/tenants/{cls.tenant}"
         cls.real = f"{cls.base}/targets/{REAL}"

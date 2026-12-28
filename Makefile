@@ -1,13 +1,14 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
+COMPOSE_TEST := docker compose -f compose.test.yaml
 # TENANT comes from the command line or .env. Only compose reads it, so make and the containers always agree.
 IN_TENANT = $(COMPOSE) run --rm --entrypoint sh
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}'
 
 build: ## Build all images, pulling the newest base images (incl. BBOT stable)
-	$(COMPOSE) --profile cli --profile test --profile scan --profile worker build --pull
+	$(COMPOSE) --profile cli --profile scan --profile worker build --pull
 
 update-bbot: ## Rebuild the collector on the newest BBOT stable-full release
 	$(COMPOSE) --profile scan build --pull collector
@@ -36,8 +37,22 @@ invite: up ## Print a one-time link: make invite TENANT=acme EMAIL=sam@example.c
 demo: up ## Guided walkthrough of the replay lifecycle
 	$(COMPOSE) run --rm demo
 
-test: up ## Unit + PostgreSQL integration tests in Docker
-	$(COMPOSE) run --rm test
+# All cores for all tests; one process for a few, which starts sooner and shows prints and debuggers.
+test: ## All tests, or some: make test T=tests/test_web.py ARGS="-k viewer". Starts its own database
+	@if command -v uv >/dev/null; then uv run --locked --extra test pytest $(or $(T),-n auto) $(ARGS); \
+	else echo "uv is not installed, so this runs in Docker (https://docs.astral.sh/uv/)"; $(MAKE) test-docker; fi
+
+test-again: ## Only the tests that failed the last time
+	uv run --locked --extra test pytest --last-failed --last-failed-no-failures none $(ARGS)
+
+test-docker: ## All tests inside the image that we ship
+	$(COMPOSE_TEST) run --rm --build test $(T) $(ARGS)
+
+test-stop: ## Stop the database server of the tests, which all worktrees share, and forget its data
+	$(COMPOSE_TEST) --profile test down
+
+lint: ## Find mistakes such as names that don't exist, in a second
+	uv run --locked --extra test ruff check
 
 psql: up ## Open psql on the easm database
 	$(COMPOSE) exec postgres psql -U easm -d easm -c 'SET search_path=easm' -P pager=off -c '\dt'
@@ -75,7 +90,7 @@ clean: ## Stop containers and delete the database, evidence, scan and spool volu
 	$(COMPOSE) --profile cli --profile scan --profile worker down -v
 
 purge: ## clean, then remove this project's images (incl. the ~3 GB BBOT image)
-	$(COMPOSE) --profile cli --profile test --profile scan --profile worker --profile demo --profile admin down -v --rmi all --remove-orphans
-	-docker image rm blacklanternsecurity/bbot:3.1.1-full blacklanternsecurity/bbot:$(or $(BBOT_TAG),stable-full) postgres:16 2>/dev/null
+	$(COMPOSE) --profile cli --profile scan --profile worker --profile demo --profile admin down -v --rmi all --remove-orphans
+	-docker image rm blacklanternsecurity/bbot:3.1.1-full blacklanternsecurity/bbot:$(or $(BBOT_TAG),stable-full) postgres:16-trixie easm-replay:test 2>/dev/null
 
-.PHONY: help build update-bbot up migrate web start tenant invite demo test test-scanner lab scan coverage collect promote psql down clean purge
+.PHONY: help build update-bbot up migrate web start tenant invite demo test test-again test-docker test-stop lint test-scanner lab scan coverage collect promote psql down clean purge
