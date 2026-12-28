@@ -18,8 +18,8 @@ ASSET_COLUMNS = (
     "found_through", "cloud", "ownership", "confidence", "tags",
 )  # fmt: skip
 SERVICE_COLUMNS = (
-    "host", "port", "url", "ips", "status", "title", "technologies", "labels", "tags", "network", "certificate_ends",
-    "certificate_issuer", "ownership", "open_issues", "top_score", "issues", "new", "first_seen", "last_seen",
+    "host", "port", "url", "ips", "status", "title", "technologies", "labels", "tags", "network", "certificate",
+    "certificate_ends", "certificate_issuer", "ownership", "open_issues", "top_score", "issues", "new", "first_seen", "last_seen",
 )  # fmt: skip
 
 
@@ -119,8 +119,10 @@ def services_csv(rows):
                 "technologies": _software(row["tech"]),
                 "labels": row.get("labels", []),
                 "network": row["network"] and row["network"]["provider"],
-                "certificate_ends": row.get("tls_not_after"),
-                "certificate_issuer": row.get("tls_issuer"),
+                # An empty end alone would not tell a place without encryption from one that nobody could read.
+                "certificate": {"read": "read", "none": "not encrypted"}.get(row["tls"]["state"], "not read"),
+                "certificate_ends": row["tls"].get("not_after"),
+                "certificate_issuer": row["tls"].get("issuer"),
                 "ownership": row["mine"],
                 "open_issues": len(row["issues"]),
                 "top_score": row["score"],

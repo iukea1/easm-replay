@@ -94,7 +94,6 @@ const UNRESOLVED = ["open", "unseen"]; // "unseen" was not seen lately, but noth
 export const unresolved = (issue) => UNRESOLVED.includes(issue.status);
 export const named = ({ host, port }) => `${host.includes(":") ? `[${host}]` : host}:${port}`;
 
-
 const NETWORKS = { aws: "AWS", google: "Google Cloud", azure: "Azure", cloudflare: "Cloudflare" };
 const ANSWERS = { 200: "OK", 201: "Created", 204: "No content", 301: "Moved", 302: "Found", 303: "See other", 307: "Moved for now", 308: "Moved", 400: "Bad request", 401: "Sign-in needed", 403: "Forbidden", 404: "Not found", 405: "Method not allowed", 410: "Gone", 429: "Too many requests", 500: "Server error", 501: "Not supported", 502: "Bad gateway", 503: "Unavailable", 504: "Gateway timeout" };
 const CLASSES = { 2: "OK", 3: "Moved", 4: "Refused", 5: "Server error" };
@@ -112,8 +111,9 @@ export const FIELDS = {
   host: { name: "Host", many: "hosts" },
   ip: { name: "IP address", many: "addresses", none: "No address", each: true },
   network: { name: "Network", many: "networks", none: "Network unknown", values: NETWORKS },
-  cname: { name: "CNAME target", many: "CNAME targets", none: "No CNAME", each: true },
-  issuer: { name: "Certificate issuer", many: "issuers", none: "No certificate" },
+  cname: { name: "CNAME target", many: "CNAME targets", none: "Not known", each: true },
+  cert: { name: "Certificate", single: "state of a certificate", many: "states of a certificate", none: "Not encrypted", each: true, values: { ended: "Ended", soon: "Ends within 30 days", later: "Good for more than 30 days", self: "Signed by itself", plain: "Not encrypted", unread: "Not read" } },
+  issuer: { name: "Certificate issuer", many: "issuers", none: "Not known" },
   cloud: { name: "In your cloud", none: "Not compared", values: { yours: "In your cloud", missing: "Not in your cloud", dangling: "DNS record to check", shared: "Behind shared addresses", unknown: "Can't tell" } },
   mine: { name: "Yours or to confirm", none: "Not known", values: { verified: "Yours, verified", confirmed: "Yours, a person said so", unsure: "To confirm", vendor: "Run by a vendor" } },
   tracked: { name: "Tracked by you", none: "No", values: { yes: "Yes" } },
@@ -150,12 +150,23 @@ export function date(iso) {
   return at.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
-// The end of a service's certificate. "Not read" is not the same as having none.
-export function ends(row, now) {
-  if (row.tls_state === "none") return { text: "Not encrypted", tone: "soft" };
-  if (row.tls_state !== "read") return { text: "Not read", tone: "soft" };
-  if (!row.tls_not_after) return { text: "End not known", tone: "soft" };
-  const end = new Date(row.tls_not_after), days = daysTo(end, now);
-  if (end < now) return { text: days === 0 ? "Ended today" : days === -1 ? "Ended yesterday" : `Ended ${-days} days ago`, tone: "hot" };
-  return { text: days === 0 ? "Ends today" : `${plural(days, "day")} left`, tone: end - now <= 30 * DAY ? "warn" : "" };
+// Why a certificate was not read: in the list, and in the drawer.
+const UNREAD = {
+  no_certificate: ["", "The last scan that looked here got no certificate."], // perhaps it didn't come to this place
+  not_since: ["Not looked since", "A newer scan saw an encrypted website here, but didn't read certificates."],
+  no_scan: ["No scan yet", "No scan that reads certificates has looked here."],
+  failed: ["The check failed", "The check for certificates failed, so nothing is known about this place."],
+  old_scan: ["Older scan", "The last scan that looked here is from before certificates were kept."],
+  no_website: ["No website seen", "Certificates are read on encrypted websites and on port 443, and the scan that reads them saw neither here."],
+  unreadable: ["Not readable", "It has a certificate, but the scan couldn't read what it says."],
+};
+export const unread = ({ tls }) => UNREAD[tls.why]?.[1] || "";
+
+// The end of a service's certificate, counted from today. "Not read" is not the same as having none.
+export function ends({ tls }, now = new Date()) {
+  if (tls.state === "none") return { text: "Not encrypted", tone: "soft", about: "" };
+  if (tls.state !== "read") return { text: "Not read", tone: "soft", about: UNREAD[tls.why]?.[0] || "" };
+  const end = new Date(tls.not_after), days = daysTo(end, now), read = -daysTo(new Date(tls.at), now), about = read > 7 ? `Read ${read} days ago` : "";
+  if (end < now) return { text: days === 0 ? "Ended today" : days === -1 ? "Ended yesterday" : `Ended ${-days} days ago`, tone: "hot", about };
+  return { text: days === 0 ? "Ends today" : `${plural(days, "day")} left`, tone: end - now <= 30 * DAY ? "warn" : "", about };
 }

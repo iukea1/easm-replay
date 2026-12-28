@@ -191,6 +191,26 @@ class Demo(unittest.TestCase):
                     self.assertTrue(len(row["path"]) <= 6 and all(step["text"] for step in row["path"]))
         self.assertEqual(self.conn.execute("SELECT count(*) FROM quarantine").fetchone(), (0,))
 
+    def test_certificates_of_every_kind(self):
+        history = self.snapshots(MAIN)
+        newest = history[-1]
+        left = {place.split(".")[0]: (dt.datetime.fromisoformat(row["not_after"]) - NOW).days
+                for place, row in newest.tls.items() if "northwind" in place}
+        self.assertEqual([left[host] for host in ("training", "support", "docs", "api")], [-6, 8, 11, 79])
+        own = [place for place, row in newest.tls.items() if row["self_signed"]]
+        self.assertEqual(own, ["dev.northwind-robotics.example:443"])
+        shared = {}
+        for row in newest.tls.values():
+            shared.setdefault(row["sha256"], []).append(row["host"].split(".")[0])
+        self.assertEqual([hosts for hosts in shared.values() if len(hosts) > 1], [["careers", "investors"]])
+        self.assertEqual(newest.silent, {"media.northwind-robotics.example:443"})
+        for snap in history:
+            places = {f"{site['host']}:{site['port']}" for key, site in snap.sites.items() if key.startswith("https:")}
+            self.assertTrue(snap.tls_read and places <= snap.tls.keys() | snap.silent)
+            self.assertFalse(snap.tls.keys() & snap.silent)
+            self.assertTrue(all(row["not_before"] < snap.at for row in snap.tls.values()))
+        self.assertEqual([(snap.tls, snap.tls_read) for snap in self.snapshots(SUPPLIER)], [({}, False)] * 3)
+
     def test_main_company_is_big_enough_and_recent(self):
         newest = self.snapshots(MAIN)[-1]
         self.assertTrue(len(newest.hosts) >= 45 and len(newest.sites) >= 30)

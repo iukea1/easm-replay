@@ -216,14 +216,16 @@ class _Story:
         return self.known.setdefault((profile, what), {})
 
     def _compare(self, values, place, new, key, at, what):
-        """One value that a scan read. Whatever it could not read is empty, and that is no change."""
+        """One value that a scan read: whether it changed. Whatever it could not read is empty, and that is no change."""
         if new is None or new == "":
-            return
+            return False
         old = values.get(place)
-        if old != new:
-            values[place] = new
-            if old is not None:
-                self._log(key, at, what, str(old), str(new))
+        if old == new:
+            return False
+        values[place] = new
+        if old is not None:
+            self._log(key, at, what, str(old), str(new))
+        return old is not None
 
     def _compare_sites(self, scan, at, profile):
         for what in ("status", "title"):
@@ -232,12 +234,16 @@ class _Story:
                 self._compare(values, site["url"], site[what], (site["host"], site["port"]), at, what)
 
     def _compare_certificates(self, scan, at, profile):
-        if facts := getattr(scan.snap, "tls", None):
-            for what, name in (("issuer", "issuer"), ("fingerprint", "sha256")):
-                values = self._values(profile, what)
-                for key in scan.services:
-                    if found := facts.get(f"{key[0]}:{key[1]}"):
-                        self._compare(values, key, found.get(name), key, at, what)
+        """A new certificate is one change: another issuer, or only another fingerprint."""
+        if not scan.snap.tls:
+            return
+        issuers, prints = self._values(profile, "issuer"), self._values(profile, "fingerprint")
+        for key in scan.services:
+            if found := scan.snap.tls.get(f"{key[0]}:{key[1]}"):  # no brackets around IPv6
+                if self._compare(issuers, key, found["issuer"], key, at, "issuer"):
+                    prints[key] = found["sha256"] or prints.get(key)
+                else:
+                    self._compare(prints, key, found["sha256"], key, at, "fingerprint")
 
     def _compare_addresses(self, scan, at, profile):
         values = self._values(profile, "ips")
