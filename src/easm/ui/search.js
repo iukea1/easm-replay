@@ -15,7 +15,7 @@ export const DAY = 864e5;
 
 // want: how many rows people want to see of an open group, or of the plain list, whose key is ALL.
 // answer: { asked, fits, some, total, hosts, scanned, by, groups, parts: {key: { rows, total }} }
-// gone: { total, hosts, open }, the services that fit but are gone. pictures, history: { asked, rows, total }. opened: how many entries people want to see of the open sections below the list.
+// gone: { fits, total, hosts, open }, the services that fit but are gone. Without a total it couldn't be read. pictures, history: { asked, rows, total }. opened: how many entries people want to see of the open sections below the list.
 // goal: the section that a link leads to.
 export const ALL = undefined;
 const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, failure: "", counts: {}, gone: null, known: null, want: new Map(), picked: new Map(), pictures: null, history: null, opened: new Map(), goal: "" });

@@ -41,7 +41,7 @@ globalThis.fetch = async (address, { method, signal, body } = {}) => {
   sent.push(it);
   if (waiting) await new Promise((go) => waiting.push(go));
   if (signal?.aborted) throw new Error("aborted");
-  if (broken) return { ok: false, status: 503, json: async () => ({ message: "The service is busy." }) };
+  if (typeof broken === "function" ? broken(it) : broken) return { ok: false, status: 503, json: async () => ({ message: "The service is busy." }) };
   return { ok: true, json: async () => (method === "GET" ? reply(path, p) : { views: { [it.body.name]: it.body.filters } }) };
 };
 const settle = async () => { for (let n = 0; n < 60; n++) await new Promise(setImmediate); };
@@ -314,13 +314,65 @@ const here = ALL.splice(0);
 await draw();
 assert.ok(main.querySelector(".empty").textContent.includes("Nothing is there any more"), main.querySelector(".empty").textContent);
 ALL.push(...here);
-broken = true;
+// The number is only ever that of the rows on the page
+const ofGone = (it) => it.p?.getAll("gone").includes("yes"), typed = async (text) => {
+  type(text);
+  await new Promise((run) => setTimeout(run, 220));
+  await settle();
+};
 await draw();
-assert.ok(missing().hidden || missing().textContent.startsWith("3 gone")); // never a number of another question
+assert.ok(missing().textContent.startsWith("3 gone services"));
+broken = true;
+await typed("old1"); // the new question fails, so there is no list that something could be missing from
+assert.ok(main.querySelector(".empty").textContent.includes("The service is busy.") && missing().hidden, missing().textContent);
 broken = false;
+await press("Clear all");
+assert.ok(missing().textContent.startsWith("3 gone services"));
+const slow = globalThis.fetch;
+let late = [];
+globalThis.fetch = async (address, more) => { // the rows are there, and the count is still on its way
+  if (new URL(address, "http://x").searchParams.getAll("gone").includes("yes")) await new Promise((run) => late.push(run));
+  return slow(address, more);
+};
+await typed("h1");
+assert.ok(rows().every((name) => name.startsWith("h1")) && missing().hidden, missing().textContent);
+const arrive = async () => { for (; late.length; await settle()) late.splice(0).forEach((run) => run()); };
+await arrive();
+assert.ok(missing().hidden); // none of the gone ones fits
+await typed("old1");
+await arrive();
+assert.ok(missing().textContent.startsWith("1 gone service on 1 host"));
+await press("Clear all");
+await arrive();
+const there = ALL.splice(0);
+enter("acme", "analyst"); // a first load, with nothing but gone ones
+await draw();
+assert.ok(!/No service seen yet|saw no open port/.test(main.textContent), main.querySelector(".empty").textContent);
+await arrive();
+assert.ok(main.querySelector(".empty").textContent.includes("Nothing is there any more"));
+globalThis.fetch = slow;
+broken = ofGone; // only the count fails
+enter("acme", "analyst");
+await draw();
+assert.ok(!/No service seen yet|saw no open port/.test(main.textContent), main.querySelector(".empty").textContent);
+assert.ok(missing().textContent.startsWith("How many gone services are left out couldn't be read."), missing().textContent);
+ALL.push(...there);
+await draw();
+assert.equal(rows().length, 50);
+assert.ok(!missing().hidden && missing().textContent.startsWith("How many gone services are left out couldn't be read."));
+broken = false;
+await press("Show them");
+assert.equal(rows().length, 3);
+await press("Clear all");
+assert.ok(missing().textContent.startsWith("3 gone services"));
 left = [];
 await draw();
 assert.ok(missing().hidden);
+const none = ALL.splice(0);
+await draw();
+assert.ok(main.querySelector(".empty").textContent.includes("No service seen yet")); // now it is known
+ALL.push(...none);
+await draw();
 
 // One that a scan could not see stays in the list, and says why
 ALL[1].seen = "unseen";

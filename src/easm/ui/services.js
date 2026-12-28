@@ -182,9 +182,10 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     const gone = own("gone").includes("yes");
     title.textContent = !answer ? "Services" : answer.some && !gone ? (known?.total === undefined ? plural(answer.total, "service") : `${answer.total} of ${plural(known.total, "service")}`)
       : answer.total ? `${plural(answer.total, own("gone").join() === "yes" ? "gone service" : "service")} on ${plural(answer.hosts, "host")}` : "No services";
-    const { total: away, hosts, open } = keep.gone || {};
-    left.hidden = !away || own("gone").length > 0;
-    missing.textContent = left.hidden ? "" : `${plural(away, "gone service")} on ${plural(hosts, "host")} ${away === 1 ? "isn't" : "aren't"} in this list${!open ? "" : away === 1 ? " and has open issues" : `, ${open} of them with open issues`}.`;
+    const counted = answer && keep.gone?.fits === answer.fits ? keep.gone : null; // or it is about other rows
+    const { total: away, hosts, open } = counted || {};
+    left.hidden = !counted || away === 0 || own("gone").length > 0;
+    missing.textContent = left.hidden ? "" : away === undefined ? "How many gone services are left out couldn't be read." : `${plural(away, "gone service")} on ${plural(hosts, "host")} ${away === 1 ? "isn't" : "aren't"} in this list${!open ? "" : away === 1 ? " and has open issues" : `, ${open} of them with open issues`}.`;
     filter.count(answer?.total);
     for (const { label, name, values, count, button } of quick) {
       button.setAttribute("aria-pressed", String(same(own(name), values)));
@@ -261,7 +262,9 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     if (!scanned) return say("No scan yet", h("p", null, can("admin") ? "Run a first scan to see your services." : "An admin can start one."),
       can("admin") ? keyed("scan", "Scan", () => scan(), "btn main") : null);
     if (filtered()) return say("No match", h("p", null, "No service fits all of this."), keyed("unfilter", "Clear filters", () => { clearAll(); input.focus(); }));
-    if (keep.gone?.total) return say("Nothing is there any more", h("p", null, "Later scans looked for the services seen before, and found none."));
+    const { total: away } = keep.gone?.fits === fits() ? keep.gone : {};
+    if (away) return say("Nothing is there any more", h("p", null, "Later scans looked for the services seen before, and found none."));
+    if (away === undefined) return say("No service in this list"); // some may be gone, which nobody knows yet
     return say("No service seen yet", h("p", null, "The scans so far saw no open port and no website."));
   };
 
@@ -348,24 +351,23 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   // They wait for the list, because the service works on few requests of one person at once.
   const count = async () => {
     recount = false;
-    const stop = latest("counts"), counts = {};
-    let gone = null;
+    const stop = latest("counts"), counts = {}, gone = { fits: fits() };
     await Promise.all([...quick.map(async ({ label, name, values }) => {
       const asked = query({ q: keep.q, filters: { ...keep.filters, [name]: values }, limit: 1 });
       try {
         counts[label] = (await get(`${X(target)}/services?${asked}`, stop)).total;
       } catch { /* blank */ }
-    }), countGone(stop).then((found) => (gone = found), () => {})]); // or nothing, which is no number
+    }), countGone(stop).then((found) => Object.assign(gone, found), () => {})]); // without a number, the page says so
     Object.assign(keep, { counts, gone });
     paintTools();
-    if (gone && keep.answer && !keep.answer.total && !filtered()) fill(empty, nothing(keep.answer.scanned));
+    if (keep.answer?.scanned && !keep.answer.total && !filtered()) fill(empty, nothing(keep.answer.scanned));
   };
   // Those that fit and are gone, and how many of them have open issues
   const countGone = async (stop) => {
-    if (own("gone").length) return null;
+    if (own("gone").length) return { total: 0 }; // they are in the list
     const asked = { q: keep.q, filters: { ...keep.filters, gone: ["yes"] } };
     const { total, hosts } = await get(`${X(target)}/services?${query({ ...asked, limit: 1 })}`, stop);
-    if (!total) return null;
+    if (!total) return { total };
     const { groups } = await get(`${X(target)}/services/groups?by=priority&${query(asked)}`, stop);
     return { total, hosts, open: groups.reduce((sum, group) => sum + (group.value ? group.count : 0), 0) };
   };

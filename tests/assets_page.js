@@ -351,6 +351,18 @@ await press("button", "Show 20 more");
 assert.deepEqual([items().length, main.querySelectorAll("h2").length, document.activeElement.textContent], [70, 1, "h50.corp.test:443"]);
 await draw(historyView);
 assert.equal(items().length, 70);
+// The next page can add to the last entry only: 51 changes that one scan showed on one service
+told = Array.from({ length: 51 }, (_, n) => ({ host: "one.corp.test", port: 443, title: "", seen: "here", ...change("2026-01-02T00:00:00Z", "software", "", `tool ${n}`, n !== 3) }));
+enter("acme", "analyst"); // forgets how many were shown
+await draw(historyView);
+find("button", "Show 1 more").focus();
+await press("button", "Show 1 more");
+assert.deepEqual([items().length, document.activeElement.textContent], [1, "one.corp.test:443"]);
+// A refresh gives the focus back to an explanation, too
+find("[tabindex]", "Seen once").focus();
+const explained = document.activeElement;
+await draw(historyView);
+assert.ok(document.activeElement !== explained && document.activeElement.textContent === "Seen once");
 told = [];
 await draw(historyView);
 assert.ok(main.textContent.includes("No scan has seen a change yet."));

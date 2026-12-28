@@ -7,11 +7,11 @@ import { h, sentence, tip } from "./ui.js";
 const KINDS = { status: "Status", title: "Page title", ips: "Address", software: "Technology", issuer: "Certificate issuer" };
 const code = (value) => (value ? status({ status: Number(value) }) : value);
 
-// One change: {what, before, after, sure}
-export function changeLine({ what, before, after, sure }) {
+// One change: {what, before, after, sure}. `key` tells it from the others on the page, for a refresh.
+export function changeLine({ what, before, after, sure }, key) {
   const [from, to] = what === "status" ? [code(before), code(after)] : [before, after];
-  const once = sure ? null : h("span", { class: "soft", tabindex: 0 }, "Seen once");
-  if (once) tip(once, "Only one scan has shown this so far. The next one confirms it, or not.");
+  const once = sure ? null : h("span", { class: "soft", tabindex: 0, "data-key": `once ${key}` }, "Seen once");
+  if (once) tip(once, "Only one scan showed this. No later scan has confirmed it.");
   const said = what === "service" ? h("b", { class: after === "gone" ? "warn" : "" }, after === "gone" ? "Gone" : "Back again")
     : what === "fingerprint" ? h("b", null, "Another certificate")
     : [h("b", null, KINDS[what] || sentence(what)), " ", from && to ? [h("span", { class: "soft" }, from), h("span", { role: "img", "aria-label": "became" }, " → "), to] : from ? [from, " is no longer seen"] : [to, " is new"]];
@@ -32,5 +32,5 @@ export function standingText(row) {
   return row.seen === "unseen" ? h("p", null, h("b", { class: "warn" }, "Not seen."), " The newest scans can't tell whether it is still there. ", h("span", { class: "soft" }, `Reason: ${row.seen_why}`)) : null;
 }
 
-export const changeLog = (changes) => (changes?.length ? h("ol", { class: "log" }, changes.map((change) => h("li", null, h("time", { datetime: change.at }, date(change.at)), changeLine(change))))
+export const changeLog = (changes) => (changes?.length ? h("ol", { class: "log" }, changes.map((change, n) => h("li", null, h("time", { datetime: change.at }, date(change.at)), changeLine(change, n))))
   : h("p", { class: "soft" }, "No change seen so far."));

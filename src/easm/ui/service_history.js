@@ -26,11 +26,12 @@ export function historyView(s, { openIssue, refresh }) {
   const some = h("div", { class: "tools" }, h("span", { class: "soft" }, "Only those of services that fit the search and filters of the inventory."), all);
 
   // What one scan showed on one service is one entry.
+  const keyOf = (one) => `change ${one.at} ${one.host} ${one.port}`;
   const entry = (changes) => {
-    const [one] = changes, key = `change ${one.at} ${one.host} ${one.port}`;
+    const [one] = changes, key = keyOf(one);
     return h("div", { class: "row" }, h("div", { class: "grow" },
       h("button", { class: "host link", "data-key": key, onclick: () => serviceSheet(s, one.host, one.port, { openIssue, refresh, onclose: back(key) }) }, named(one)),
-      changes.map((change) => h("div", null, changeLine(change)))));
+      changes.map((change) => h("div", null, changeLine(change, `${key} ${change.what} ${change.before} ${change.after}`)))));
   };
   const paint = () => {
     const { rows, total } = keep.history || {};
@@ -42,18 +43,17 @@ export function historyView(s, { openIssue, refresh }) {
     empty.hidden = !!rows?.length;
     fill(empty, rows ? (filtered() ? "No change fits." : "No scan has seen a change yet.") : h("span", { class: "late" }, h("span", { class: "pulse" }), " Reading the changes"));
   };
-  const entries = () => days.querySelectorAll("[data-key]");
   const read = async (most = Math.max(PAGE, keep.history?.rows.length || 0)) => {
     const now = asked();
     try {
       const { rows, total } = await load(target, { most, filters: filters(), changes: true });
-      const focus = days.contains(document.activeElement) && document.activeElement.dataset.key, more = document.activeElement === further && entries().length;
+      const focus = days.contains(document.activeElement) && document.activeElement.dataset.key, from = document.activeElement === further && keep.history.rows.length;
       const again = empty.contains(document.activeElement);
       keep.history = { asked: now, rows, total };
       paint();
       if (focus) keyedAt(focus)?.focus({ preventScroll: true });
-      if (more) entries()[more]?.focus({ preventScroll: true });
-      if (again) (entries()[0] || keyedAt("tab History"))?.focus({ preventScroll: true });
+      if (from && rows.length) keyedAt(keyOf(rows[from] || rows.at(-1)))?.focus({ preventScroll: true }); // the entry of the first new one
+      if (again) (days.querySelector("[data-key]") || keyedAt("tab History"))?.focus({ preventScroll: true });
     } catch (e) {
       if (keep.history) return toast(e.message, "bad");
       const again = keyed("again", "Try again", () => read()), focused = empty.contains(document.activeElement);

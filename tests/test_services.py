@@ -27,7 +27,7 @@ def row(name, port, **changes):
         "host": name, "port": port, "domain": "corp.test", "ips": [], "network": None, "url": "", "title": "",
         "status": None, "src": "", "sites": [], "tech": [], "host_tech": [], "issues": [], "score": 0,
         "mine": "unsure", "tags": [], "cloud": None, "first_seen": "2026-01-11T00:00:00Z",
-        "last_seen": "2026-01-12T00:00:00Z", "new": False, "cname": [], "redirect": "", "server": "",
+        "last_seen": "2026-01-12T00:00:00Z", "new": False, "seen": "here", "cname": [], "redirect": "", "server": "",
         "tls": {"state": "unknown", "why": "no_scan", "at": None}, "protocols": None, **changes,
     }  # fmt: skip
 
@@ -60,6 +60,11 @@ class Columns(unittest.TestCase):
         [found] = csv.DictReader(io.StringIO(exports.services_csv([row("a.corp.test", 22, network=runs_at("aws"))])
                                              .removeprefix("\ufeff")))
         self.assertEqual(found["network"], "aws")
+
+    def test_a_table_for_people_says_which_are_gone(self):
+        rows = [row("a.corp.test", 22, seen=seen) for seen in ("here", "unseen", "gone")]
+        found = csv.DictReader(io.StringIO(exports.services_csv(rows).removeprefix("\ufeff")))
+        self.assertEqual([r["seen"] for r in found], ["here", "not seen", "gone"])
 
     def test_what_later_scans_will_tell(self):
         found = services.columns(row("a.corp.test", 22))

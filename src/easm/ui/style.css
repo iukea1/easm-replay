@@ -538,7 +538,7 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .service .contents > .shot { margin: 0; } .service .stack { gap: 8px; } .service .host { overflow-wrap: anywhere; } .service .row .nothing { width: 38px; flex: none; }
 .asset { display: block; } .asset:hover .host { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; } .asset .host { font-size: 16px; font-weight: 640; } .asset .soft { font-size: 14px; }
 /* what changed on a service, in its drawer */
-.service .log { margin: 0; padding: 0; list-style: none; } .service .log li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 12px; padding: 5px 0; } .service .log time { color: var(--soft); }
+.service .log { margin: 0; padding: 0; list-style: none; } .service .log li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 5px 0; } .service .log time { color: var(--soft); }
 /* the filter menu keeps its place while its content changes */
 .choose { width: 420px; max-width: 100%; padding: 6px; } .pop:has(.choose) { max-width: min(436px, calc(100vw - 16px)); overflow: hidden; } .pop p { padding: 11px 14px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; } .choose .back { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; } .choose .back button { width: auto; padding: 8px 10px; } .choose .back .icon { rotate: 90deg; }
