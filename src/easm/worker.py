@@ -280,8 +280,15 @@ class Worker:
         return order, sorted((v.encode() for v in flat if len(v) >= 6), key=len, reverse=True), held
 
     def _name(self, conn, t, target, profile):
-        """The name of the run. It carries its time, and two runs of one name would mix their results."""
+        """The name of the run. It carries its time, and two runs of one name would mix their results.
+
+        It is later than every check before it. In the same second the check would count as the later one, and an issue
+        that is back would stay fixed (see register.fold)."""
         at = dt.datetime.now(dt.timezone.utc)
+        if checks := runs.checks(conn, t, target):
+            last = dt.datetime.fromisoformat(checks[-1]['at']).replace(microsecond=0)
+            if last <= at < last + dt.timedelta(seconds=1):
+                at = last + dt.timedelta(seconds=1)
         while conn.execute('SELECT 1 FROM scan_runs WHERE tenant=%s AND id=%s UNION ALL SELECT 1 FROM evidence_objects '
                            'WHERE tenant=%s AND run=%s LIMIT 1',
                            (t, (name := f'{target}.{profile}.{at:%Y%m%d-%H%M%S}')) * 2).fetchone():

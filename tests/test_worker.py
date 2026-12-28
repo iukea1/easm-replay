@@ -241,6 +241,27 @@ class Honest(Case):
             self.assertNotIn(secret.encode(), gzip.decompress(data) if path.suffix == ".gz" else data, path.name)
 
 
+    def test_a_scan_right_after_a_check_counts_as_later(self):
+        """Both carry whole seconds. In the same one, the proof would win, and what is back would stay fixed."""
+        from easm import state
+
+        def issues():
+            return state.state(self.app, self.worker.store, self.t, "web")["issues"]
+
+        self.work()
+        time.sleep(1 - time.time() % 1)  # the first scan has its second to itself
+
+        def check(box, order):
+            results(box, order["name"], [status("RUNNING"), HOST, status("FINISHED")])
+            runner.answer(box.parent, "done", None, {"result": "gone", "detail": "404"})
+
+        job, _ = self.work(check, kind="verify", issue=issues()[0]["id"])
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual([issue["status"] for issue in issues()], ["fixed"])
+        self.work()
+        self.assertEqual([(issue["status"], issue["returned"]) for issue in issues()], [("open", 1)])
+
+
 class Hostile(Case):
     def test_links(self):
         private = self.root.parent / "private"
