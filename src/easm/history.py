@@ -92,7 +92,7 @@ def ownership_history(events):
             else:
                 rules.pop(pattern, None)
         elif 'domain' in detail:
-            if detail['domain'] in marks:
+            if assets.is_tracked(marks, detail['domain']):
                 marks[detail['domain']]['mine'] = '' if detail['ours'] else 'no'
         else:
             for raw in detail.get('hosts', []):
@@ -101,13 +101,17 @@ def ownership_history(events):
                     if hidden := marks.pop(host, {}).get('hidden'):
                         marks[host] = {'hidden': hidden}
                 else:
+                    tracked = assets.is_tracked(marks, host) or not assets.only_labels(detail)
                     row = marks.setdefault(host, {})
                     if detail.get('mine') is not None:
                         row['mine'] = detail['mine']
-                    row['tags'] = assets.retag(row.get('tags', []), detail.get('tags'), detail.get('add') or (),
-                                               detail.get('drop') or ())
+                    if tracked:
+                        row['tags'] = assets.retag(row.get('tags', []), detail.get('tags'), detail.get('add') or (),
+                                                   detail.get('drop') or ())
                     if hidden := assets.relabel(row.pop('hidden', ()), detail.get('hide'), detail.get('show')):
                         row['hidden'] = hidden
+                    if not row:
+                        del marks[host]
     while True:
         through = yield records
 

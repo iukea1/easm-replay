@@ -2,7 +2,7 @@
 
 Like view.py, this module only arranges what it is given.
 """
-from . import cloud, labels, model, technology, view
+from . import cloud, health, labels, model, technology, view
 from .scope import registrable
 
 
@@ -12,6 +12,7 @@ def rows(ws, body):
     newest = {}
     for snap in scans:
         newest.setdefault(snap.profile, snap)
+    logins = _logins(ws.runs, scans)
     sites, pages, software, keys = {}, {}, {}, set()
     for snap in newest.values():  # newest first, so newer details win
         keys.update((seen["host"], seen["port"]) for seen in snap.ports.values())
@@ -19,7 +20,7 @@ def rows(ws, body):
             found = sites.setdefault((site["host"], site["port"]), {})
             shown = {key: site[key] for key in ("url", "title", "status")}
             old = found.setdefault(origin, {**shown, "src": ""})
-            pages.setdefault(site["url"], site)
+            pages.setdefault(site["url"], {**site, "login": logins.get(origin, False)})
             old["src"] = old["src"] or view.shot(ws.tenant, ws.target, snap.name, site["screenshot"])
         # Only the newest scan that saw software on a service counts, or a patched server would keep its old version.
         for key, names in _software(snap).items():
@@ -88,6 +89,21 @@ def rows(ws, body):
         )
         done[-1] |= _labels(done[-1], pages.get(site["url"], {}), there.get(key, ()), marks.get(host, {}).get("hidden", ()))
     return done
+
+
+def _logins(runs, scans):
+    """{origin: whether a page there asks for a password}, by the newest scan that looked. `scans`: newest first.
+
+    Only the crawler looks, and not every scan has it. If it left something out, nobody knows what, so then only a yes
+    counts."""
+    looked = {run.snapshot.name for run in runs
+              if "katana" in run.snapshot.modules and not health.broke(run.health, "katana")}
+    found = {}
+    for snap in scans:
+        for origin, site in snap.sites.items():
+            if site["login"] or snap.name in looked:
+                found.setdefault(origin, site["login"])
+    return found
 
 
 def _labels(row, page, findings, hidden):

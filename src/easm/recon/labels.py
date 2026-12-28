@@ -124,7 +124,8 @@ def find(row, findings=()):
     """[{id, name, why}] of a row of recon.services.rows, in the order of IDS.
 
     It may have more than those have: `redirect`, where the page sends people, and `login`, whether one of its pages
-    has a password field. `findings` are the issues of this service that are still there."""
+    has a password field. `findings` are the issues of this service that are still there. Those found on another server
+    say nothing: BBOT asks Microsoft about each domain, and gives what it finds there to our host."""
     host, port, status = row["host"], row["port"], row["status"]
     title, web = " ".join(row["title"][: LONGEST * 5].split())[:LONGEST], bool(row["url"])
     front, words = _name(host)
@@ -145,7 +146,7 @@ def find(row, findings=()):
     # What it shows
     empty = web and _is_empty(title, status)
     if empty:
-        why["empty-page"] = f"The page only says “{title}”"
+        why["empty-page"] = f"The page title is “{title}”"
     software = [(tech["name"], [f" {' '.join(intel.words(name))} " for name in (tech["name"], *tech.get("raw", ()))])
                 for tech in row["tech"]]
     for label in RULES.labels:
@@ -158,9 +159,10 @@ def find(row, findings=()):
         why.setdefault("sign-in", f"It sends you to {to}")
     if row.get("login"):
         why.setdefault("sign-in", "One of its pages has a password field")
+    modules = {found["module"] for found in findings if _server(found["url"]) == host}
     for label in RULES.labels:
         for module, reason in label.findings.items():
-            if any(fnmatch.fnmatchcase(found["module"], module) for found in findings):
+            if fnmatch.filter(modules, module):
                 why.setdefault(label.id, reason)
 
     # What its name and its addresses say. What is there beats the name: an empty page called "shop" sells nothing.
@@ -217,6 +219,13 @@ def _is_empty(title, status):
     if status in (200, 403, None) and RULES.welcome.fullmatch(title):
         return True
     return (status or 200) < 500 and bool(RULES.parked.search(title))
+
+
+def _server(url):
+    try:
+        return urlsplit(url or "").hostname
+    except ValueError:  # a server may write anything
+        return None
 
 
 def _login_page(redirect, host):

@@ -581,10 +581,15 @@ class Changing(ApiCase):
         self.assertEqual((marked[host]["state"], marked[host]["tags"]), ("confirmed", ["Berlin"]))
         self.assertEqual(self.post(self.real + "/assets", {"hosts": [host], "forget": True})[host]["tags"], [])
         self.refused(self.real + "/assets", {"hosts": []}, "name at least one asset")
+        self.admin.execute("""UPDATE easm.target_records SET body=body || '{"bramblelabs.example": {"hidden": ["mail"]}}' """
+                           "WHERE tenant=%s AND target=%s AND kind='assets'", (self.tenant, REAL))
         related = self.post(self.real + "/domains", {"domain": "bramblelabs.example", "ours": False})
         self.assertNotIn("bramblelabs.example", [d["domain"] for d in related["domains"]])
         related = self.post(self.real + "/domains", {"domain": "BrambleLabs.example.", "ours": True})
         self.assertIn("bramblelabs.example", [d["domain"] for d in related["domains"]])
+        [said] = self.admin.execute("SELECT body->'bramblelabs.example' FROM easm.target_records WHERE tenant=%s AND "
+                                    "target=%s AND kind='assets'", (self.tenant, REAL)).fetchone()
+        self.assertEqual(said, {"hidden": ["mail"]})  # a decision about a domain tracks nothing
         companies = self.real + "/companies"
         for body in ({"action": "enter", "name": "Kite", "domains": "kite.example"},
                      {"action": "import", "list": "company,domains\nKite,kite.example\n"}):

@@ -60,7 +60,7 @@ Tests count the rows of the first three, so leave them as they are.
 | Operations | Reference DNS list, campaign with one unavailable issue, daily coverage watch and both bounds of fix deadlines | `operations.py`, `watches.py` |
 | Shared work | A checked step from an older playbook; a personal view of exposures, with one text per filter, and one of services, with lists | `register._step`, `api.preference` |
 | `issue_decisions` | each action; accepted until later, until a day that is over, and before it got worse; closed while a scan ran; one that would be refused today; made first and stored last | `register.py`, `test_state.py` |
-| Hidden labels | of an asset with an answer and tags, and of one that was forgotten, which keeps nothing else and isn't tracked | `assets.forget` |
+| Hidden labels | of an asset with an answer and tags, and of one that nobody tracks | `assets.mark` |
 | `target_records` | each kind; tickets in each system and state, and one that is still being opened | schema, `integrations.ticket` |
 | `integrations` | each kind. `seed-longest` has two ticket systems, which the table allows and `integrations.save` does not. Read them with `seed.KEY` as `EASM_SECRET_KEY` | schema, `integrations.py` |
 | `ownership_decisions` | each label; a changed mind; an asset that is gone | schema, `inventory.OWNERSHIP` |

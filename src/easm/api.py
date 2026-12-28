@@ -462,7 +462,7 @@ def decide_domain(member: Analyst, target: Target, body: Domain, request: Reques
     detail = {'domain': domain, 'ours': body.ours}
 
     def mark(record):  # both lists must tell the same story
-        if domain not in record:
+        if not assets.is_tracked(record, domain):
             return record
         return assets.mark(record, allowed, [domain], mine='' if body.ours else 'no', today=today)
 

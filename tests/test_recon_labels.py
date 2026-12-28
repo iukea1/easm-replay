@@ -117,12 +117,19 @@ class Rules(unittest.TestCase):
 
     def test_what_the_checks_found(self):
         def found(module):
-            return {"module": module, "name": "x"}
+            return {"module": module, "name": "x", "url": "https://X.corp.test/a"}
 
         self.assertEqual(why("sign-in", findings=[found("git"), found("ntlm")]), "It asks for a Windows login")
         self.assertEqual(names(findings=[found("oauth")]), ["Sign-in"])
         self.assertEqual(names(findings=[found("graphql_introspection")]), ["API"])
         self.assertEqual(why("files", findings=[found("bucket_amazon")]), "It is a cloud storage bucket")
+
+    def test_a_finding_about_another_server_says_nothing(self):
+        # BBOT asks Microsoft about each domain, and gives what it finds there to our host.
+        for url in ("https://login.windows.net/corp.test/.well-known/openid-configuration", "", None, "https://[broken/"):
+            self.assertEqual(names(findings=[{"module": "oauth", "name": "x", "url": url}]), [], url)
+        self.assertEqual(why("sign-in", findings=[{"module": "oauth", "name": "x", "url":
+                             "https://x.corp.test/.well-known/openid-configuration"}]), "It offers OpenID Connect sign-in")
 
     def test_the_company_never_counts(self):
         self.assertEqual(names("x.test.example"), [])
@@ -157,7 +164,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(why("error-page", status=502), "It answers with an error (502)")
         self.assertEqual(why("error-page", status=403), "It refuses visitors (403)")
         self.assertEqual(why("sign-in", status=401), "It asks for a login first (401)")
-        self.assertEqual(why("empty-page", title="Welcome to nginx!"), "The page only says “Welcome to nginx!”")
+        self.assertEqual(why("empty-page", title="Welcome to nginx!"), "The page title is “Welcome to nginx!”")
         self.assertEqual(names(status=None), [])
 
     def test_hostile_texts(self):
@@ -245,6 +252,25 @@ class InTheInventory(unittest.TestCase):
                          [{"id": "sign-in", "name": "Sign-in", "why": "It sends you to /login"}])
         self.assertEqual(found["b.corp.test", 443]["labels"],
                          [{"id": "sign-in", "name": "Sign-in", "why": "One of its pages has a password field"}])
+
+    def crawled(self, day, login, *, profile="full", failed=None):
+        """A scan that did or did not find a password field. Without `login`, no crawler was in it."""
+        site = page("https://b.corp.test/", 443, 200, "Hello", "b.corp.test")
+        pages = [{"url": "https://b.corp.test/x", "status": 200, "login": True}] if login else []
+        return scan(f"202601{day:02}-000000", site, profile=profile, extra={
+            "modules": [] if login is None else ["katana"], "findings": [], "failed": failed or {}, "tools": {"pages": pages}})
+
+    def test_a_scan_that_did_not_look_for_a_password_field_says_nothing_about_it(self):
+        def found(*runs):
+            return self.named(rows(*runs)["b.corp.test", 443])
+
+        full, standard = self.crawled(1, True), self.crawled(2, None, profile="standard")
+        self.assertEqual(found(full, standard), ["Sign-in"])
+        self.assertEqual(found(full, standard, self.crawled(3, False)), [])
+        self.assertEqual(found(full, self.crawled(3, False), standard), [])
+        for gap in ("1 of 2 websites did not answer, or point somewhere else now", "ended after 900 seconds"):
+            self.assertEqual(found(full, self.crawled(3, False, failed={"katana": gap})), ["Sign-in"], gap)
+        self.assertEqual(found(self.crawled(1, False), self.crawled(3, True, failed={"katana": "ended"})), ["Sign-in"])
 
     def test_software_labels_its_own_port_only(self):
         found = rows(scan("20260101-000000", page("https://www.corp.test/", 443, 200, "Hello"),
