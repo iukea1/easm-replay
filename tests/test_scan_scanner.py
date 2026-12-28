@@ -310,6 +310,30 @@ class NameGuessing(Case):
         self.assertEqual((ran, excluded, report["blind"]), (set(), set(), []))
 
 
+class SilentWeb(Case):
+    """In a real scan the network gave way at the start. It ended well, with seven web servers and no website."""
+
+    def blind(self, *events, profile="standard"):
+        self.plan(events=events)
+        job = self.scan(profile, interactive=True)
+        return health.report(scanner._logs(job), self.kit(job)["failed"])
+
+    def test_web_ports_without_any_website_are_a_blind_spot(self):
+        ports = [{**PORT, "port": port, "data": f"dev.example.com:{port}"} for port in (80, 443, 22)]
+        report = self.blind(*ports)
+        self.assertEqual(report["failed"]["http"], "none of 2 web servers answered, so the network may have failed")
+        self.assertIn("Websites may be missing", report["blind"])
+
+    def test_one_website_is_enough(self):
+        web = {**PORT, "port": 80, "data": "dev.example.com:80"}
+        self.assertNotIn("http", self.blind(web, SITE)["failed"])
+
+    def test_nothing_to_visit_and_nobody_visiting_is_no_gap(self):
+        self.assertNotIn("http", self.blind({**PORT, "port": 22, "data": "dev.example.com:22"})["failed"])
+        web = {**PORT, "port": 80, "data": "dev.example.com:80"}
+        self.assertNotIn("http", self.blind(web, profile="passive")["failed"])
+
+
 class PortProbes(Case):
     """Only in networks that the operator approved, see test_scan_bounded for BBOT's part."""
 
