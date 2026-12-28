@@ -112,13 +112,15 @@ def scan(number, count, restless):
     """One finished scan of `count` services. In each, one of 50 is missing and one of `restless` is different."""
     snap = model.Snapshot(f"corp.standard.202601{number + 1:02}-000000", "corp", "standard",
                           f"202601{number + 1:02}-000000", True, ["crt", "http", "portscan"])
+    start = {"type": "DNS_NAME", "value": "corp.test", "module": "SEED", "text": ""}
+    snap.hosts["corp.test"] = {"host": "corp.test", "ips": ["10.0.0.1"], "tags": [], "path": [start]}
     for n in range(count):
         if (n + number) % 50 == 0:
             continue
         r, news = row(n), number if (n + number) % restless == 0 else 0
         host, port = r["host"], r["port"]
-        path = [{"type": kind, "value": host, "module": module, "text": ""}
-                for kind, module in (("DNS_NAME", "SEED"), ("DNS_NAME", "crt"), ("OPEN_TCP_PORT", "portscan"))]
+        path = [start, *({"type": kind, "value": host, "module": module, "text": ""}
+                         for kind, module in (("DNS_NAME", "crt"), ("OPEN_TCP_PORT", "portscan")))]
         snap.hosts[host] = {"host": host, "ips": [f"10.1.{news}.{n % 250}"] if news else r["ips"], "tags": [], "path": path[:2]}
         snap.ports[f"{host}:{port}"] = {"host": host, "port": port, "path": path}
         if url := r["url"]:
