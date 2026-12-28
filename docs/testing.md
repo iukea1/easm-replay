@@ -50,6 +50,8 @@ Every pull request runs these at the same time. A new push ends the run of the o
 | `collector`, `scanner`, `lab` | the BBOT images |
 | `ci` | passes when all of them did. The one to require in the settings of the branch |
 
+All of it is free. GitHub charges nothing for its [standard runners in a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions), and runs up to 20 jobs at once on the Free plan. Larger runners always cost, so `tests/test_workflows.py` refuses them. If this repository ever becomes private, the minutes start to count.
+
 ## Versions
 
 `pyproject.toml` says which versions can work, and `uv.lock` which ones we test and ship. Dependabot opens one pull request a week for each group. A release has to be seven days old. To raise them yourself: `uv lock --upgrade`, then `make test`.
