@@ -12,6 +12,10 @@ from .register import ALWAYS_ON
 
 MOST_CHANGES = 20  # of one service
 HERE, UNSEEN, GONE = "here", "unseen", "gone"
+STARTS = ("SEED", "confirmed")  # what a scan is told to look at, by a permission or a person's answer
+# BBOT names the record of DNS as if it were a module.
+RECORDS = frozenset("A AAAA CNAME MX NS SOA TXT SRV PTR host".split())
+NO_RECORD = "No record of what found it"
 
 
 def history(runs, shared=lambda address: False):
@@ -63,10 +67,28 @@ class _Scan:
             return {_module(row["path"]) for row in self.rows[key]}
         return {module for name, _ in self.software[key] for module in self.recognised_by(key, name.lower())}
 
-    def led_by(self, key):
-        """The modules that led to a service."""
-        steps = {step["module"] for row in self.rows.get(key, ()) for step in row["path"][:-1]}
-        return steps.intersection(self.snap.modules)
+    def paths(self, key):
+        """How the scan got to a service: the steps before it, for its port and each website."""
+        return [row["path"][:-1] for row in self.rows.get(key, ())]
+
+    @cached_property
+    def starts(self):
+        """The starting points that this scan shows. A host that something else found too may be none, so a name counts
+        only as a host of its own. Networks and addresses are only seen in the paths of what was found there."""
+        rows = [*self.snap.hosts.values(), *(row for rows in self.rows.values() for row in rows), *self.snap.findings]
+        first = [path[0] for row in rows if (path := row["path"])]
+        return {host for host, row in self.snap.hosts.items() if _module(row["path"]) in STARTS} | {
+            step["value"] for step in first if step["module"] in STARTS and step["type"] != "DNS_NAME"}
+
+    def astray(self, path):
+        """Why this scan would not have got to a host along this path, or "" if it would have."""
+        if not path or not path[0]["module"]:
+            return NO_RECORD
+        for step in path:
+            if step["module"] in STARTS and step["value"] not in self.starts:
+                return f"The scan did not start from {step['value']}"
+        # BBOT leaves some steps out of its output, so not all of them say who took them.
+        return self.gap({"dnsresolve" if step["module"] in RECORDS else step["module"] for step in path} - {"", *STARTS})
 
     def recognised_by(self, key, software):
         """The modules that recognised some software, in lower case, on a service."""
@@ -84,14 +106,15 @@ class _Scan:
     def gap(self, modules):
         """Why the silence of these modules means nothing, or "" if all of them worked."""
         for module in sorted(modules):
-            if module in ("", "SEED"):
-                return "No record of what found it"
+            if module in ("", *STARTS):
+                return NO_RECORD
             if broke(self.run.health, module):
                 return f"{module} failed"
             listed = module in self.snap.modules or module in ALWAYS_ON
             if module in self.run.health["skipped"] or not listed and module not in self._busy:
                 return f"{module} did not run"
-        return ""
+        # Without its last file, nobody wrote down which tools failed.
+        return "" if self.run.complete else "Not every check ended"
 
     @cached_property
     def hosts(self):
@@ -105,7 +128,7 @@ def _module(path):
 class _Software(NamedTuple):
     name: str
     version: str | None  # "" if nobody could read it, None if the software is not there
-    scan: _Scan  # the one that says so
+    scan: _Scan  # the last one that showed it
 
 
 class _Story:
@@ -120,6 +143,7 @@ class _Story:
         self.away = set()  # services whose changes say that they are gone
         self.changes, self.moves = {}, {}  # service -> its changes, host -> those of its addresses
         self.known = {}  # (profile, what) -> {place: the last value that a scan could read}
+        self.scans = {}  # profile -> its scans so far
         self.unsure = {}  # (profile, service) -> {name of software: the change that a second scan has to show}
 
     def add(self, scan):
@@ -132,7 +156,8 @@ class _Story:
         self._compare_sites(scan, at, profile)
         self._compare_certificates(scan, at, profile)
         self._compare_addresses(scan, at, profile)
-        self._compare_software(scan, at, profile)
+        self._compare_software(scan, profile)
+        self.scans.setdefault(profile, []).append(scan)
 
     def _log(self, key, at, what, before, after, sure=True):
         change = {"at": at, "what": what, "before": before, "after": after, "sure": sure}
@@ -166,11 +191,12 @@ class _Story:
         if key not in self.shown:
             return "No scan has seen its port or website"
         shown = self.shown[key]
-        if why := scan.gap(shown.found_by(key)):
+        why = scan.gap(shown.found_by(key))
+        if why or key[0] in scan.hosts:
             return why
-        # Without what named the host, nobody got to look at its ports.
-        why = scan.gap(shown.led_by(key))
-        return why if why and key[0] not in scan.hosts else ""
+        # Nobody got to look at the ports of a host that nothing led to.
+        paths = shown.paths(key)
+        return next(filter(None, map(scan.astray, paths)), "") if paths else NO_RECORD
 
     # What is different
 
@@ -217,51 +243,55 @@ class _Story:
                 self.moves.setdefault(host, []).append(
                     {"at": at, "what": "ips", "before": ", ".join(before), "after": ", ".join(after), "sure": True})
 
-    def _compare_software(self, scan, at, profile):
-        values = self._values(profile, "software")  # service -> (as the scan told it, the scan, what is known of each)
+    def _compare_software(self, scan, profile):
+        # service -> (the names as the scan told them, what is known of each, whether the scan could tell what is missing)
+        values = self._values(profile, "software")
         for key, names in scan.software.items():
             old, waiting = values.get(key), self.unsure.get((profile, key))
-            if old and old[0] == names and not waiting:
-                values[key] = names, scan, old[2]  # nearly always
-                continue
+            if old and old[0] == names and old[2] and not waiting:
+                continue  # nearly always
             versions = {}
             for name, version in sorted(names):
                 versions.setdefault(name.lower(), (name, []))[1].extend([version] if version else [])
             found = {name: _Software(spelled, ", ".join(known), scan) for name, (spelled, known) in versions.items()}
+            told = True
             if old:
-                found = self._software_now(key, old, found, waiting or {}, at, profile)
-            values[key] = names, scan, found
+                found, told = self._software_now(key, old[1], found, waiting or {}, scan)
+            values[key] = names, found, told
 
-    def _software_now(self, key, old, found, waiting, at, profile):
-        """{name: _Software} after a scan that recognised `found`. Logs what is different."""
-        _, before, known = old
-        now, unsure = {}, {}
+    def _software_now(self, key, known, found, waiting, scan):
+        """({name: _Software}, whether the scan could tell what is missing) after a scan that recognised `found`.
+        Logs what is different."""
+        now, unsure, told, profile = {}, {}, True, scan.snap.profile
         for name in sorted(known.keys() | found.keys()):  # always in the same order, or the row looks changed
             was, new = known.get(name), found.get(name)
-            if not new and was.version is None:
-                new = was  # still not there
-            elif not new:
-                scan = next(iter(found.values())).scan
-                unread = scan.gap(was.scan.recognised_by(key, name))  # then nobody looked
-                new = None if unread else _Software(was.name, None, scan)
-            elif was and was.version and not new.version:
-                new = None  # there, but nobody read its version
-            if new is None:
+            if not new:
+                unread = bool(scan.gap(was.scan.recognised_by(key, name)))
+                told = told and not unread
+                new = was._replace(version=None)
+            else:
+                unread = bool(was and was.version and not new.version)  # there, but nobody read its version
+            if unread:  # so it stays as it was
                 now[name] = was
                 if name in waiting:
                     unsure[name] = waiting[name]
                 continue
             now[name] = new
             if was:
-                changed = was.version != new.version and was.version != ""  # reading it for the first time is no change
+                # Reading a version for the first time is no change.
+                changed = was.version != new.version and (was.version != "" or new.version is None)
             else:
-                changed = not before.gap(new.scan.recognised_by(key, name))  # or it may have been there already
+                changed = self._was_missing(key, scan.recognised_by(key, name), profile)
             if changed:
-                unsure[name] = self._log(key, at, "software", _shown(was), _shown(new), sure=False)
+                unsure[name] = self._log(key, scan.snap.at, "software", _shown(was), _shown(new), sure=False)
             elif name in waiting:
                 waiting[name]["sure"] = True  # the second scan in a row
         self.unsure[profile, key] = unsure
-        return now
+        return now, told
+
+    def _was_missing(self, key, modules, profile):
+        """Whether an earlier scan would have recognised software that none of them did. It may have been there already."""
+        return any(key in scan.software and not scan.gap(modules) for scan in self.scans.get(profile, ()))
 
     # The end
 

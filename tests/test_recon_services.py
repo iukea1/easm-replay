@@ -5,7 +5,7 @@ import unittest
 
 from test_recon_view import NOW, event, host, problem, scan, site, workspace
 
-from easm.recon import ranges, service_history, services, view
+from easm.recon import model, ranges, service_history, services, view
 
 
 def rows(*runs, **changes):
@@ -124,9 +124,19 @@ ALL = ("git", "http", "crt", "portscan", "gowitness")
 NGINX = "https://www.corp.test/"
 
 
-def day(number, *events, extra=None, **more):
-    """The scan of one day in January. Its own checks ended, unless `extra` says otherwise."""
-    return scan(f"202601{number:02}-000000", *events, **{"modules": ALL, "extra": extra or {}, **more})
+def day(number, *events, **more):
+    """The scan of one day in January. Its own checks ended, unless `extra` is None."""
+    return scan(f"202601{number:02}-000000", *events, **{"modules": ALL, "extra": {}, **more})
+
+
+def start(name, kind="DNS_NAME"):
+    """What the scan was told to look at."""
+    return event(kind, name, name, host=name, module="SEED", resolved_hosts=["192.0.2.1"])
+
+
+def below(parent, found):
+    """An event that `parent` led to."""
+    return {**found, "parent_chain": [*parent["parent_chain"], found["uuid"]], "discovery_path": []}
 
 
 def at(number):
@@ -158,7 +168,7 @@ class History(unittest.TestCase):
         def titled(number, title, **more):
             return day(number, host("www.corp.test"), page(NGINX, 443, 200, title), **more)
 
-        found = rows(titled(1, "Old", profile="full"), titled(2, "Newer"), day(3))
+        found = rows(titled(1, "Old", profile="full"), titled(2, "Newer"), day(3, host("www.corp.test")))
         self.assertEqual((found[WEB]["seen"], found[WEB]["title"]), ("gone", "Newer"))
 
     def test_a_service_that_is_there_or_was_never_looked_for_again_is_here(self):
@@ -311,5 +321,78 @@ class History(unittest.TestCase):
         self.assertNotIn(WEB, rows(*runs, records={"assets": marks}))
 
     def test_an_ipv6_host_can_be_gone(self):
-        found = rows(day(1, port("2001:db8::1", 8080)), day(2))
+        net = start("2001:db8::/64", "IP_RANGE")
+        one, two = (below(net, port(f"2001:db8::{n}", 8080)) for n in (1, 2))
+        found = rows(day(1, net, one, two), day(2, net, two))
         self.assertEqual((found["2001:db8::1", 8080]["seen"], found["2001:db8::1", 8080]["ips"]), ("gone", ["2001:db8::1"]))
+        # Nothing shows that the later scan was told to look there.
+        for runs in ([day(1, net, one, two), day(2)], [day(1, one), day(2)]):
+            self.assertEqual(rows(*runs)["2001:db8::1", 8080]["seen"], "unseen")
+
+    def judged(self, *runs):
+        row = rows(*runs)[WEB]
+        return row["seen"], row["seen_why"], row["changes"]
+
+    def test_a_host_the_scan_did_not_start_from_is_not_gone(self):
+        first = day(1, start("www.corp.test"), site("www.corp.test"))
+        self.assertEqual(self.judged(first, day(2)), ("unseen", "The scan did not start from www.corp.test", []))
+        self.assertEqual(self.judged(first, day(2, start("www.corp.test")))[0], "gone")
+
+    def test_what_a_starting_point_led_to_is_not_gone_without_it(self):
+        shop = start("shop.test")
+        named = below(shop, host("www.corp.test"))
+        first = day(1, shop, named, below(named, site("www.corp.test")))
+        self.assertEqual(self.judged(first, day(2)), ("unseen", "The scan did not start from shop.test", []))
+        self.assertEqual(self.judged(first, day(2, shop))[0], "gone")
+
+    def test_a_confirmed_host_that_another_profile_found_is_not_gone(self):
+        def seeded(number, *events):
+            rows = [{"type": "SCAN", "data_json": {"status": "STARTING", "preset": {"modules": list(ALL)}}},
+                    start("corp.test"), *events, {"type": "SCAN", "data_json": {"status": "FINISHED"}}]
+            found = [{"type": "DNS_NAME", "value": "corp.test", "module": "SEED", "text": ""},
+                     {"type": "DNS_NAME", "value": "www.corp.test", "module": "dnsbrute", "text": ""}]
+            snap = model.read(f"corp.standard.202601{number:02}-000000", rows, {}, {"www.corp.test": found})
+            return dataclasses.replace(day(number), snapshot=snap)
+
+        first = seeded(1, start("www.corp.test"), site("www.corp.test"))
+        self.assertEqual(self.judged(first, seeded(2)), ("unseen", "dnsbrute did not run", []))
+        self.assertEqual(self.judged(first, seeded(2, start("www.corp.test")))[0], "gone")
+
+    def test_a_host_that_dns_named_is_gone_when_dns_does_so_no_longer(self):
+        corp = start("corp.test")
+        mail = below(corp, host("www.corp.test", module="MX"))
+        first = day(1, mail, below(mail, site("www.corp.test")))
+        self.assertEqual(self.judged(first, day(2))[0], "gone")
+        self.assertEqual(self.judged(first, day(2, extra={"failed": {"dnsresolve": "x"}}))[:2], ("unseen", "dnsresolve failed"))
+
+    def test_a_scan_whose_own_checks_did_not_end_makes_nothing_gone(self):
+        self.assertEqual(self.judged(day(1, *www()), day(2, host("www.corp.test"), extra=None)),
+                         ("unseen", "Not every check ended", []))
+        self.assertEqual(self.judged(day(1, *www()), day(2, host("www.corp.test"), extra=None), day(3))[0], "gone")
+        self.assertEqual(self.versions(["nginx:1.14", "php:8.1"], ["nginx:1.14"], day2={"extra": None})["changes"], [])
+
+    def test_only_a_scan_that_looked_makes_missing_software_sure(self):
+        both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
+        row = self.versions(both, one, one, day3=broken)
+        self.assertEqual((changes(row), row["changed_at"]), ([("02", "software", "php 8.1", "", False)], None))
+        row = self.versions(both, one, one, one, day3=broken)
+        self.assertEqual((changes(row), row["changed_at"]), ([("02", "software", "php 8.1", "", True)], at(2)))
+
+    def test_software_that_went_during_a_broken_scan_is_reported_later(self):
+        both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
+        self.assertEqual(changes(self.versions(both, one, one, one, one, day2=broken)),
+                         [("03", "software", "php 8.1", "", True)])
+
+    def test_software_that_came_during_a_broken_scan_is_reported(self):
+        both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
+        self.assertEqual(changes(self.versions(one, one, both, both, day2=broken)),
+                         [("03", "software", "", "php 8.1", True)])
+
+    def test_an_open_issue_stays_on_a_gone_service(self):
+        ws = workspace(day(1, *www(problem("www.corp.test"))), day(2, host("www.corp.test")))
+        body = view.body(ws)
+        row = next(r for r in services.rows(ws, body) if (r["host"], r["port"]) == WEB)
+        issue, = body["issues"]
+        self.assertIn(issue["status"], view.UNRESOLVED)
+        self.assertEqual((row["seen"], [i["id"] for i in row["issues"]], row["score"]),
+                         ("gone", [issue["id"]], issue["score"]["value"]))
