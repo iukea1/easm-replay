@@ -201,6 +201,7 @@ RECORDS = {
     ("target_records", "rules that this version refuses"): "kind='rules' AND body->>'text' LIKE '%*%'",
     ("services", "gone"): "NOT present AND body->>'seen'='gone'",
     ("services", "a scan could not see it"): "present AND body->>'seen'='unseen' AND body->>'seen_why'<>''",
+    ("services", "ownership that is not judged now"): "ownership='' AND body->>'mine'='' AND body->>'seen'='unseen'",
     ("services", "a change that one scan has shown"): "body @? '$.changes[*].sure ? (@ == false)'",
     ("target_records", "a hidden label of a tracked asset"): "kind='assets' AND body @? '$.* ? (exists(@.hidden) && exists(@.tags))'",
     ("target_records", "a hidden label of an asset that nobody tracks"): "kind='assets' AND body @? '$.* ? (exists(@.hidden) && !exists(@.tags))'",

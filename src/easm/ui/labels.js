@@ -73,7 +73,7 @@ function reasons(s, row, labels, refresh) {
 }
 
 export const labelSheet = (s, row, { tags, labels }, { refresh, onclose }) => {
-  const box = dialog("ask", h("div", { class: "sheet" }, sheetHead(named(row), () => box.dismiss(), "host"), 
+  const box = dialog("ask", h("div", { class: "sheet" }, sheetHead(named(row), () => box.dismiss(), "host"),
     tags.length ? h("ul", { class: "labels" }, tags.map((tag) => h("li", null, h("div", null, h("span", { class: "tag" }, tag), h("p", { class: "soft" }, "A tag, added by a person. It is for all ports of the host."))))) : null,
     labels.length ? h("div", { class: "stack" }, reasons(s, row, labels, refresh)) : null), { onclose });
 };

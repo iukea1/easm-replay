@@ -17,7 +17,7 @@ class About(unittest.TestCase):
         for raw, proper in (("next.js", "Next.js"), ("NextJS", "Next.js"), ("http_server", "Apache HTTP Server"),
                             ("apache", "Apache HTTP Server"), ("httpd", "Apache HTTP Server"), ("nginx", "Nginx"),
                             ("microsoft asp.net", "ASP.NET"), ("Outlook on the web", "Outlook on the web"),
-                            ("owa", "Outlook on the web"), ("exchange_server", "Microsoft Exchange")):
+                            ("bunny", "bunny.net"), ("http/3", "HTTP/3"), ("owa", "Outlook on the web"), ("exchange_server", "Microsoft Exchange")):
             self.assertEqual(name(raw), proper, raw)
         self.assertEqual(technology.about("apache"), {
             "name": "Apache HTTP Server", "category": "server", "text": "Serves websites."})

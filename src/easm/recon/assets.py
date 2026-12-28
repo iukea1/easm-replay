@@ -68,15 +68,18 @@ def _host(text):
     raise KitError(f"'{model.mask(host)[:80]}' is not a host name or IP address")
 
 
+def _tag(text):
+    return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+
+
 def retag(old, tags=None, add=(), drop=()):
     """The tags of an asset after a marking. `tags` replaces the old ones; None keeps them.
 
     Without the limits, which `mark` checks: history.py replays with this what was accepted long ago."""
-    dropped = {str(name).strip().lower() for name in drop}
-    kept = [name for name in (old if tags is None else tags) if str(name).strip().lower() not in dropped]
+    dropped = {_tag(name).lower() for name in drop}
+    kept = [name for name in map(_tag, old if tags is None else tags) if name.lower() not in dropped]
     found = {}
-    for name in [*kept, *add]:
-        name = " ".join("".join(c if c.isprintable() else " " for c in str(name)).split())
+    for name in [*kept, *map(_tag, add)]:
         if name:
             found.setdefault(name.lower(), name)
     return list(found.values())

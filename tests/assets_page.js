@@ -231,6 +231,8 @@ text = sheet().textContent;
 assert.ok(text.includes("Not seen") && text.includes("http failed") && text.includes("No change seen so far"), text);
 assert.ok(text.includes("No website seen") && text.includes("Not known") && !text.includes("None recognised"), text);
 assert.ok(text.includes("CertificateNot readCertificates are read on") && !text.includes("Alias") && !text.includes("Sends you on"), text);
+assert.ok(text.includes("IP addressAddress not known") && !text.includes("No address"), text); // a gap is not "nothing there"
+assert.ok(find("[data-row]", "www.corp.test:8443").closest("tr").querySelector(".c-net").textContent.startsWith("Address not known"));
 assert.ok(!text.includes("On this address") && text.includes("No label fits."));
 sheet().querySelector("button").focus();
 await draw(); // a refresh replaces the row that was pressed
@@ -255,7 +257,7 @@ assert.ok(/CertificateEnded \d+ days agoEnded/.test(sheet().textContent) && shee
 assert.ok(sheet().querySelector("h2").textContent === "[2001:db8::7]:8080" && sheet().textContent.includes("NetworkNot known") && /Gone\. The standard scan looked there and didn't find it \([^)]*\)\. This is how it was/.test(sheet().textContent) && !sheet().textContent.includes("Found through"));
 await close();
 await press("[data-row]", "gone.corp.test:22");
-assert.ok(sheet().textContent.includes("no longer in the list") && sheet().textContent.includes("nothing more is known"), sheet().textContent);
+assert.ok(sheet().textContent.includes("no longer in the list") && sheet().textContent.includes("The newest scans didn't show this host, so its ownership isn't judged now."), sheet().textContent);
 await close();
 broken = true;
 await press("[data-row]", "www.corp.test:443");

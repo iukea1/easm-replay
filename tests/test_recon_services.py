@@ -3,7 +3,7 @@ import dataclasses
 import json
 import unittest
 
-from test_recon_view import NOW, event, host, problem, scan, site, workspace
+from test_recon_view import NOW, PERMISSION, event, host, problem, scan, site, workspace
 
 from easm.recon import assets, model, ranges, service_history, services, view
 
@@ -102,7 +102,7 @@ class Rows(unittest.TestCase):
         ws = workspace(scan("20260101-000000", host("www.corp.test"), problem("www.corp.test")))
         ws = dataclasses.replace(ws, runs=[])  # the register remembers it, the scan is not at hand
         [row] = services.rows(ws, view.body(ws))
-        self.assertEqual((row["host"], row["port"], row["ips"], row["mine"]), ("www.corp.test", 443, [], "unsure"))
+        self.assertEqual((row["host"], row["port"], row["ips"], row["mine"]), ("www.corp.test", 443, [], ""))
         self.assertEqual((row["first_seen"], row["last_seen"], row["new"]),
                          ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", False))
 
@@ -144,6 +144,21 @@ class Rows(unittest.TestCase):
                    records=record, ranges=edge)["www.corp.test", 443]
         self.assertEqual((row["mine"], row["tags"], row["tracked"], row["cloud"]), ("confirmed", ["shop"], True, None))
         self.assertEqual(row["network"], {"provider": "cloudflare", "region": "", "shared": True})
+
+    def test_ownership_is_not_judged_where_the_newest_scans_miss_the_host(self):
+        """One failed module must not send verified services to "To confirm"."""
+        corp = start("corp.test")
+        mail = below(corp, host("www.corp.test", module="MX"))
+        ours = {"body": {**PERMISSION, "targets": ["corp.test", "192.0.2.0/24"]}}
+        first = day(1, mail, below(mail, site("www.corp.test")))
+        self.assertEqual(rows(first, **ours)[WEB]["mine"], "verified")
+        removed = (day(2, bare()), day(3))  # its name lost its address, and the newest scan doesn't have it at all
+        for later, seen in (((day(2, extra={"failed": {"http": "x"}}),), "unseen"), (removed, "gone")):
+            row = rows(first, *later, **ours)[WEB]
+            self.assertEqual((row["seen"], row["mine"], row["tags"]), (seen, "", []))
+        answered = {**ours, "records": {"assets": {"www.corp.test": {"mine": "yes", "tags": ["shop"]}}}}
+        row = rows(first, *removed, **answered)[WEB]
+        self.assertEqual((row["seen"], row["mine"], row["tags"]), ("gone", "confirmed", ["shop"]))
 
     def test_a_certificate_that_was_read(self):
         row = rows(checked("20260101-000000", tls=[certificate()]))["www.corp.test", 443]
@@ -231,9 +246,9 @@ class Rows(unittest.TestCase):
                 self.assertEqual(rows(checked("20260102-000000", plain, **broken))["www.corp.test", 80]["tls"]["why"], "failed")
                 tls = rows(checked("20260101-000000", tls=[read]), checked("20260102-000000", **broken))[www]["tls"]
                 self.assertEqual((tls["state"], tls["at"]), ("read", "2026-01-01T00:00:00Z"))
-                for facts, state in (({"tls": [read]}, "read"), ({"silent": ["www.corp.test:443"]}, "silent")):
+                for facts, state, why in (({"tls": [read]}, "read", ""), ({"silent": ["www.corp.test:443"]}, "silent", "failed")):
                     tls = rows(checked("20260101-000000"), checked("20260102-000000", **facts, **broken))[www]["tls"]
-                    self.assertEqual((tls["state"], tls["at"]), (state, "2026-01-02T00:00:00Z"))
+                    self.assertEqual((tls["state"], tls["why"], tls["at"]), (state, why, "2026-01-02T00:00:00Z"))
 
     def test_a_failed_check_is_the_reason_where_only_that_scan_saw_the_place(self):
         before = scan("20260101-000000", host("www.corp.test"), extra={"modules": ["certificate"], "tls": []})

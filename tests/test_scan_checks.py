@@ -368,6 +368,29 @@ class Checks(unittest.TestCase):
                 assert result["findings"] == []
                 assert (result["failed"], result["silent"]) == ({}, ["www.example.com:443"])
 
+    def test_much_silence_fails_the_certificate_check(self):
+        """The network can fail for a moment. What was read before that stays."""
+        def outcome(silent, refused, good, unknown=0):
+            names = [f"{kind}{n}.example.com" for kind, count in (("silent", silent), ("refused", refused), ("good", good), ("unknown", unknown))
+                     for n in range(count)]
+
+            async def connect(address, port, name):
+                if not name.startswith("good"):
+                    raise (checks.NoAnswer if name.startswith("silent") else checks.NoCertificate)(name)
+                return certificate(names=["*.example.com"]).public_bytes(serialization.Encoding.DER)
+
+            snap = make_snapshot(hosts={n: [] for n in names if n.startswith("unknown")}, ports=[(n, 443) for n in names])
+            result = run(GOOD_MAIL, snapshot=snap, active=True, connect=connect)
+            assert (len(result["silent"]), len(result["tls"])) == (silent + refused + unknown, good)
+            return result["failed"].get("certificate")
+
+        assert outcome(16, 0, 8) == "16 of 24 places gave no answer"
+        assert outcome(3, 0, 1) == "3 of 4 places gave no answer"
+        assert outcome(2, 0, 2) is None  # half of them is not most
+        assert outcome(3, 0, 0) is None  # too few to tell
+        assert outcome(1, 5, 0) is None  # they answered, only without a certificate
+        assert outcome(3, 0, 0, unknown=4) is None  # nobody asked those without an address
+
     def test_services_beyond_the_maximum_are_listed_as_silent(self):
         self.patch(mock.patch.object(checks, "MAX_PLACES", 1))
 

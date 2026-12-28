@@ -100,7 +100,7 @@ def rows(ws, body):
                     for issue in found
                 ],
                 "score": found[0]["score"]["value"] if found else 0,
-                "mine": mine.get("state", "unsure"),
+                "mine": mine.get("state", ""),  # without an asset the newest scans missed the host, and nobody judges it now
                 "tags": list(mine.get("tags", ())),
                 "tracked": bool(mine.get("tracked")),  # a person added, answered or tagged it
                 "cloud": (asset.get("cloud") or {}).get("verdict"),
@@ -184,7 +184,7 @@ def _certificates(keys, sites, scans, reports, until):
             if checked and place in snap.tls:
                 about |= {"state": "read", "why": "", **snap.tls[place]}
             elif checked and place in snap.silent:
-                about |= {"state": "silent", "why": "no_certificate"}
+                about |= {"state": "silent", "why": "failed" if failed else "no_certificate"}
                 silent.add(key)
             elif failed or not checked:
                 if key in https:

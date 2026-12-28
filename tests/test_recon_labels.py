@@ -64,7 +64,7 @@ class Cases(unittest.TestCase):
         self.assertGreaterEqual(size - len(wrong), least)
 
     def test_the_first_list(self):
-        self.check("first", 87, 86)
+        self.check("first", 91, 90)
 
     def test_the_second_list(self):
         self.check("second", 60, 55)

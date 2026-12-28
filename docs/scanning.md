@@ -134,7 +134,7 @@ After BBOT, the scanner runs these open source tools (MIT) in the same container
 
 They know nothing about permissions, so the scanner decides what each one gets: only hosts in the permission that lead to no place that is off limits, at the agreed speed. Those that visit hosts connect through a small proxy in the scanner. It opens only to the approved hosts and ports, at the addresses that were checked. They check for no updates, and send nothing to ProjectDiscovery.
 
-New names, ports and websites count like BBOT's. The rest, and what every certificate says, is kept in `kit.json` for a later service inventory and not shown yet. A place that only these tools found proves no fix, because BBOT's modules never looked there. The first scan with these tools can report hosts as new that were there before.
+New names, ports and websites count like BBOT's. The rest is kept in `kit.json`: what every certificate says and which places gave none, the aliases of a name in their order, the names that got no answer, whose network an address is in, the server of a website and where it sends visitors, the accepted versions of TLS, and pages that ask for a password. **Assets** shows these facts once processing version 1.4.0 is [promoted](setup.md#upgrading-to-the-inventory-with-certificates-140). A place that only these tools found proves no fix, because BBOT's modules never looked there. The first scan with these tools can report hosts as new that were there before.
 
 To raise a version, change it in `collector/scanner.Dockerfile` (with the checksum of the release) and in `src/easm/scan/tools.py`, then run `make test-scanner`.
 

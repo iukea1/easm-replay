@@ -18,6 +18,7 @@ MOST_GROUPS = 500
 MOST_VALUES = 500  # of one filter
 MOST_WORDS = 50  # in the search box
 LONGEST = 1000  # characters in the search box
+PATIENCE = "15s"  # for others who save the same target. The first 50,000 rows take 5 seconds, and a statement may take 20
 
 
 def columns(row):
@@ -59,6 +60,8 @@ def save(conn, t, target, rows):
     # As text before the lock is taken, because this is most of the work for a large target.
     batches = [json.dumps(made[start:start + BATCH]) for start in range(0, len(made), BATCH)]
     with conn.transaction():
+        # For this transaction alone, and only where there is a limit: 0 is none.
+        conn.execute("SELECT set_config('lock_timeout', %s, true) WHERE current_setting('lock_timeout') <> '0'", (PATIENCE,))
         # Whoever saves the same target at the same time waits, or the rows of both would be mixed.
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"services/{t}/{target}",))
         changed = 0
@@ -81,6 +84,12 @@ def save(conn, t, target, rows):
                 cur.executemany("DELETE FROM services WHERE tenant=%s AND target=%s AND host=%s AND port=%s", gone)
                 changed += cur.rowcount
     return changed
+
+
+def stamp(conn, t, target):
+    """Another one after every change of the rows, whoever made it: how many there are, and the newest transaction."""
+    return conn.execute("SELECT count(*), max(xmin::text::bigint) FROM services WHERE tenant=%s AND target=%s",
+                        (t, target)).fetchone()
 
 
 # Filters. Each is a function: values in, (SQL, parameters) out. The empty text finds what has none,
