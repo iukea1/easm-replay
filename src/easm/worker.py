@@ -30,6 +30,7 @@ log = logging.getLogger('easm.worker')
 
 IDLE = 2  # seconds between looks at an empty queue
 BEAT = 1.5  # seconds between looks at a running scan. A stop reaches the scanner within two of them
+MEASURE = 10  # seconds between looks at how much a scan has written
 PICKUP = 180  # seconds the scanner gets to take a job; it restarts after each one
 SILENT = 300  # seconds without a sign of life before a scanner counts as dead. It gives one every 5
 GRACE = 75  # seconds a stopped scan gets to end. The scanner kills it after 45
@@ -301,7 +302,7 @@ class Worker:
                     asked = 'The platform was restarted. Start the scan again.'
                 elif now - start > LONGEST:
                     asked = f'The scan took longer than {LONGEST // 3600} hours.'
-                elif now - measured > 10:
+                elif now - measured > MEASURE:
                     measured = now
                     if spool.size(box, MAX_SPOOL) > MAX_SPOOL:
                         asked = 'The scan wrote more data than allowed.'

@@ -120,7 +120,7 @@ class Case(unittest.TestCase):
         self.pool = db.pool(self.dsn["worker"], min_size=1, max_size=2)
         self.pool.open()
         self.addCleanup(self.pool.close)
-        for name, value in (("BEAT", 0.05), ("GRACE", 1)):
+        for name, value in (("BEAT", 0.05), ("MEASURE", 0.2), ("GRACE", 1)):
             patch = mock.patch.object(worker, name, value)
             patch.start()
             self.addCleanup(patch.stop)

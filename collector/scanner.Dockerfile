@@ -1,7 +1,7 @@
 # The scanner: BBOT and easm.scan, and nothing that belongs to a customer or to the platform.
 # BBOT publishes linux/amd64 images only (Apple Silicon runs them under emulation: slower, but it works).
 # The version is pinned: what a profile may do was checked against this one. Raise it together with
-# src/easm/jobs.py (PROFILES, INVASIVE, LOUD), and run `make test-scanner`.
+# src/easm/jobs.py (PROFILES) and src/easm/recon/modules.py (INVASIVE, LOUD), and run `make test-scanner`.
 FROM blacklanternsecurity/bbot:3.1.1-full
 
 # BBOT's own Python runs this code. The rest of easm needs packages that aren't here.
