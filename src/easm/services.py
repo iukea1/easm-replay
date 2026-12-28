@@ -143,15 +143,21 @@ def _moment(text):
         raise KitError("enter a date such as 2026-01-31") from None
 
 
-def _address(values):
+WITHIN = "x <<= ANY(%s::text[]::inet[])"
+
+
+def _networks(values):
     networks = []
     for value in values:
         try:
             networks.append(str(ipaddress.ip_network(value.partition("%")[0], strict=False)))  # no zones, as in `columns`
         except ValueError:
             pass  # not an address, so nobody has it
-    return ("EXISTS (SELECT FROM unnest(ips) x WHERE x <<= ANY(%s::text[]::inet[])) OR %s AND ips = '{}'",
-            [networks, "" in values])
+    return networks
+
+
+def _address(values):
+    return f"EXISTS (SELECT FROM unnest(ips) x WHERE {WITHIN}) OR %s AND ips = '{{}}'", [_networks(values), "" in values]
 
 
 def _search(values):
@@ -317,9 +323,14 @@ def every(conn, t, target, filters, sort="priority", way=None):
 
 
 def groups(conn, t, target, filters, by):
-    """How many of the services that fit have each value, and their worst score. The value None is "has none"."""
+    """How many of the services that fit have each value, and their worst score. The value None is "has none".
+
+    With a filter by address, the groups by address are only those that it names: a network stands for many of them,
+    and a service can have another address elsewhere."""
     values = _pick(GROUPS, by, "a group")
     sql, params = where(t, target, filters)
+    if by == "ip" and filters.get("ip"):
+        values, params = f"{values} WHERE {WITHIN}", [_networks(filters["ip"]), *params]
     rows = conn.execute(f"SELECT min(v), count(*), max(score) FROM services LEFT JOIN LATERAL ({values}) g(v) ON true "
                         f"WHERE {sql} GROUP BY lower(v) ORDER BY count(*) DESC, lower(v) LIMIT %s",
                         [*params, MOST_GROUPS]).fetchall()

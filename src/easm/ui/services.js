@@ -256,8 +256,9 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const inside = (by, value) => (by ? { ...keep.filters, [by]: [value ?? ""] } : keep.filters);
   const groupsOf = async (by, stop) => {
     const { groups, chosen } = await groupsBy(target, by, keep.filters, stop);
-    // A service with nginx and PHP is in both groups, but only nginx was asked for.
-    const some = groups.filter(({ value }) => !FIELDS[by].each || !chosen.length || chosen.some((v) => like(v, value)));
+    // A service with nginx and PHP is in both groups, but only nginx was asked for. Of addresses the service leaves out
+    // the others itself, because a filter can be a network.
+    const some = groups.filter(({ value }) => by === "ip" || !FIELDS[by].each || !chosen.length || chosen.some((v) => like(v, value)));
     const worst = keep.sort === "priority" ? (keep.way === "up" ? 1 : -1) : 0; // otherwise the largest first, as they come
     return { by, cut: groups.length >= GROUPS, groups: some.sort((a, b) => (a.value === null) - (b.value === null) || worst * (a.score - b.score)) };
   };

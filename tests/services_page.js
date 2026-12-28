@@ -16,8 +16,7 @@ const ALL = Array.from({ length: 240 }, (_, n) => ({
   src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
 const sent = [];
-let other = ""; // another spelling of nginx
-const proper = (v) => (v && v === other ? "nginx" : v);
+const APACHE = "Apache HTTP Server", proper = (v) => (v === "httpd" ? APACHE : v);
 let waiting = null, broken = false, never = false;
 const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech.some((t) => t.name === proper(v)) : !r.tech.length)))
   && (!p.has("category") || (p.get("category") === "server") === !!r.tech.length) && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
@@ -25,9 +24,10 @@ function reply(path, p) {
   const rows = fits(p), from = Number(p.get("offset") || 0);
   if (never) return { rows: [], total: 0, hosts: 0, groups: [], scanned: null };
   if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "category", "host", "web", "port", "tag"] };
+  if (path.endsWith("/groups") && p.get("by") === "ip") return { groups: [{ value: "192.0.2.1", count: rows.length, score: 0 }], chosen: p.getAll("chosen") };
   if (path.endsWith("/groups")) {
     const count = (value) => rows.filter((r) => (value ? r.tech.some((t) => t.name === value) : !r.tech.length)).length;
-    const groups = [null, "nginx", "php"].map((value) => ({ value, count: count(value), score: 0 })).filter((g) => g.count || g.value === null);
+    const groups = [null, "nginx", APACHE].map((value) => ({ value, count: count(value), score: 0 })).filter((g) => g.count || g.value === null);
     if (p.get("by") === "category") for (const g of groups) g.value &&= "server";
     return { groups, chosen: p.getAll("chosen").map(proper) };
   }
@@ -246,30 +246,32 @@ assert.equal(lists().at(-1).p.get("tech"), "");
 // A service with two technologies is in both groups. Only what was chosen is shown, in whatever spelling a saved view
 // has it, or a group would say how many of the chosen have it too, and open all that have it.
 const two = ALL.filter((r) => r.tech.length).slice(0, 10);
-for (const r of two) r.tech.push({ name: "php", version: "" });
-other = "NGINX server";
+for (const r of two) r.tech.push({ name: APACHE, version: "" });
 keep.want.clear();
-for (const tech of [["nginx"], ["NGINX server"], ["nginx", "jquery"], ["NGINX server", "jquery"]]) {
+for (const [tech, shown] of [[["nginx"], "nginx60 services"], [["nginx", "jquery"], "nginx60 services"],
+  [[APACHE], `${APACHE}10 services`], [["httpd"], `${APACHE}10 services`], [["httpd", "jquery"], `${APACHE}10 services`]]) {
   keep.filters = { tech };
   await draw();
-  assert.deepEqual(rows(), ["nginx60 services"], tech);
+  assert.deepEqual(rows(), [shown], tech);
 }
-keep.filters = { tech: ["php"] };
-await draw();
-assert.deepEqual(rows(), ["php10 services"]);
 // The menu knows the other spelling too, and takes it away with the proper one
-keep.filters = { tech: ["NGINX server"] };
+keep.filters = { tech: ["httpd"] };
 await draw();
 await press("Add filter");
 await press("Technology", ".fields button");
-assert.deepEqual(main.querySelectorAll(".values label").map((b) => b.textContent), ["nginx60", "php10", "No technology seen180"]);
-assert.deepEqual(main.querySelectorAll(".values input").map((box) => !!box.checked), [true, false, false]);
-main.querySelectorAll(".values input")[0].click();
+assert.deepEqual(main.querySelectorAll(".values label").map((b) => b.textContent), ["nginx60", `${APACHE}10`, "No technology seen180"]);
+assert.deepEqual(main.querySelectorAll(".values input").map((box) => !!box.checked), [false, true, false]);
+main.querySelectorAll(".values input")[1].click();
 await settle();
 assert.deepEqual(keep.filters.tech || [], []);
 await press("Done");
 for (const r of two) r.tech.pop();
-other = "";
+// A network is the filter of a saved view, and its addresses are the groups
+keep.by = "ip";
+keep.filters = { ip: ["192.0.2.0/28"] };
+await draw();
+assert.deepEqual(rows(), ["192.0.2.1240 services"]);
+keep.by = "tech";
 keep.filters = {};
 keep.want.clear();
 await draw();

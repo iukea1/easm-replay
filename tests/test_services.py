@@ -503,6 +503,16 @@ class Finding(Case):
         self.assertEqual(services.known(conn, other, "corp"), {"total": 0, "groups": []})
         self.assertEqual(services.known(self.conn, other, "corp"), {"total": 0, "groups": []})
 
+    def test_groups_of_addresses_are_those_that_the_filter_names(self):
+        """Or a service with a second address elsewhere would make a group that nobody asked for."""
+        self.three({"ips": ["10.0.0.4", "198.51.100.9"], "score": 5}, {"ips": ["10.0.15.1", "2001:db8::7"]}, {"ips": []})
+        self.assertEqual(self.groups("ip", ip=["10.0.0.0/20"]), [("10.0.0.4", 1, 5), ("10.0.15.1", 1, 0)])
+        self.assertEqual(self.groups("ip", ip=["10.0.0.4", "2001:DB8:0::/48"]), [("10.0.0.4", 1, 5), ("2001:db8::7", 1, 0)])
+        self.assertEqual(self.groups("ip", ip=["10.0.0.0/28", ""]), [("10.0.0.4", 1, 5), (None, 1, 0)])
+        self.assertEqual(self.groups("ip", ip=["nonsense"]), [])
+        self.assertEqual(len(self.groups("ip")), 5)
+        self.assertEqual(self.groups("port", ip=["10.0.0.0/20"]), [("443", 2, 5)])
+
     def test_at_most_500_groups(self):
         self.keep(*(row(f"h{n}.corp.test", 443) for n in range(501)))
         self.assertEqual(len(self.groups("host")), 500)
