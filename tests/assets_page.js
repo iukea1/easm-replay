@@ -34,7 +34,7 @@ const ROWS = [
     changes: TOLD, tech: [{ name: "nginx", category: "server", text: "Serves websites.", version: "1.24" }, { name: "Shelfware", category: "other", text: "", version: "" }], host_tech: [{ name: "openssh", category: "operations", text: "", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70, tls: tls(), cname: ["shop.cdn.test", "edge.cdn.test"], protocols: { version: "tls13", versions: ["tls10", "tls13"] } }),
   service(WWW, 8443, { seen: "unseen", seen_why: "http failed" }), service("plain.corp.test", 80, { tls: { state: "none", why: "", at: inDays(-1) } }),
   service("silent.corp.test", 443, { tls: { state: "silent", why: "no_certificate", at: inDays(-1), before: { at: "2025-12-01T12:00:00Z", not_after: "2025-12-24T12:00:00Z" } } }),
-  service("quiet.corp.test", 443, { tls: { state: "silent", why: "no_certificate", at: inDays(-1), before: { at: inDays(-9), not_after: noon(20) } } }), service(SIX, 8080, { seen: "gone", changes: [change("2026-01-02T00:00:00Z", "service", "here", "gone")], cname: null, tls: tls({ self_signed: true, names: [], more_names: undefined, not_after: "2025-12-24T12:00:00Z", at: inDays(-1) }) }), service("gone.corp.test", 22),
+  service("quiet.corp.test", 443, { tls: { state: "silent", why: "no_certificate", at: inDays(-1), before: { at: inDays(-9), not_after: noon(20) } } }), service(SIX, 8080, { seen: "gone", seen_why: "The standard scan looked there and didn't find it", changes: [change("2026-01-02T00:00:00Z", "service", "here", "gone")], cname: null, tls: tls({ self_signed: true, names: [], more_names: undefined, not_after: "2025-12-24T12:00:00Z", at: inDays(-1) }) }), service("gone.corp.test", 22),
 ];
 const issue = (id, host, port, title, status = "open") => ({ id, host, port, status, score: { value: 50 }, playbook: { title }, name: title });
 const fresh = () => ({
@@ -254,7 +254,7 @@ assert.ok(/Older reading, from [^:]*: that certificate ends on /.test(await read
 await press("[data-row]", "[2001:db8::7]:8080");
 assert.equal(sent.at(-2).path, "/services/2001%3Adb8%3A%3A7/8080");
 assert.ok(/CertificateEnded \d+ days agoEnded/.test(sheet().textContent) && sheet().textContent.includes("Signed by itself") && sheet().textContent.includes("Their order isn't known"), sheet().textContent);
-assert.ok(sheet().querySelector("h2").textContent === "[2001:db8::7]:8080" && sheet().textContent.includes("NetworkNot known") && sheet().textContent.includes("Gone. A scan looked for it") && !sheet().textContent.includes("Found through"));
+assert.ok(sheet().querySelector("h2").textContent === "[2001:db8::7]:8080" && sheet().textContent.includes("NetworkNot known") && /Gone\. The standard scan looked there and didn't find it \([^)]*\)\. This is how it was/.test(sheet().textContent) && !sheet().textContent.includes("Found through"));
 await close();
 await press("[data-row]", "gone.corp.test:22");
 assert.ok(sheet().textContent.includes("no longer in the list") && sheet().textContent.includes("The newest scans didn't show this host, so its ownership isn't judged now."), sheet().textContent);
@@ -346,7 +346,7 @@ find("button", "[2001:db8::7]:8080").focus();
 await draw(historyView);
 assert.ok(document.activeElement === find("button", "[2001:db8::7]:8080")); // a refresh keeps the focus
 await press("button", "[2001:db8::7]:8080");
-assert.ok(sheet().textContent.includes("Gone. A scan looked for it"));
+assert.ok(/Gone\. The standard scan looked there and didn't find it \([^)]*\)\. This is how it was/.test(sheet().textContent));
 await close();
 ask({ q: "2001" });
 await draw(historyView);

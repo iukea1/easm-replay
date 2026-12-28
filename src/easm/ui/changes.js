@@ -28,7 +28,7 @@ export function standing(row) {
 
 // The same for the drawer, where there is room to say what it means
 export function standingText(row) {
-  if (row.seen === "gone") return h("p", null, h("b", { class: "warn" }, "Gone."), ` A scan looked for it${noticed(row) ? ` (${date(noticed(row))})` : ""} and didn't see it. This is how it was when last seen.`);
+  if (row.seen === "gone") return h("p", null, h("b", { class: "warn" }, "Gone."), ` ${row.seen_why}${noticed(row) ? ` (${date(noticed(row))})` : ""}. This is how it was when last seen.`);
   return row.seen === "unseen" ? h("p", null, h("b", { class: "warn" }, "Not seen."), " The newest scans can't tell whether it is still there. ", h("span", { class: "soft" }, `Reason: ${row.seen_why}`)) : null;
 }
 

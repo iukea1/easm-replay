@@ -22,6 +22,7 @@ EXTRA = 'kit.json'  # written by the kit: {"modules": [all that ran], "findings"
 # How much of the facts is kept. The scanner writes no more than this, and `read` takes no more from it.
 MAX_CERTIFICATES, MAX_NAMES = 1000, 100  # of one scan, and names on one certificate
 MAX_ADDRESSES, MAX_PLACES, MAX_VERSIONS = 10_000, 2000, 10  # networks, places with TLS and versions of it at one place
+MAX_LOOKUPS = 10_000  # names that dnsx was asked for
 MAX_ALIASES = 20  # on the way from one name. DNS servers give up earlier
 MAX_HOST, MAX_WHO, MAX_NETWORK, MAX_VERSION, MAX_TITLE, MAX_URL = 253, 200, 100, 20, 300, 500  # letters
 SEVERITIES = ('INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')
@@ -80,6 +81,7 @@ class Snapshot:
     tls: dict = field(default_factory=dict)  # "host:port" -> the facts of its certificate, always with an end
     tls_read: bool = False  # whether the scan kept such facts. Older ones did not, so there silence means nothing
     aliases: dict = field(default_factory=dict)  # host -> [names in order], or None if the order is unknown
+    lookups: dict = field(default_factory=dict)  # name -> whether dnsx found an address, for those it was asked for
     networks: dict = field(default_factory=dict)  # address -> {kind: waf, cdn or cloud, name}
     protocols: dict = field(default_factory=dict)  # "host:port" -> {version, versions} of TLS
 
@@ -472,6 +474,10 @@ def _add_tools(snap, facts, leads):
         if host not in leads:
             _lead(leads, host, about.get('cname'))
     snap.aliases = _aliases(snap.hosts, leads)
+    asked = dict.fromkeys(strings(facts.get('unanswered')), False) | {
+        host: any(map(_is_ip, strings(about['a']))) for host, about in _table(facts.get('names')).items()
+        if isinstance(about.get('a'), list)}
+    snap.lookups = dict([(name, found) for name, found in asked.items() if _host(name)][:MAX_LOOKUPS])
     networks = [(address, {'kind': about['kind'], 'name': cut(about.get('name'), MAX_NETWORK)})
                 for address, about in _table(facts.get('networks')).items()
                 if about.get('kind') in ('waf', 'cdn', 'cloud') and _host(address) and _is_ip(address)]

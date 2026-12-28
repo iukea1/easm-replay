@@ -272,6 +272,19 @@ class Results(Case):
         visited = "".join(c["stdin"] for c in self.calls() if c["tool"] in ("httpx", "tlsx"))
         self.assertFalse([h for h in new if h in visited])
 
+    def test_names_without_an_answer_are_written_down(self):
+        """dnsx says nothing about them. Guesses of a source are left out: it drops those of a wildcard as well."""
+        self.plan(subfinder={"rows": [{"host": "guess.example.com"}], "stderr": STATS.format(1, 0)},
+                  dnsx={"rows": [{"host": "example.com", "a": ["192.0.2.1"]}]})
+        found = self.run_()
+        self.assertIn("guess.example.com", "".join(c["stdin"] for c in self.calls() if c["tool"] == "dnsx"))
+        self.assertEqual((found["facts"]["unanswered"], "dnsx" in found["failed"]), (["www.example.com"], False))
+        self.plan(dnsx={"rows": [{"host": "example.com", "a": ["192.0.2.1"]}, {"host": "www.example.com", "cname": ["x.test"]}]})
+        self.assertEqual(self.run_()["facts"]["unanswered"], [])
+        self.patch(tools, "MAX_HOSTS", 1)
+        self.plan(dnsx={})
+        self.assertEqual(self.run_()["facts"]["unanswered"], ["example.com"])  # nobody asked for the other one
+
     def test_what_was_cut_is_written_down(self):
         self.patch(tools, "MAX_HOSTS", 1)
         self.patch(tools, "MAX_PLACES", 0)

@@ -166,6 +166,13 @@ def host(name, *leads_to):
     return event("DNS_NAME", name, host=name, module="crt", resolved_hosts=list(leads_to))
 
 
+def website(found, title):
+    """The website of a host, found through it."""
+    more = {"host": found["host"], "port": 443, "module": "http", "tags": ["in-scope", "status-200"]}
+    one = event("URL", {"url": f"https://{found['host']}/", "http_title": title}, **more)
+    return {**one, "parent_chain": [found["uuid"], one["uuid"]]}
+
+
 def problem(name, module="git", severity=None):
     usual, confidence = FOUND.get(name, ("HIGH", "HIGH"))
     data = {"name": name, "description": name, "severity": severity or usual, "url": SITE + name}
@@ -187,8 +194,9 @@ def new_facts():
     names = {f"{name}.everything.example": {"a": [], "cname": aliases} for name, aliases in {
         "partner": ["eu.supplier.example"], "elsewhere": ["one.supplier.example", "two.supplier.example"],
         "lost": ["cdn.everything.example"], "cdn": ["edge.supplier.example"]}.items()}
+    names[www] = {"a": ["203.0.113.10"], "cname": []}
     return {
-        "modules": ["git", "http", "crt", "certificate"], "findings": [], "failed": {},
+        "modules": ["git", "http", "crt", "certificate", "dnsx"], "findings": [], "failed": {},
         "tls": [
             certificate("www", -10, 80, names=["*.everything.example", www], more_names=20),
             certificate("cdn", -10, 80, names=["*.everything.example", www], more_names=20),
@@ -197,7 +205,7 @@ def new_facts():
             certificate("not-ours", -10, 80, "e"), {**certificate("www", -10, 80, "f"), "host": "2001:db8:ff::1"}],
         "silent": ["dangling.everything.example:443"],
         "tools": {
-            "names": names, "pages": [login],
+            "names": names, "unanswered": ["dangling.everything.example", "removed.everything.example"], "pages": [login],
             "networks": {"203.0.113.10": {"kind": "waf", "name": "seed-waf"}, "198.51.100.7": {"kind": "cloud", "name": "seed-cloud"},
                          "2001:db8:c::1": {"kind": "cdn", "name": "seed-cdn"}, "198.51.100.8": {"kind": "cdn", "name": "seed-cdn"}},
             "web": [{"url": SITE, "host": www, "port": 443, "status": 302, "title": "", "server": "seed/1.0",
@@ -328,7 +336,10 @@ def story(conn, store):
                 module="http", tags=["in-scope", "status-200"])
     www = host("www.everything.example", "203.0.113.10")
     second, made = at(-10), {}
-    made["first"] = run("standard", at(-60), www, web, *map(problem, FOUND))
+    # The second scan has the name of the one without an address, and lacks the name of the other.
+    removed, missed = host("removed.everything.example", "203.0.113.12"), host("missed.everything.example", "203.0.113.13")
+    made["first"] = run("standard", at(-60), www, web, *map(problem, FOUND), removed, website(removed, "Removed"),
+                        missed, website(missed, "Missed"))
     made["gone"] = check("gone", at(-30), "gone")
     check("assigned", at(-29), "still-there")
     check("lapsed", at(-28), "unreachable")
@@ -337,7 +348,7 @@ def story(conn, store):
     check("same-second", second, "gone")  # in the second in which the next scan starts, which shows it again
     made["second"] = run(
         "standard", second, www, web, *map(problem, ("same-second", "accepted", "lapsed", "assigned", "closed", "raced")),
-        problem("worse", severity="CRITICAL"),
+        problem("worse", severity="CRITICAL"), host("removed.everything.example"),
         host("lost.everything.example", "2001:db8:a::1"), host("elsewhere.everything.example", "2001:db8:b::1"),
         host("cdn.everything.example", "2001:db8:c::1"), host("partner.everything.example", "eu.supplier.example", "198.51.100.7"),
         host("dangling.everything.example", "gone-1.eu-central-1.elb.amazonaws.com"),
@@ -554,7 +565,9 @@ def service_table(conn):
     What scans tell today is in the body and in the columns. What only later versions will tell (labels) is in the
     columns alone.
     """
-    conn.execute("DELETE FROM services WHERE tenant=%s AND target='everything'", (SHAPES,))
+    # Two stay: one that is gone and one that is not seen by the rules, from the scans.
+    conn.execute("DELETE FROM services WHERE tenant=%s AND target='everything' AND host <> ALL(%s)",
+                 (SHAPES, ["removed.everything.example", "missed.everything.example"]))
 
     def row(host, port, tls_state, first, last, ips=(), tech=(), issues=(), body=(), **columns):
         body = {"host": host, "port": port, "domain": "everything.example", "ips": list(ips), "network": None, "url": "",
@@ -603,7 +616,7 @@ def service_table(conn):
                                    "before": {"at": at(-40).isoformat(), "not_after": at(20).isoformat()}}})
     moved = at(-10).isoformat()
     row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10), body={
-        "seen": "gone", "changed_at": moved, "changes": [
+        "seen": "gone", "seen_why": "The standard scan looked there and didn't find it", "changed_at": moved, "changes": [
             {"at": moved, "what": "service", "before": "here", "after": "gone", "sure": True},
             {"at": at(-30).isoformat(), "what": "software", "before": "nginx 1.2.3", "after": "nginx 1.2.4", "sure": False}]})
     row("lost.everything.example", 8443, "unknown", -10, -10, body={"seen": "unseen", "seen_why": "http failed", "mine": ""})

@@ -12,7 +12,7 @@ from pathlib import Path
 import seed
 import support
 from easm import integrations, jobs, pipeline, runs, targets
-from easm.recon import assets, limits, model, register, scope, tickets
+from easm.recon import assets, limits, model, register, scope, service_history, tickets
 
 A_ROW, NULL, SET = "any row", "NULL", "a value"
 # What the seed can't have, and why. An entry that is no longer needed fails too.
@@ -171,6 +171,8 @@ RECORDS = {
         "LATERAL (SELECT concat(p->1->>'host', ':443') AS place) q WHERE p->1->'port'='443' "
         "AND NOT body->'snapshot'->'tls' ? place AND NOT body->'snapshot'->'silent' ? place)",
     ("run_snapshots", "a scan that kept no certificates"): "body->'snapshot'->'tls_read'='false'",
+    ("run_snapshots", "a name for which dnsx found an address, and one without"):
+        "body @? '$.snapshot.lookups.* ? (@ == true)' AND body @? '$.snapshot.lookups.* ? (@ == false)'",
     ("run_snapshots", "aliases in order"): "body @? '$.snapshot.aliases.*[1]'",
     ("run_snapshots", "aliases in an unknown order"): "body @? 'strict $.snapshot.aliases.* ? (@ == null)'",
     ("run_snapshots", "a site that sends people elsewhere"): SITES.format('@.redirect != ""'),
@@ -319,6 +321,20 @@ class Seed(unittest.TestCase):
                 self.conn.execute(change)
                 self.assertIn(missing, gaps(self.conn) - NOT_SEEDED.keys())
                 self.assertIn(f"{missing[0]}, {missing[1]}: no row has {missing[2]!r}", told([missing]))
+
+    def test_a_service_is_gone_and_another_not_seen(self):
+        """By the rules, from the scans, and so in the table, where most rows are written by hand."""
+        found = self.conn.execute("SELECT DISTINCT ON (run) body FROM run_snapshots WHERE tenant=%s AND target='everything' "
+                                  "ORDER BY run, projection DESC", (seed.SHAPES,)).fetchall()
+        told = service_history.history([register.Run(model.Snapshot.from_json(body["snapshot"]), body["health"], body["complete"])
+                                        for body, in found])
+        self.assertEqual({name: (told[f"{name}.everything.example", 443]["seen"], told[f"{name}.everything.example", 443]["seen_why"])
+                          for name in ("removed", "missed")},
+                         {"removed": ("gone", "The standard scan found no address for removed.everything.example"),
+                          "missed": ("unseen", "The scan did not find missed.everything.example")})
+        self.assertEqual(self.conn.execute("SELECT host, present, body->>'seen' FROM services WHERE tenant=%s AND host LIKE ANY(%s) "
+                                           "ORDER BY host", (seed.SHAPES, ["removed.%", "missed.%"])).fetchall(),
+                         [("missed.everything.example", True, "unseen"), ("removed.everything.example", False, "gone")])
 
     def test_the_manifest_names_every_target(self):
         text = (Path(__file__).with_name("SEED.md")).read_text()

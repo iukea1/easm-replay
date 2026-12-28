@@ -16,7 +16,7 @@ const ALL = Array.from({ length: 240 }, (_, n) => ({
   host: `h${n >> 1}.corp.test`, port: n % 2 ? 443 : 22, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, url: n % 2 ? "https://x.test/" : "", title: "", status: n % 2 ? 200 : null,
   src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, labels: n < 2 ? [LOGIN] : [], hidden_labels: [], tls: { state: "unknown", why: "no_website", at: null }, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
-const GONE = [0, 1, 2].map((n) => ({ ...ALL[2 * n + 1], host: `old${n >> 1}.corp.test`, port: 8000 + n, title: "Old shop", score: n ? 0 : 70, seen: "gone", seen_why: "", changes: [{ at: "2026-01-02T00:00:00Z", what: "service", before: "here", after: "gone", sure: true }] }));
+const GONE = [0, 1, 2].map((n) => ({ ...ALL[2 * n + 1], host: `old${n >> 1}.corp.test`, port: 8000 + n, title: "Old shop", score: n ? 0 : 70, seen: "gone", seen_why: "The standard scan looked there and didn't find it", changes: [{ at: "2026-01-02T00:00:00Z", what: "service", before: "here", after: "gone", sure: true }] }));
 let left = []; // of the gone ones, those that this target has
 const sent = [];
 const APACHE = "Apache HTTP Server", proper = (v) => (v === "httpd" ? APACHE : v);
@@ -337,7 +337,8 @@ await press("Show them");
 assert.deepEqual([keep.filters, lists()[0].p.getAll("gone"), title(), missing().hidden], [{ gone: ["yes"] }, ["yes"], "3 gone services on 2 hosts", true]);
 assert.deepEqual(rows(), ["old0.corp.test:8000", "old0.corp.test:8001", "old1.corp.test:8002"]);
 assert.ok(document.activeElement !== document.body); // that button is gone
-assert.ok(main.querySelector("tbody .c-name").textContent.includes("Gone")); // in words, not by a colour
+assert.ok(/Gone noticed /.test(main.querySelector("tbody .c-name").textContent)); // in words, not by a colour
+assert.ok(!main.querySelector("tbody .c-name").textContent.includes("looked there")); // how it was noticed is in the drawer
 assert.ok(!sent.some((it) => it.path.endsWith("/groups"))); // they are all there, so nothing is missing
 assert.ok(find(".chip", "Only gone services"));
 main.querySelectorAll("[data-pick]")[0].click();

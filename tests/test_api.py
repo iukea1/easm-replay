@@ -388,10 +388,10 @@ class Services(ApiCase):
     def test_a_service_that_is_gone_is_shown_only_when_asked_for(self):
         shop = seed.event("URL", {"url": "https://www.moved.example/", "http_title": "Shop"}, host="www.moved.example",
                           port=443, module="http", tags=["in-scope", "status-200"], uuid="URL:shop", parent_chain=["URL:shop"])
-        shop["parent_chain"].insert(0, "DNS_NAME:www")  # the module that named the host works in both scans
-        path = self.scanned("moved", {**seed.host("www.moved.example"), "uuid": "DNS_NAME:www"}, shop)
+        www = seed.host("www.moved.example", "192.0.2.1")  # it has an address in both scans, and a website in one
+        path = self.scanned("moved", www, shop)
         self.assertEqual(self.get(path + "/services")["total"], 1)
-        self.scan("moved", seed.at(hours=1))
+        self.scan("moved", seed.at(hours=1), www)
         found = self.get(path + "/services")
         self.assertEqual((found["rows"], found["total"], found["hosts"]), ([], 0, 0))
         self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": [], "chosen": []})

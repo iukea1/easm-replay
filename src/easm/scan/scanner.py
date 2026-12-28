@@ -314,11 +314,13 @@ def _no_website(snap, modules):
     """{module: why its results have a gap}, if there are web servers and not one of them answered.
 
     BBOT doesn't mention that. When the network gives way under a scan, it ends well and finds no website.
+    `modules` are all that ran, also after BBOT.
     """
     servers = [place for place in snap.ports.values() if place["port"] in (80, 443)]
-    if "http" not in modules or snap.sites or not servers:
+    if snap.sites or not servers:
         return {}
-    return {"http": f"none of {len(servers)} web servers answered, so the network may have failed"}
+    why = f"none of {len(servers)} web servers answered, so the network may have failed"
+    return dict.fromkeys({"http", "httpx"} & modules, why)
 
 
 def _add_checks(job, modules, active, own_rules, left_out, extra):
@@ -328,7 +330,7 @@ def _add_checks(job, modules, active, own_rules, left_out, extra):
     snap = _read(job)
     found = checks.run(job.scope, snap, active, known=job.known, may_continue=may_continue)
     ran = modules | set(extra["ran"]) | set(found["ran"]) | set(own_rules)
-    kit = {"modules": sorted(ran), "failed": _no_website(snap, modules) | left_out | extra["failed"] | found["failed"]}
+    kit = {"modules": sorted(ran), "failed": _no_website(snap, ran) | left_out | extra["failed"] | found["failed"]}
     kit["findings"] = found["findings"] + rules.findings(own_rules, snap)
     kit["silent"] = found.get("silent", [])
     kit["certificates"] = found.get("certificates", [])
