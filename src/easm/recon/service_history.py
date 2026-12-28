@@ -9,7 +9,7 @@ address or is missing. So there has to be a second witness, dnsx, which asks aga
 from functools import cached_property
 from typing import NamedTuple
 
-from . import cloud, model, view
+from . import cloud, model, technology, view
 from .health import broke
 from .register import ALWAYS_ON
 from .scope import registrable
@@ -27,7 +27,7 @@ def history(runs, shared=lambda address: False):
     """{(host, port): {
       first_seen, last_seen,
       scan: the last one that showed its port, website or software, or None if only findings name it,
-      seen: "here", "unseen" or "gone", seen_why: why it is "unseen", or which scan found it "gone",
+      seen: "here", "unseen" or "gone", seen_why: why it is "unseen", or how a scan found it "gone",
       changes: the newest first, [{at, what, before, after, sure}],
       changed_at: when the newest sure one was seen, or None}}
 
@@ -41,14 +41,14 @@ def history(runs, shared=lambda address: False):
 
 
 def software(snap, ports=None):
-    """{(host, port or None): {(name, version)}} of one scan. ports: {address of a page: its port}, to read each once."""
+    """{(host, port or None): {(name, version, CPE)}} of one scan, as it told them. ports: {address of a page: its port}, to read each once."""
     found, ports = {}, {} if ports is None else ports
     for tech in snap.tech:
         port, url = tech["port"], tech["url"]
         if url and (port := ports.get(url)) is None:
             # The address of the page says the port. Not urlsplit again: an origin with IPv6 has no brackets.
             port = ports[url] = int(model.origin(url).rpartition(":")[2])
-        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"]))
+        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"], tech["cpe"]))
     return found
 
 
@@ -71,7 +71,8 @@ class _Scan:
         """The modules that found the port and the website of a service. "" stands for one that nobody wrote down."""
         if key in self.rows:
             return {_module(row["path"]) for row in self.rows[key]}
-        return {module for name, _ in self.software[key] for module in self.recognised_by(key, name.lower())}
+        return {module for name, _, cpe in self.software[key]
+                for module in self.recognised_by(key, _proper(name, cpe).lower())}
 
     def paths(self, key):
         """How the scan got to a service: the steps before it, for its port and each website."""
@@ -100,10 +101,10 @@ class _Scan:
         return self.gap({"dnsresolve" if step["module"] in RECORDS else step["module"] for step in path} - {"", *STARTS})
 
     def recognised_by(self, key, software):
-        """The modules that recognised some software, in lower case, on a service."""
+        """The modules that recognised some software, by its proper name in lower case, on a service."""
         places = [f"{scheme}://{key[0]}:{key[1]}" for scheme in ("http", "https")]
-        paths = [self.snap.tech_paths.get((place, name, version)) for name, version in self.software[key]
-                 if name.lower() == software for place in places]
+        paths = [self.snap.tech_paths.get((place, name, version)) for name, version, cpe in self.software[key]
+                 if _proper(name, cpe).lower() == software for place in places]
         return {path[-1]["module"] for path in paths if path} or {""}
 
     @cached_property
@@ -161,6 +162,11 @@ class _Scan:
             names = self.snap.hosts.keys() | self.snap.lookups.keys()
             self._by_domain[domain] = {n for n in names if domain and (n == domain or n.endswith(f".{domain}"))}
         return any(map(self.snap.lookups.get, self._by_domain[domain] - {name} or self.snap.lookups))
+
+
+def _proper(name, cpe):
+    """One name for all spellings of a product, or another scanner would look like another server."""
+    return technology.about(name, cpe)["name"]
 
 
 def _not_from(name):
@@ -242,8 +248,10 @@ class _Story:
                 return None  # each profile looks differently
             if why := self._doubt(key, scan):
                 return UNSEEN, why
-        which = f"{scan.snap.profile} scan of {scan.snap.at[:10]}"
-        return GONE, f"The {which} found no address for {key[0]}" if removed else f"Not in the {which}"
+        # When that was is in the changes.
+        what = (f"found no address for {key[0]}" if removed else "looked there and didn't find it" if scan.reached(key[0])
+                else f"found nothing that leads to {key[0]} any more")
+        return GONE, f"The {scan.snap.profile} scan {what}"
 
     def _doubt(self, key, scan):
         """Why a service may be there although a scan of its profile does not show it, or "" if the scan had a good look."""
@@ -283,14 +291,16 @@ class _Story:
         return self.known.setdefault((profile, what), {})
 
     def _compare(self, values, place, new, key, at, what):
-        """One value that a scan read. Whatever it could not read is empty, and that is no change."""
+        """One value that a scan read: whether it changed. Whatever it could not read is empty, and that is no change."""
         if new is None or new == "":
-            return
+            return False
         old = values.get(place)
-        if old != new:
-            values[place] = new
-            if old is not None:
-                self._log(key, at, what, str(old), str(new))
+        if old == new:
+            return False
+        values[place] = new
+        if old is not None:
+            self._log(key, at, what, str(old), str(new))
+        return old is not None
 
     def _compare_sites(self, scan, at, profile):
         for what in ("status", "title"):
@@ -299,12 +309,16 @@ class _Story:
                 self._compare(values, site["url"], site[what], (site["host"], site["port"]), at, what)
 
     def _compare_certificates(self, scan, at, profile):
-        if facts := getattr(scan.snap, "tls", None):
-            for what, name in (("issuer", "issuer"), ("fingerprint", "sha256")):
-                values = self._values(profile, what)
-                for key in scan.services:
-                    if found := facts.get(f"{key[0]}:{key[1]}"):
-                        self._compare(values, key, found.get(name), key, at, what)
+        """A new certificate is one change: another issuer, or only another fingerprint."""
+        if not scan.snap.tls:
+            return
+        issuers, prints = self._values(profile, "issuer"), self._values(profile, "fingerprint")
+        for key in scan.services:
+            if found := scan.snap.tls.get(f"{key[0]}:{key[1]}"):  # no brackets around IPv6
+                if self._compare(issuers, key, found["issuer"], key, at, "issuer"):
+                    prints[key] = found["sha256"] or prints.get(key)
+                else:
+                    self._compare(prints, key, found["sha256"], key, at, "fingerprint")
 
     def _compare_addresses(self, scan, at, profile):
         values = self._values(profile, "ips")
@@ -330,9 +344,10 @@ class _Story:
             if old and old[0] == names and old[2] and not waiting:
                 continue  # nearly always
             versions = {}
-            for name, version in sorted(names):
-                versions.setdefault(name.lower(), (name, []))[1].extend([version] if version else [])
-            found = {name: _Software(spelled, ", ".join(known), scan) for name, (spelled, known) in versions.items()}
+            for name, version, cpe in sorted(names):
+                spelled = _proper(name, cpe)
+                versions.setdefault(spelled.lower(), (spelled, set()))[1].update([version] if version else [])
+            found = {name: _Software(spelled, ", ".join(sorted(known)), scan) for name, (spelled, known) in versions.items()}
             told = True
             if old:
                 found, told = self._software_now(key, old[1], found, waiting or {}, scan)

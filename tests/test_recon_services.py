@@ -24,6 +24,10 @@ def software(name, url=None, **more):
     return event("TECHNOLOGY", data, f"{name}{url}", host="www.corp.test", module="gowitness", **more)
 
 
+def named(tech):
+    return [(t["name"], t["version"]) for t in tech]
+
+
 def page(url, number, status, title, name="www.corp.test"):
     data = {"url": url, "http_title": title}
     return event("URL", data, url, host=name, port=number, module="http", tags=[f"status-{status}"])
@@ -56,9 +60,27 @@ class Rows(unittest.TestCase):
         found = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test"), port("www.corp.test", 9090),
                           software("nginx:1.24.0", "https://www.corp.test/"),
                           software("prometheus:2.47", "http://www.corp.test:9090/"), software("openssh")))
-        self.assertEqual(found["www.corp.test", 443]["tech"], [{"name": "nginx", "version": "1.24.0"}])
-        self.assertEqual(found["www.corp.test", 9090]["tech"], [{"name": "prometheus", "version": "2.47"}])
-        self.assertEqual(found["www.corp.test", 443]["host_tech"], [{"name": "openssh", "version": ""}])
+        self.assertEqual(named(found["www.corp.test", 443]["tech"]), [("Nginx", "1.24.0")])
+        self.assertEqual(named(found["www.corp.test", 9090]["tech"]), [("Prometheus", "2.47")])
+        self.assertEqual(named(found["www.corp.test", 443]["host_tech"]), [("OpenSSH", "")])
+        self.assertEqual(found["www.corp.test", 443]["categories"], ["server"])  # not that of the whole address
+
+    def test_each_technology_says_what_it_is(self):
+        address = "https://www.corp.test/"
+        row = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test"),
+                        software("http_server:2.4", address), software("apache:2.4", address), software("apache", address),
+                        software("made up", address)))["www.corp.test", 443]
+        apache = {"name": "Apache HTTP Server", "category": "server", "text": "Serves websites."}
+        self.assertEqual(row["tech"], [  # two spellings of one product and version are one
+            {**apache, "version": "", "raw": ["apache"]}, {**apache, "version": "2.4", "raw": ["apache", "http_server"]},
+            {"name": "made up", "category": "other", "text": "", "version": "", "raw": ["made up"]}])
+        self.assertEqual(row["categories"], ["other", "server"])
+
+    def test_the_cpe_names_the_software(self):
+        event_ = event("TECHNOLOGY", {"technology": "web thing", "url": "https://www.corp.test/",
+                                      "cpe": "cpe:/a:apache:http_server:2.4"}, "cpe", host="www.corp.test", module="nmap")
+        row = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test"), event_))["www.corp.test", 443]
+        self.assertEqual((named(row["tech"]), row["tech"][0]["raw"]), ([("Apache HTTP Server", "")], ["web thing"]))
 
     def test_a_patched_server_loses_its_old_version(self):
         def with_version(stamp, version, **more):
@@ -105,7 +127,7 @@ class Rows(unittest.TestCase):
                           event("TECHNOLOGY", {"technology": "jetty", "url": "http://[2001:db8::1]:8080/"}, "jetty",
                                 host="2001:db8::1", module="gowitness")))
         row = found["2001:db8::1", 8080]
-        self.assertEqual((row["domain"], row["tech"]), ("", [{"name": "jetty", "version": ""}]))
+        self.assertEqual((row["domain"], named(row["tech"])), ("", [("Jetty", "")]))
 
     def test_a_host_that_is_an_address_is_its_own(self):
         lists = [("192.0.2.0/24", "eu-1", False), ("2001:db8::/32", "eu-2", False)]
@@ -368,8 +390,8 @@ class History(unittest.TestCase):
                      day(2, host("www.corp.test")))
         web = found[WEB]
         self.assertEqual((web["seen"], web["seen_why"], web["title"], web["status"], web["ips"]),
-                         ("gone", "Not in the standard scan of 2026-01-02", "Hello", 200, ["192.0.2.9"]))
-        self.assertEqual(web["tech"], [{"name": "nginx", "version": "1.24.0"}])
+                         ("gone", "The standard scan looked there and didn't find it", "Hello", 200, ["192.0.2.9"]))
+        self.assertEqual(named(web["tech"]), [("Nginx", "1.24.0")])
         self.assertEqual((web["first_seen"], web["last_seen"], web["changed_at"]), (at(1), at(1), at(2)))
         self.assertEqual(changes(web), [("02", "service", "here", "gone", True)])
         self.assertEqual(found[SSH]["seen"], "gone")
@@ -431,6 +453,12 @@ class History(unittest.TestCase):
         row = rows(day(1, host("www.corp.test"), problem("www.corp.test")), day(2, host("www.corp.test")))[WEB]
         self.assertEqual((row["seen"], row["seen_why"]), ("unseen", "No scan has seen its port or website"))
 
+    def test_a_service_known_from_a_problem_alone_keeps_the_aliases_of_its_host(self):
+        """No scan showed its port or website, so there is no last look that they could be from."""
+        named = {"extra": {"tools": {"names": {"www.corp.test": {"cname": ["edge.cdn.test"]}}}}}
+        row = rows(day(1, host("www.corp.test"), problem("www.corp.test"), **named), day(2, host("www.corp.test")))[WEB]
+        self.assertEqual((row["seen"], row["cname"]), ("unseen", ["edge.cdn.test"]))
+
     def test_a_service_that_came_back_tells_of_the_gap(self):
         found = rows(day(1, *www()), day(2, bare()), day(3), day(4, *www()))
         self.assertEqual((found[WEB]["seen"], found[WEB]["changed_at"]), ("here", at(4)))
@@ -476,19 +504,37 @@ class History(unittest.TestCase):
 
     def test_a_version_is_sure_once_two_scans_show_it(self):
         row = self.versions(["nginx:1.14"], ["nginx:1.24"])
-        self.assertEqual(changes(row), [("02", "software", "nginx 1.14", "nginx 1.24", False)])
+        self.assertEqual(changes(row), [("02", "software", "Nginx 1.14", "Nginx 1.24", False)])
         self.assertIsNone(row["changed_at"])  # it counts once it is sure
         row = self.versions(["nginx:1.14"], ["nginx:1.24"], ["nginx:1.24"])
-        self.assertEqual(changes(row), [("02", "software", "nginx 1.14", "nginx 1.24", True)])
+        self.assertEqual(changes(row), [("02", "software", "Nginx 1.14", "Nginx 1.24", True)])
         self.assertEqual(row["changed_at"], at(2))
         row = self.versions(["nginx:1.14"], ["nginx:1.24"], ["nginx:1.14"])
         self.assertEqual([c["sure"] for c in row["changes"]], [False, False])
         # A scan that recognised no software at all is not in between.
         self.assertTrue(self.versions(["nginx:1.14"], ["nginx:1.24"], [], ["nginx:1.24"])["changes"][0]["sure"])
+        # Only the next scan of the same profile confirms it, as the page says of a change that was "seen once".
+        row = self.versions(["nginx:1.24"], ["nginx:1.25"], ["nginx:1.25"], day3={"profile": "full"})
+        self.assertEqual([c["sure"] for c in row["changes"]], [False])
+        row = self.versions(["nginx:1.24"], ["nginx:1.25"], ["nginx:1.24"], ["nginx:1.25"])
+        self.assertEqual([c["sure"] for c in row["changes"]], [False, False, False])
+
+    def test_another_spelling_is_no_change(self):
+        """One scanner says http_server, the next one Apache HTTP Server."""
+        for one, two in ((["http_server:2.4"], ["Apache HTTP Server:2.4"]), (["httpd:2.4", "apache:2.4"], ["apache:2.4"]),
+                         (["apache:2.4", "httpd"], ["httpd:2.4"]), (["made up:1"], ["Made Up:1"])):
+            self.assertEqual(self.versions(one, two, one)["changes"], [], one)
+        row = self.versions(["http_server:2.4"], ["apache:2.5"], ["httpd:2.5"])
+        self.assertEqual(changes(row), [("02", "software", "Apache HTTP Server 2.4", "Apache HTTP Server 2.5", True)])
+        # The order of two versions doesn't depend on who said which
+        self.assertEqual(self.versions(["apache:2.4", "httpd:2.5"], ["apache:2.5", "httpd:2.4"])["changes"], [])
+        # Under any spelling, only a scan with a working finder says that it went.
+        broken = {"extra": {"failed": {"gowitness": "x"}}}
+        self.assertEqual(self.versions(["httpd:2.4", "php:8.1"], ["php:8.1"], day2=broken)["changes"], [])
 
     def test_software_that_came_and_went(self):
         row = self.versions(["nginx:1.14", "php:8.1"], ["nginx:1.14"], ["nginx:1.14"], ["nginx:1.14", "jquery"])
-        self.assertEqual(changes(row), [("04", "software", "", "jquery", False), ("02", "software", "php 8.1", "", True)])
+        self.assertEqual(changes(row), [("04", "software", "", "jQuery", False), ("02", "software", "PHP 8.1", "", True)])
 
     def test_changes_of_one_scan_are_always_in_the_same_order(self):
         names = [f"tool{n}" for n in range(9)]
@@ -499,25 +545,75 @@ class History(unittest.TestCase):
         self.assertEqual(self.versions(["nginx:1.14"], ["nginx"], ["nginx:1.14"])["changes"], [])
         self.assertEqual(self.versions(["nginx"], ["nginx:1.14"])["changes"], [])
         self.assertEqual(changes(self.versions(["nginx:1.14"], ["nginx"], ["nginx:1.24"])),
-                         [("03", "software", "nginx 1.14", "nginx 1.24", False)])
+                         [("03", "software", "Nginx 1.14", "Nginx 1.24", False)])
 
     def test_software_is_not_missed_by_a_module_that_broke(self):
         both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
         self.assertEqual(self.versions(both, one, both, day2=broken)["changes"], [])
         self.assertEqual(self.versions(one, both, day1=broken)["changes"], [])
 
-    def test_certificates(self):
-        def shows(number, *facts, **more):
-            run = day(number, *www(), **more)
-            run.snapshot.tls = {"www.corp.test:443": dict(zip(("issuer", "sha256"), facts))} if facts else {}
-            run.snapshot.tls_read = bool(facts)
-            return run
+    def test_a_new_certificate_is_one_change(self):
+        """With the facts as the scanner writes them. An issuer that changed says enough about the fingerprint."""
+        def shows(stamp, *facts, **more):
+            return checked(stamp, tls=[certificate(issuer=ca, sha256=print_ * 64) for ca, print_ in facts], **more)
+        www, one, two, three = ("www.corp.test", 443), "20260101-000000", "20260102-000000", "20260103-000000"
+        self.assertEqual(changes(rows(shows(one, ("Old CA", "a")), shows(two), shows(three, ("New CA", "b")))[www]),
+                         [("03", "issuer", "Old CA", "New CA", True)])
+        self.assertEqual(changes(rows(shows(one, ("CA", "a")), shows(two, ("CA", "b")))[www]),
+                         [("02", "fingerprint", "a" * 64, "b" * 64, True)])
+        self.assertEqual(changes(rows(shows(one, ("", "a")), shows(two, ("CA", "b")))[www]),
+                         [("02", "fingerprint", "a" * 64, "b" * 64, True)])
+        self.assertEqual(rows(checked(one, tls=None), shows(two, ("New CA", "b")))[www]["changes"], [])
+        self.assertEqual(rows(shows(one, ("CA", "a")), shows(two, ("Other", "b"), profile="full"))[www]["changes"], [])
 
-        self.assertEqual(changes(rows(shows(1, "Old CA", "a" * 64), shows(2), shows(3, "New CA", "b" * 64))[WEB]),
-                         [("03", "issuer", "Old CA", "New CA", True), ("03", "fingerprint", "a" * 64, "b" * 64, True)])
-        self.assertEqual(rows(day(1, *www()), shows(2, "New CA", "b" * 64))[WEB]["changes"], [])
-        self.assertEqual(rows(shows(1, "CA", "a"), shows(2, "Other", "b", profile="full"))[WEB]["changes"], [])
-        self.assertEqual(changes(rows(shows(1, "", "a"), shows(2, "CA", "b"))[WEB]), [("02", "fingerprint", "a", "b", True)])
+    def test_a_new_certificate_of_an_ipv6_host(self):
+        six = "2001:db8::1"
+        opened = event("OPEN_TCP_PORT", f"[{six}]:443", f"[{six}]:443", host=six, port=443, module="portscan")
+        found = rows(*(checked(stamp, opened, tls=[certificate(host=six, sha256=print_ * 64)]) for stamp, print_ in
+                       (("20260101-000000", "a"), ("20260102-000000", "b"))))
+        self.assertEqual(changes(found[six, 443]), [("02", "fingerprint", "a" * 64, "b" * 64, True)])
+
+    def test_a_gone_service_keeps_what_was_read_of_it(self):
+        """Its certificate, aliases, redirect, server and versions of TLS are those of the last look at it."""
+        def web(url="https://www.corp.test/"):
+            data = {"url": url, "http_title": "Hello", "redirect_location": "/login"}
+            return event("URL", data, url, host="www.corp.test", port=443, module="http", tags=["status-302"])
+        def named(alias):
+            return event("DNS_NAME", "www.corp.test", "www.corp.test", host="www.corp.test", tags=["in-scope"],
+                         resolved_hosts=["192.0.2.1"], dns_children={"A": ["192.0.2.1"], "CNAME": [alias]})
+        def looked(number, *events, tls=(), modules=("certificate", "http"), tools=None, **more):
+            return day(number, *events, extra={"modules": list(modules), "tls": list(tls), "tools": tools or {}}, **more)
+        facts = {"tls": [{"host": "www.corp.test", "port": 443, "version": "tls13", "versions": ["tls13"]}],
+                 "web": [{"host": "www.corp.test", "port": 443, "server": "nginx"}]}
+        seen = looked(1, named("old.cdn.test"), web(), tls=[certificate()], tools=facts)
+        row = rows(seen, looked(2, named("new.cdn.test")), looked(3, named("new.cdn.test")))[WEB]
+        self.assertEqual(row["seen"], "gone")
+        self.assertEqual((row["tls"]["state"], row["tls"]["at"][:10], row["tls"]["sha256"]), ("read", "2026-01-01", "a" * 64))
+        self.assertEqual((row["cname"], row["redirect"], row["protocols"]),
+                         (["old.cdn.test"], "/login", {"version": "tls13", "versions": ["tls13"]}))
+        # The check for certificates ran only after it was gone, so that check says nothing about it.
+        unread = rows(looked(1, web(), modules=["http"]), looked(2, host("www.corp.test")))[WEB]
+        self.assertEqual((unread["seen"], unread["tls"]), ("gone", {"state": "unknown", "why": "no_scan", "at": None}))
+        ssh = rows(day(1, host("www.corp.test"), port("www.corp.test", 22), extra={"modules": ["portscan"]}),
+                   looked(2, host("www.corp.test"), modules=["portscan", "certificate"]))["www.corp.test", 22]
+        self.assertEqual((ssh["seen"], ssh["tls"]), ("gone", {"state": "unknown", "why": "no_scan", "at": None}))
+
+    def test_a_gone_service_keeps_its_labels_and_technologies(self):
+        def crawled(number, *events, login=(), **more):
+            pages = [{"url": NGINX, "login": yes} for yes in login]
+            return day(number, *events, extra={"modules": [*ALL, "katana"], "tools": {"pages": pages}}, **more)
+        shown = crawled(1, *www(software("http_server:2.4", NGINX)), login=[True])
+        found = rows(shown, crawled(2, host("www.corp.test")), records={"assets": {"www.corp.test": {"hidden": ["public-site"]}}})[WEB]
+        self.assertEqual(found["seen"], "gone")
+        self.assertEqual([tech["name"] for tech in found["tech"]], ["Apache HTTP Server"])
+        self.assertEqual((found["tech"][0]["text"], found["categories"]), ("Serves websites.", ["server"]))
+        # The later crawl didn't see the page, so it says nothing about its password field.
+        self.assertEqual([(label["id"], label["why"]) for label in found["labels"]],
+                         [("sign-in", "One of its pages has a password field")])
+        self.assertEqual([label["id"] for label in found["hidden_labels"]], ["public-site"])
+        # What the last look showed counts, not what an older one did.
+        found = rows(shown, crawled(2, *www(), login=[False]), crawled(3, host("www.corp.test")))[WEB]
+        self.assertEqual((found["seen"], [label["id"] for label in found["labels"]]), ("gone", ["public-site"]))
 
     def test_the_newest_20_changes_are_kept(self):
         runs = [day(n, host("www.corp.test"), page(NGINX, 443, 200, f"Page {n}")) for n in range(1, 25)]
@@ -598,7 +694,7 @@ class History(unittest.TestCase):
             for some in (runs[:3], runs[:4], runs):
                 row = rows(*some)[WEB]
                 self.assertEqual((row["seen"], row["seen_why"]),
-                                 ("gone", "The standard scan of 2026-01-03 found no address for www.corp.test"))
+                                 ("gone", "The standard scan found no address for www.corp.test"))
                 self.assertEqual(changes(row), [("03", "service", "here", "gone", True)])
 
     def test_a_name_that_was_removed_can_return(self):
@@ -619,7 +715,7 @@ class History(unittest.TestCase):
         for some in (runs[:3], runs):
             row = rows(*some)[WEB]
             self.assertEqual((row["seen"], row["seen_why"]),
-                             ("gone", "The passive scan of 2026-01-03 found no address for www.corp.test"))
+                             ("gone", "The passive scan found no address for www.corp.test"))
             self.assertEqual(changes(row), [("03", "service", "here", "gone", True)])
 
     def test_a_name_without_an_address_proves_nothing_if_dns_did_not_work(self):
@@ -653,7 +749,7 @@ class History(unittest.TestCase):
         self.assertEqual(self.judged(day(1, *www()), away), ("unseen", "The scan did not find www.corp.test", []))
         # It answered for the others, and not for this one.
         runs, _ = self.follow((True, {}), (True, {}), (None, {"dnsx": dns(start("corp.test"), bare())}))
-        self.assertEqual(self.judged(*runs)[:2], ("gone", "The standard scan of 2026-01-03 found no address for www.corp.test"))
+        self.assertEqual(self.judged(*runs)[:2], ("gone", "The standard scan found no address for www.corp.test"))
 
     def test_an_outage_after_a_name_was_removed(self):
         for later in ({"dnsx": False}, {"extra": {"failed": {"dnsx": "x"}}}, {}):
@@ -678,7 +774,7 @@ class History(unittest.TestCase):
         # The only name of its domain can only be compared with others.
         single = day(1, start("shop.test"), port("shop.test", 22))
         row = rows(single, day(2, bare("shop.test")))["shop.test", 22]
-        self.assertEqual((row["seen"], row["seen_why"]), ("gone", "The standard scan of 2026-01-02 found no address for shop.test"))
+        self.assertEqual((row["seen"], row["seen_why"]), ("gone", "The standard scan found no address for shop.test"))
 
     def test_a_name_that_is_only_an_alias_has_no_address(self):
         alias = {**bare(), "resolved_hosts": ["old.cdn.test"]}
@@ -705,7 +801,7 @@ class History(unittest.TestCase):
                 self.assertEqual((row["seen"], row["seen_why"], row["changes"]), ("unseen", why, []))
         # Nor does it keep a name that was removed.
         row = rows(first, seeded(2, {}, start("www.corp.test"), corp=bare("corp.test"), extra=mail))[key]
-        self.assertEqual((row["seen"], row["seen_why"]), ("gone", "The standard scan of 2026-01-02 found no address for corp.test"))
+        self.assertEqual((row["seen"], row["seen_why"]), ("gone", "The standard scan found no address for corp.test"))
 
     def test_a_host_that_only_a_finding_names_was_not_reached(self):
         found = about("www.corp.test", "Lookalike", "lookalike")
@@ -725,8 +821,8 @@ class History(unittest.TestCase):
         first, key = day(1, shop, behind), ("192.0.2.7", 22)
         for later, seen, why in ((day(2, bare("shop.test"), dnsx=False), "unseen", "DNS gave no answer for shop.test"),
                                  (day(2), "unseen", "The scan did not start from shop.test"),
-                                 (day(2, bare("shop.test")), "gone", "Not in the standard scan of 2026-01-02"),
-                                 (day(2, shop), "gone", "Not in the standard scan of 2026-01-02")):
+                                 (day(2, bare("shop.test")), "gone", "The standard scan found nothing that leads to 192.0.2.7 any more"),
+                                 (day(2, shop), "gone", "The standard scan found nothing that leads to 192.0.2.7 any more")):
             row = rows(first, later)[key]
             self.assertEqual((row["seen"], row["seen_why"]), (seen, why))
 
@@ -760,19 +856,19 @@ class History(unittest.TestCase):
     def test_only_a_scan_that_looked_makes_missing_software_sure(self):
         both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
         row = self.versions(both, one, one, day3=broken)
-        self.assertEqual((changes(row), row["changed_at"]), ([("02", "software", "php 8.1", "", False)], None))
+        self.assertEqual((changes(row), row["changed_at"]), ([("02", "software", "PHP 8.1", "", False)], None))
         row = self.versions(both, one, one, one, day3=broken)
-        self.assertEqual((changes(row), row["changed_at"]), ([("02", "software", "php 8.1", "", True)], at(2)))
+        self.assertEqual((changes(row), row["changed_at"]), ([("02", "software", "PHP 8.1", "", True)], at(2)))
 
     def test_software_that_went_during_a_broken_scan_is_reported_later(self):
         both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
         self.assertEqual(changes(self.versions(both, one, one, one, one, day2=broken)),
-                         [("03", "software", "php 8.1", "", True)])
+                         [("03", "software", "PHP 8.1", "", True)])
 
     def test_software_that_came_during_a_broken_scan_is_reported(self):
         both, one, broken = ["nginx:1.14", "php:8.1"], ["nginx:1.14"], {"extra": {"failed": {"gowitness": "x"}}}
         self.assertEqual(changes(self.versions(one, one, both, both, day2=broken)),
-                         [("03", "software", "", "php 8.1", True)])
+                         [("03", "software", "", "PHP 8.1", True)])
 
     def test_an_open_issue_stays_on_a_gone_service(self):
         ws = workspace(day(1, *www(problem("www.corp.test"))), day(2, host("www.corp.test")))

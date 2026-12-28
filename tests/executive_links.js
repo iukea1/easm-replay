@@ -14,8 +14,9 @@ const { executiveView } = await import(`${ui}/executive.js`);
 
 globalThis.fetch = async (address) => {
   const url = new URL(address, "http://x"), p = url.searchParams, [, target, what] = /targets\/([^/]+)\/services(.*)$/.exec(url.pathname);
-  if (what === "/known") return { ok: true, json: async () => ({ total: services[target].length, groups: [] }) };
-  const rows = services[target].filter((r) => !p.has("mine") || p.getAll("mine").includes(r.mine));
+  if (what === "/known") return { ok: true, json: async () => ({ total: services[target].filter((r) => r.seen !== "gone").length, groups: [] }) };
+  if (what === "/groups") return { ok: true, json: async () => ({ groups: [] }) };
+  const gone = p.getAll("gone").includes("yes"), rows = services[target].filter((r) => (r.seen === "gone") === gone).filter((r) => !p.has("mine") || p.getAll("mine").includes(r.mine));
   return { ok: true, json: async () => ({ rows: rows.slice(Number(p.get("offset") || 0)).slice(0, Number(p.get("limit"))), total: rows.length, hosts: new Set(rows.map((r) => r.host)).size, scanned: "2026-01-02T00:00:00Z" }) };
 };
 const settle = async () => { for (let n = 0; n < 60; n++) await new Promise(setImmediate); };
@@ -33,7 +34,15 @@ async function arrive(link) {
   main.querySelectorAll(".below details").forEach((el) => { el.open = true; el.fire("toggle"); });
   await settle();
   const without = main.querySelectorAll(".below .row").filter((row) => (row.getAttribute("data-key") || "").startsWith("portless ") && !row.textContent.includes("Not scanned yet"));
-  const hosts = [...main.querySelectorAll("[data-pick]").map((box) => box.dataset.pick.split(" ")[0]), ...without.map((row) => row.querySelector(".host").textContent)];
+  const listed = () => main.querySelectorAll("[data-pick]").map((box) => box.dataset.pick.split(" ")[0]);
+  const hosts = [...listed(), ...without.map((row) => row.querySelector(".host").textContent)];
+  // A host with only gone services is in neither. The line that counts those opens them.
+  const missing = main.querySelector(".gone");
+  if (!missing.hidden) {
+    missing.querySelector("button").click();
+    await settle();
+    hosts.push(...listed());
+  }
   return [...new Set(hosts)].map((host) => ({ host, text: "" }));
 }
 

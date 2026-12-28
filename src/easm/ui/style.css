@@ -388,7 +388,7 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .exec-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; position: sticky; top: 0; z-index: 4; background: var(--bg); } .exec-top .grow { flex: 1 1 240px; } .exec-top .soft { font-size: 14px; }
 .exec > section { border-top: 1px solid var(--ink); padding: 14px 0 44px; scroll-margin-top: 66px; transition: opacity .3s; }
 .exec h2 { font-size: 23px; max-width: 32em; text-wrap: balance; } .exec h1 { margin-top: 4px; }
-.ask { display: flex; gap: 10px; color: var(--soft); font-size: 14px; margin-bottom: 8px; } .ask b { color: var(--route); font-weight: 680; }
+.ask:not(dialog) { display: flex; gap: 10px; color: var(--soft); font-size: 14px; margin-bottom: 8px; } .ask:not(dialog) b { color: var(--route); font-weight: 680; }
 .mood { display: flex; align-items: center; gap: 8px; font-weight: 680; } .mood i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
 .mood.act { color: var(--critical); } .mood.watch { color: var(--high); } .mood.unsure { color: var(--warn-ink); } .mood.steady { color: var(--good); }
 .say { font-size: 17px; max-width: 44em; margin-top: 10px; } .say .host { overflow-wrap: anywhere; }
@@ -522,6 +522,12 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .services td { height: 60px; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .services tbody tr { cursor: pointer; scroll-margin: 46px 0 8px; } .services tbody tr:is(:hover, :focus-within) { background: var(--raised); } .services tr:hover .host { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .c-score { width: 82px; } .c-shot { width: 92px; } .c-net { width: 158px; } .c-cert { width: 128px; } .c-tech { width: 176px; } .c-seen { width: 122px; }
+/* labels and technologies */
+.c-labels { width: 134px; } .label, .beyond { color: var(--soft); } :is(.label, .beyond):hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; } .tag { padding: 0 5px; border: 1px solid var(--faint); border-radius: 3px; font-weight: 560; }
+.tech { display: flex; gap: 7px; } .tech .icon { width: 15px; height: 15px; margin-top: 2px; color: var(--soft); }
+.labels, .known { display: grid; gap: 12px; } .labels li { display: flex; align-items: flex-start; gap: 14px; } .labels .btn { flex: none; } .known p { padding-left: 22px; font-size: 14px; }
+@media (max-width: 960px) { .services td.c-labels { align-items: center; } .services td.c-labels:empty { display: none; } }
+@media (pointer: coarse) { .services td :is(.label, .tag, .beyond) { min-width: 32px; min-height: 32px; } } /* a near miss would open the drawer */
 .services .c-tick { width: 40px; padding: 0 0 0 10px; } .c-tick .tick { display: grid; place-items: center start; min-height: 38px; cursor: pointer; } .c-tick input { margin: 0; } .services tr.picked { background: var(--raised); box-shadow: inset 3px 0 var(--route); }
 .tick input:indeterminate { background: linear-gradient(var(--ink), var(--ink)) center / 8px 2px no-repeat; }
 .by { align-items: center; } .by button { display: flex; align-items: center; gap: 4px; }
@@ -537,6 +543,8 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 /* the drawer of a service, and the pictures */
 .service .contents > .shot { margin: 0; } .service .stack { gap: 8px; } .service .host { overflow-wrap: anywhere; } .service .row .nothing { width: 38px; flex: none; }
 .asset { display: block; } .asset:hover .host { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; } .asset .host { font-size: 16px; font-weight: 640; } .asset .soft { font-size: 14px; }
+/* what changed on a service, in its drawer */
+.service .log { margin: 0; padding: 0; list-style: none; } .service .log li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 5px 0; } .service .log time { color: var(--soft); }
 /* the filter menu keeps its place while its content changes */
 .choose { width: 420px; max-width: 100%; padding: 6px; } .pop:has(.choose) { max-width: min(436px, calc(100vw - 16px)); overflow: hidden; } .pop p { padding: 11px 14px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; } .choose .back { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; } .choose .back button { width: auto; padding: 8px 10px; } .choose .back .icon { rotate: 90deg; }
@@ -546,8 +554,9 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .services td .shot { width: 74px; margin: 0; } .services td .host { font-size: 16px; font-weight: 640; } .services td .host .soft { font-weight: 480; }
 .sub { display: flex; gap: 8px; white-space: nowrap; } .sub > :not(.cut) { flex: none; }
 .nothing::before { content: ""; display: block; width: 12px; height: 2px; margin-left: 13px; background: var(--faint); }
-@media (max-width: 1080px) { .c-shot { display: none; } .c-tech { width: 140px; } .c-net { width: 130px; } .c-cert { width: 118px; } .c-seen { width: 104px; } }
-@media (max-width: 780px) {
+@media (max-width: 1080px) { .c-shot { display: none; } .c-labels { width: 112px; } .c-tech { width: 140px; } .c-net { width: 130px; } .c-cert { width: 118px; } .c-seen { width: 104px; } }
+@media (max-width: 960px) { /* the columns need more than a small tablet has */
+  .parts { flex-wrap: wrap; gap: 0 20px; }
   .services .search { flex-wrap: wrap; } .services .search > label { flex: 1 0 100%; } .services .search > :is(.btn, .menu) { flex: 1 0 auto; } .services .search > .menu > .btn { width: 100%; } .services .tools { gap: 8px 16px; } .services .tools h1 { flex-basis: 100%; } .by { gap: 0 14px; }
   .services .pop { position: fixed; inset: auto 8px 8px; max-width: none; max-height: 72vh; } .services .choose { width: auto; } .values label { min-height: 44px; }
   .services td.c-tick { grid-area: 1 / 1; padding: 0; } .c-tick .tick { min-height: 26px; } .services tbody tr:has(.c-tick) { grid-template-columns: 26px minmax(0, 1fr) auto; } .services tbody tr:has(.c-tick) td.c-name { grid-area: 1 / 2; } .services tbody tr:has(.c-tick) td.c-score { grid-area: 1 / 3; } .services tbody tr:has(.c-tick) td[data-label] { grid-column: 2 / -1; }

@@ -385,7 +385,7 @@ def _build(connection, store, t, target, now):
     ws.picture = _pictures(connection, store, t, lost)
     body = view.body(ws)
     found = service_rows(ws, body)
-    listed = {row['host'] for row in found if row['seen'] != 'gone'}  # the page leaves those out until somebody asks
+    listed = {row['host'] for row in found}
     for asset in body['assets']:  # software and issues bring ports that the asset doesn't name
         asset['listed'] = asset['host'] in listed
     kept = None if lost else Jsonb({

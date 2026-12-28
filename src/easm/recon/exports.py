@@ -20,6 +20,7 @@ ASSET_COLUMNS = (
 SERVICE_COLUMNS = (
     "host", "port", "url", "ips", "status", "title", "technologies", "labels", "tags", "network", "certificate",
     "certificate_ends", "certificate_issuer", "ownership", "open_issues", "top_score", "issues", "new", "first_seen", "last_seen",
+    "seen",
 )  # fmt: skip
 
 
@@ -117,7 +118,7 @@ def services_csv(rows):
             {
                 **row,
                 "technologies": _software(row["tech"]),
-                "labels": row.get("labels", []),
+                "labels": [label["name"] for label in row.get("labels", [])],
                 "network": row["network"] and row["network"]["provider"],
                 # An empty end alone would not tell a place without encryption from one that nobody could read.
                 "certificate": {"read": "read", "none": "not encrypted"}.get(row["tls"]["state"], "not read"),
@@ -127,6 +128,7 @@ def services_csv(rows):
                 "open_issues": len(row["issues"]),
                 "top_score": row["score"],
                 "issues": [issue["title"] for issue in row["issues"]],
+                "seen": {"unseen": "not seen"}.get(row["seen"], row["seen"]),  # here, not seen or gone
             }
             for row in rows
         ),

@@ -3,13 +3,16 @@
 
 import { get, post } from "./api.js";
 import { back, hostSections, tabs } from "./assets.js";
+import { standing } from "./changes.js";
 import { cloudSheet } from "./cloud.js";
 import { filterMenu } from "./filters.js";
+import { labelCell, labelName, labelSheet } from "./labels.js";
 import { X, can, link } from "./place.js";
-import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, ends, filtered, fits, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
+import { ALL, DAY, FIELDS, GROUPS, PAGE, SPANS, TIMES, arrived, asked, change, date, ends, filtered, fits, groupsBy, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
 import { selection, shown } from "./selection.js";
 import { serviceSheet } from "./service.js";
-import { dialog, field, fill, form, h, icon, keyed, keyedAt, menu, plural, scoreMark, tip, toast } from "./ui.js";
+import { techName } from "./tech.js";
+import { dialog, field, fill, form, h, icon, keyed, keyedAt, menu, plural, rest, scoreMark, toast } from "./ui.js";
 import { STRAY, assetForm, shot } from "./views.js";
 
 // ---- words ----
@@ -21,6 +24,7 @@ const QUICK = [
   ["Not in your cloud", "cloud", STRAY],
   ["Not a website", "web", ["no"]],
   ["Certificate ends soon", "cert", ["soon"]],
+  ["Login pages", "label", [labelName("sign-in")]],
 ];
 const WAYS = { number: ["Lowest first", "Highest first"], text: ["A to Z", "Z to A"], time: ["Oldest first", "Newest first"], end: ["Soonest first", "Latest first"] };
 // Name, kind, and the way that is chosen first. The ways of a kind are in the order up, down.
@@ -30,8 +34,8 @@ const SORTS = {
   title: ["Page title", "text", "up"], status: ["Status", "number", "up"], cert: ["Certificate end", "end", "up"], first: ["First seen", "time", "down"],
   last: ["Last seen", "time", "down"],
 };
-const COLUMNS = [["Priority", "c-score", "priority"], ["Picture", "c-shot"], ["Service", "c-name", "name"], ["Runs on", "c-net", "ip"], ["Certificate", "c-cert", "cert"], ["Technologies", "c-tech"], ["Seen", "c-seen", "last"]];
-const BY = ["tech", "label", "domain", "host"], MORE = ["ip", "network", "port", "status", "cert", "issuer", "cname", "title"];
+const COLUMNS = [["Priority", "c-score", "priority"], ["Picture", "c-shot"], ["Service", "c-name", "name"], ["Labels", "c-labels"], ["Runs on", "c-net", "ip"], ["Certificate", "c-cert", "cert"], ["Technologies", "c-tech"], ["Seen", "c-seen", "last"]];
+const BY = ["tech", "label", "domain", "host"], MORE = ["category", "ip", "network", "port", "status", "cert", "issuer", "cname", "title"];
 
 const same = (a, b) => a?.length === b.length && b.every((x) => a.includes(x));
 const other = (way) => (way === "up" ? "down" : "up");
@@ -39,18 +43,11 @@ const arrow = () => (keep.way === "up" ? " ↑" : " ↓");
 
 // ---- one row ----
 
-function rest(items) {
-  if (!items.length) return null;
-  const more = h("span", { class: "soft" }, `+${items.length}`);
-  tip(more, items.join(", "));
-  return more;
-}
-
 // `group` is the one the row is shown in: a service can be in several.
-function line(row, scanned, { open, pick, group = "" }) {
+function line(row, scanned, { open, explain, pick, group = "" }) {
   const at = row.host.includes(":") ? `[${row.host}]` : row.host;
   const below = row.domain && row.host.endsWith(`.${row.domain}`) ? row.host.slice(0, -row.domain.length) : "";
-  const tech = row.tech.map((t) => `${t.name} ${t.version || ""}`.trim());
+  const more = row.tech.slice(2).map((t) => `${t.name} ${t.version || ""}`.trim());
   const cert = ends(row);
   const late = scanned && new Date(scanned) - new Date(row.last_seen) > 2 * DAY;
   return h("tr", { onclick: () => open(row, group) },
@@ -59,10 +56,11 @@ function line(row, scanned, { open, pick, group = "" }) {
     h("td", { class: "c-shot" }, row.src ? h("div", { class: "shot" }, shot(row.src)) : row.url ? h("span", { class: "soft" }, "No picture") : null),
     h("td", { class: "c-name" },
       h("button", { class: "host", "data-row": "", "data-key": `row ${group} ${id(row)}` }, below, h("span", { class: below ? "soft" : "" }, below ? row.domain : at), `:${row.port}`),
-      h("div", { class: "sub" }, row.new ? h("b", { class: "mark" }, "New") : null, h("span", { class: row.status >= 500 ? "warn" : row.status ? "" : "soft" }, status(row)), row.title && row.title.toLowerCase() !== status(row).toLowerCase() ? h("span", { class: "soft cut" }, row.title) : null)),
+      h("div", { class: "sub" }, row.new ? h("b", { class: "mark" }, "New") : null, h("span", { class: row.status >= 500 ? "warn" : row.status ? "" : "soft" }, status(row)), row.title && row.title.toLowerCase() !== status(row).toLowerCase() ? h("span", { class: "soft cut" }, row.title) : null), standing(row)),
+    h("td", { class: "c-labels", "data-label": "Labels" }, labelCell(row, group, (what, key) => explain(row, group, what, key))),
     h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "No address", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, runsAt(row)))),
     h("td", { class: "c-cert", "data-label": "Certificate" }, h("div", null, h("div", { class: cert.tone }, cert.text), cert.about ? h("div", { class: "soft" }, cert.about) : null)),
-    h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, tech.length ? [h("div", null, tech[0]), tech.length > 1 ? h("div", null, tech[1], " ", rest(tech.slice(2))) : null] : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
+    h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, row.tech.length ? row.tech.slice(0, 2).map((t, n) => techName(t, n ? [" ", rest(more)] : null)) : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
     h("td", { class: "c-seen", "data-label": "Seen" }, h("div", null, h("div", { class: late ? "warn" : "" }, date(row.last_seen)), h("div", { class: "soft" }, `Since ${date(row.first_seen)}`))));
 }
 
@@ -71,15 +69,15 @@ function line(row, scanned, { open, pick, group = "" }) {
 const buttons = () => [...document.querySelectorAll(".services [data-row]")];
 
 // The page and its rows are drawn again after a refresh. Whoever is typing, or on one of the controls or rows, goes on
-// where they were. If their row is gone, they go on with the one that took its place. What stood in for the rows gives
-// way to the first of them, or to the search if there are none.
+// where they were. If a label is gone, they go on with its row, and if that is gone, with the one that took its place.
+// What stood in for the rows gives way to the first of them, or to the search if there are none.
 function stay() {
   const active = document.activeElement, was = active?.closest("[data-key]") || active?.closest(".menu")?.querySelector("[data-key]");
   if (!was?.closest(".services")) return;
-  const { key } = was.dataset, at = key === "search" && [was.selectionStart, was.selectionEnd], inside = !!was.closest("tbody, .empty");
+  const { key } = was.dataset, at = key === "search" && [was.selectionStart, was.selectionEnd], inside = !!was.closest("tbody, .empty"), home = was.closest("tr")?.querySelector("[data-row]")?.dataset.key;
   const all = [...document.querySelectorAll(".services tbody [data-key]")], above = all.slice(0, Math.max(0, all.indexOf(was))).filter((el) => el.matches("[data-row]")).length;
   queueMicrotask(() => {
-    const now = keyedAt(key) || (inside && (buttons()[above] || buttons().at(-1))) || keyedAt("search");
+    const now = keyedAt(key) || keyedAt(home) || (inside && (buttons()[above] || buttons().at(-1))) || keyedAt("search");
     now?.focus({ preventScroll: true });
     if (at) now?.setSelectionRange(...at);
   });
@@ -92,6 +90,8 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const offered = (name) => !!keep.known?.groups.includes(name) && !(supplier && name === "mine"); // whether something of a supplier is yours isn't a question
   const own = (name) => keep.filters[name] || [];
   const only = (name, values) => ask({ filters: { ...keep.filters, [name]: values } });
+  const timed = () => Object.keys(TIMES).filter((name) => own(name).length);
+  const during = (name, days) => ask({ filters: { ...Object.fromEntries(Object.entries(keep.filters).filter(([other]) => !TIMES[other])), ...(name ? { [name]: [days] } : {}) } });
   const choose = (label, on, run, back) => h("button", { "aria-current": on ? "true" : null, onclick: () => { run(); back.focus(); } }, label);
 
   // ---- the controls ----
@@ -116,7 +116,8 @@ export function servicesView(s, { openIssue, refresh, scan }) {
       h("div", { class: "filters by", role: "group", "aria-label": "Group by" }, by.map((one) => one.button),
         menu(more, () => MORE.filter(offered).map((name) => choose(nameOf(name), keep.by === name, () => ask({ by: name }), more)))),
       about, h("span", { class: "grow" }),
-      menu(timer, () => ["", ...Object.keys(TIMES)].map((days) => choose(TIMES[days] || "Any time", (own("first_since")[0] || "") === days, () => only("first_since", days ? [days] : []), timer)), true),
+      menu(timer, () => [choose("Any time", !timed().length, () => during(), timer),
+        Object.keys(TIMES).map((name) => SPANS.map((days) => choose(words(name, days), own(name)[0] === days, () => during(name, days), timer)))], true),
       menu(sorter, () => [
         ["down", "up"].map((way) => choose(WAYS[SORTS[keep.sort][1]][way === "up" ? 0 : 1], keep.way === way, () => ask({ way }), sorter)),
         Object.entries(SORTS).map(([sort, [label]]) => choose(label, keep.sort === sort, () => ask({ sort, way: SORTS[sort][2] }), sorter)),
@@ -126,11 +127,14 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const body = h("tbody"), picks = selection(s, body, { refresh, back: () => (buttons()[0] || input).focus({ preventScroll: true }) }), { bar, pick } = picks;
   const table = h("table", null, h("thead", null, h("tr", null, may ? h("th", { class: "c-tick" }, h("label", { class: "tick" }, picks.every)) : null, heads.map((head) => head.cell))), body);
   const further = keyed("further", "", () => showMore(ALL));
-  const empty = h("div", { class: "empty" }), list = h("div", { class: "stack" }, picks.all, table, empty, h("div", null, further));
+  // Those that are gone are not in the list. Nobody should miss that, least of all if they have open issues.
+  const missing = h("span"), left = h("p", { class: "gone" }, missing, " ", keyed("gone", "Show them", () => { only("gone", ["yes"]); adder.focus(); }, "link"));
+  const empty = h("div", { class: "empty" }), list = h("div", { class: "stack" }, left, picks.all, table, empty, h("div", null, further));
 
   const order = (sort) => ask({ sort, way: keep.sort === sort ? other(keep.way) : SORTS[sort][2] });
   const clearAll = () => { input.value = ""; ask({ q: "", filters: {} }); };
   const open = (row, group) => serviceSheet(s, row.host, row.port, { openIssue, refresh, onclose: back(`row ${group} ${id(row)}`) });
+  const explain = (row, group, what, key) => labelSheet(s, row, what, { refresh, onclose: () => back(keyedAt(key) ? key : `row ${group} ${id(row)}`)() });
   const below = hostSections(s, { openIssue, refresh });
 
   const filter = filterMenu(target, adder, { own, only, offered });
@@ -173,8 +177,13 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const paintTools = () => {
     const { answer, counts, known } = keep;
     // About the rows that are shown, which may still be those from before a filter changed
-    title.textContent = !answer ? "Services" : answer.some ? (known?.total === undefined ? plural(answer.total, "service") : `${answer.total} of ${plural(known.total, "service")}`)
-      : answer.total ? `${plural(answer.total, "service")} on ${plural(answer.hosts, "host")}` : "No services";
+    const gone = own("gone").includes("yes");
+    title.textContent = !answer ? "Services" : answer.some && !gone ? (known?.total === undefined ? plural(answer.total, "service") : `${answer.total} of ${plural(known.total, "service")}`)
+      : answer.total ? `${plural(answer.total, own("gone").join() === "yes" ? "gone service" : "service")} on ${plural(answer.hosts, "host")}` : "No services";
+    const counted = answer && keep.gone?.fits === answer.fits ? keep.gone : null; // or it is about other rows
+    const { total: away, hosts, open } = counted || {};
+    left.hidden = !counted || away === 0 || own("gone").length > 0;
+    missing.textContent = left.hidden ? "" : away === undefined ? "How many gone services are left out couldn't be read." : `${plural(away, "gone service")} on ${plural(hosts, "host")} ${away === 1 ? "isn't" : "aren't"} in this list${!open ? "" : away === 1 ? " and has open issues" : `, ${open} of them with open issues`}.`;
     filter.count(answer?.total);
     for (const { label, name, values, count, button } of quick) {
       button.setAttribute("aria-pressed", String(same(own(name), values)));
@@ -187,7 +196,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     if (chipped !== JSON.stringify(on)) { // not each time, or the focus would be lost
       chipped = JSON.stringify(on);
       fill(chips, on.map(([name, values]) => h("span", { class: "chip" },
-        h("button", { "data-key": `chip ${name}`, disabled: !FIELDS[name] && name !== "first_since", onclick: () => (name === "first_since" ? timer.click() : filter.edit(name)) }, say(name, values)),
+        h("button", { "data-key": `chip ${name}`, disabled: !FIELDS[name] && !TIMES[name], onclick: () => (TIMES[name] ? timer.click() : filter.edit(name)) }, say(name, values)),
         h("button", { "data-key": `unchip ${name}`, "aria-label": `Remove filter ${say(name, values)}`, onclick: () => { only(name, []); adder.focus(); } }, icon("close")))));
     }
     clear.hidden = !filtered();
@@ -202,7 +211,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     more.hidden = !rare && !MORE.some(offered);
     const n = answer?.groups?.filter((group) => group.value !== null).length;
     about.textContent = !n ? "" : `${n === 1 ? `1 ${FIELDS[answer.by].single || nameOf(answer.by).toLowerCase()}` : `${n} ${FIELDS[answer.by].many}`}.${answer.cut ? " Those with the most services." : ""}${FIELDS[answer.by].each ? " A service can be in several." : ""}`;
-    time.textContent = own("first_since").length ? say("first_since", own("first_since")) : "Any time";
+    time.textContent = timed().map((name) => say(name, own(name))).join(", ") || "Any time";
     sorted.textContent = SORTS[keep.sort][0] + arrow();
     for (const { label, sort, cell } of heads) {
       if (!sort) continue;
@@ -218,7 +227,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     return [
       h("tr", { class: "group" }, wide(h("button", { "data-row": "", "data-key": `group ${group}`, "aria-expanded": String(on), onclick: () => toggle(value) },
         icon("chevron"), score ? scoreMark(score) : h("span", { class: "nothing", role: "img", "aria-label": "Nothing open" }), h("span", { class: `grow name${["host", "domain", "ip", "cname"].includes(by) ? " host" : ""}` }, words(by, value)), h("span", { class: "num" }, plural(count, "service"))))),
-      on && part ? part.rows.map((row) => line(row, scanned, { open, pick: may && pick, group })) : null,
+      on && part ? part.rows.map((row) => line(row, scanned, { open, explain, pick: may && pick, group })) : null,
       on && !part ? h("tr", { class: "group" }, wide(h("p", { class: "soft late" }, "Reading the services"))) : null,
       on && rest > 0 ? h("tr", { class: "group" }, wide(keyed(`more ${group}`, `Show ${Math.min(PAGE, rest)} more`, () => showMore(value)))) : null,
     ].flat().filter(Boolean);
@@ -232,7 +241,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
       fill(body);
     }
     for (const row of shown()) if (keep.picked.has(id(row))) keep.picked.set(id(row), row); // with the tags it has now
-    body.append(...(groups ? groups.flatMap(groupLines) : plain.rows.slice(kept).map((row) => line(row, scanned, { open, pick: may && pick }))));
+    body.append(...(groups ? groups.flatMap(groupLines) : plain.rows.slice(kept).map((row) => line(row, scanned, { open, explain, pick: may && pick }))));
     table.classList.toggle("grouped", !!groups);
     table.hidden = !total;
     tools.hidden = !total && !scanned;
@@ -251,6 +260,9 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     if (!scanned) return say("No scan yet", h("p", null, can("admin") ? "Run a first scan to see your services." : "An admin can start one."),
       can("admin") ? keyed("scan", "Scan", () => scan(), "btn main") : null);
     if (filtered()) return say("No match", h("p", null, "No service fits all of this."), keyed("unfilter", "Clear filters", () => { clearAll(); input.focus(); }));
+    const { total: away } = keep.gone?.fits === fits() ? keep.gone : {};
+    if (away) return say("Nothing is there any more", h("p", null, "Later scans looked for the services seen before, and found none."));
+    if (away === undefined) return say("No service in this list"); // some may be gone, which nobody knows yet
     return say("No service seen yet", h("p", null, "The scans so far saw no open port and no website."));
   };
 
@@ -259,9 +271,10 @@ export function servicesView(s, { openIssue, refresh, scan }) {
 
   const inside = (by, value) => (by ? { ...keep.filters, [by]: [value ?? ""] } : keep.filters);
   const groupsOf = async (by, stop) => {
-    const { groups } = await get(`${X(target)}/services/groups?by=${by}&${query({ q: keep.q, filters: keep.filters })}`, stop);
-    // A service with nginx and PHP is in both groups, but only nginx was asked for.
-    const some = groups.filter(({ value }) => !FIELDS[by].each || !own(by).length || own(by).some((v) => like(v, value)));
+    const { groups, chosen } = await groupsBy(target, by, keep.filters, stop);
+    // A service with nginx and PHP is in both groups, but only nginx was asked for. Of addresses the service leaves out
+    // the others itself, because a filter can be a network.
+    const some = groups.filter(({ value }) => by === "ip" || !FIELDS[by].each || !chosen.length || chosen.some((v) => like(v, value)));
     const worst = keep.sort === "priority" ? (keep.way === "up" ? 1 : -1) : 0; // otherwise the largest first, as they come
     return { by, cut: groups.length >= GROUPS, groups: some.sort((a, b) => (a.value === null) - (b.value === null) || worst * (a.score - b.score)) };
   };
@@ -337,15 +350,25 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   // They wait for the list, because the service works on few requests of one person at once.
   const count = async () => {
     recount = false;
-    const stop = latest("counts"), counts = {};
-    await Promise.all(quick.map(async ({ label, name, values }) => {
+    const stop = latest("counts"), counts = {}, gone = { fits: fits() };
+    await Promise.all([...quick.map(async ({ label, name, values }) => {
       const asked = query({ q: keep.q, filters: { ...keep.filters, [name]: values }, limit: 1 });
       try {
         counts[label] = (await get(`${X(target)}/services?${asked}`, stop)).total;
       } catch { /* blank */ }
-    }));
-    keep.counts = counts;
+    }), countGone(stop).then((found) => Object.assign(gone, found), () => {})]); // without a number, the page says so
+    Object.assign(keep, { counts, gone });
     paintTools();
+    if (keep.answer?.scanned && !keep.answer.total && !filtered()) fill(empty, nothing(keep.answer.scanned));
+  };
+  // Those that fit and are gone, and how many of them have open issues
+  const countGone = async (stop) => {
+    if (own("gone").length) return { total: 0 }; // they are in the list
+    const asked = { q: keep.q, filters: { ...keep.filters, gone: ["yes"] } };
+    const { total, hosts } = await get(`${X(target)}/services?${query({ ...asked, limit: 1 })}`, stop);
+    if (!total) return { total };
+    const { groups } = await get(`${X(target)}/services/groups?by=priority&${query(asked)}`, stop);
+    return { total, hosts, open: groups.reduce((sum, group) => sum + (group.value ? group.count : 0), 0) };
   };
   // What there is to filter and group by, and how much in all. The filters don't change it.
   const learn = async () => {

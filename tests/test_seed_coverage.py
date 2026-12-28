@@ -12,7 +12,7 @@ from pathlib import Path
 import seed
 import support
 from easm import integrations, jobs, pipeline, runs, targets
-from easm.recon import assets, limits, model, register, scope, tickets
+from easm.recon import assets, limits, model, register, scope, service_history, tickets
 
 A_ROW, NULL, SET = "any row", "NULL", "a value"
 # What the seed can't have, and why. An entry that is no longer needed fails too.
@@ -110,6 +110,7 @@ RECORDS = {
     ("targets", "a name that two customers use"): "(SELECT count(*) FROM targets o WHERE o.id=x.id) > 1 AND NOT demo",
     ("target_records", "a view of exposures"): "kind='workspace' AND body @? '$.*.views.* ? (@.severity.type() == \"string\")'",
     ("target_records", "a view of services"): "kind='workspace' AND body @? 'strict $.*.views.* ? (@.tech.type() == \"array\")'",
+    ("services", "a technology with its type and the scan's name"): "body @? 'strict $.tech[*] ? (@.category == \"server\" && @.raw[*] == \"nginx\")'",
     ("scan_grants", "expired"): "(body->'authorization'->>'expires')::date < now()::date",
     ("scan_grants", "replaced by a newer one"): "id < (SELECT max(id) FROM scan_grants g WHERE (g.tenant,g.target)=(x.tenant,x.target))",
     ("scan_grants", "one that can't be read"): "body='{}'",
@@ -170,6 +171,8 @@ RECORDS = {
         "LATERAL (SELECT concat(p->1->>'host', ':443') AS place) q WHERE p->1->'port'='443' "
         "AND NOT body->'snapshot'->'tls' ? place AND NOT body->'snapshot'->'silent' ? place)",
     ("run_snapshots", "a scan that kept no certificates"): "body->'snapshot'->'tls_read'='false'",
+    ("run_snapshots", "a name for which dnsx found an address, and one without"):
+        "body @? '$.snapshot.lookups.* ? (@ == true)' AND body @? '$.snapshot.lookups.* ? (@ == false)'",
     ("run_snapshots", "aliases in order"): "body @? '$.snapshot.aliases.*[1]'",
     ("run_snapshots", "aliases in an unknown order"): "body @? 'strict $.snapshot.aliases.* ? (@ == null)'",
     ("run_snapshots", "a site that sends people elsewhere"): SITES.format('@.redirect != ""'),
@@ -199,11 +202,16 @@ RECORDS = {
     ("services", "gone"): "NOT present AND body->>'seen'='gone'",
     ("services", "a scan could not see it"): "present AND body->>'seen'='unseen' AND body->>'seen_why'<>''",
     ("services", "a change that one scan has shown"): "body @? '$.changes[*].sure ? (@ == false)'",
+    ("target_records", "a hidden label of a tracked asset"): "kind='assets' AND body @? '$.* ? (exists(@.hidden) && exists(@.tags))'",
+    ("target_records", "a hidden label of an asset that nobody tracks"): "kind='assets' AND body @? '$.* ? (exists(@.hidden) && !exists(@.tags))'",
+    ("services", "a label with its reason, and one that somebody hid"):
+        "labels <> '{}' AND body @? '$.labels[*].why' AND body @? '$.hidden_labels[*].id'",
     ("target_states", "out of date"): "length(signature)<64",
     ("target_states", "an accepted issue that got worse"): "body @? '$.state.issues[*].history[*].detail ? (@ == \"It became more severe\")'",
     ("target_states", "a \"not ours\" that keeps a host"): "body @? '$.state.excluded[*].keeps[*]'",
     ("target_states", "a rejection of an explicit target"): "body @? '$.state.excluded[*] ? (@.host == \"listed.example\" && @.held == \"\")'",
     ("audit_log", "tags added and dropped"): "action='assets_marked' AND detail ?& '{add,drop}'",
+    ("audit_log", "labels hidden and shown"): "action='assets_marked' AND detail ?& '{hide,show}'",
 }  # fmt: skip
 
 
@@ -312,6 +320,20 @@ class Seed(unittest.TestCase):
                 self.conn.execute(change)
                 self.assertIn(missing, gaps(self.conn) - NOT_SEEDED.keys())
                 self.assertIn(f"{missing[0]}, {missing[1]}: no row has {missing[2]!r}", told([missing]))
+
+    def test_a_service_is_gone_and_another_not_seen(self):
+        """By the rules, from the scans, and so in the table, where most rows are written by hand."""
+        found = self.conn.execute("SELECT DISTINCT ON (run) body FROM run_snapshots WHERE tenant=%s AND target='everything' "
+                                  "ORDER BY run, projection DESC", (seed.SHAPES,)).fetchall()
+        told = service_history.history([register.Run(model.Snapshot.from_json(body["snapshot"]), body["health"], body["complete"])
+                                        for body, in found])
+        self.assertEqual({name: (told[f"{name}.everything.example", 443]["seen"], told[f"{name}.everything.example", 443]["seen_why"])
+                          for name in ("removed", "missed")},
+                         {"removed": ("gone", "The standard scan found no address for removed.everything.example"),
+                          "missed": ("unseen", "The scan did not find missed.everything.example")})
+        self.assertEqual(self.conn.execute("SELECT host, present, body->>'seen' FROM services WHERE tenant=%s AND host LIKE ANY(%s) "
+                                           "ORDER BY host", (seed.SHAPES, ["removed.%", "missed.%"])).fetchall(),
+                         [("missed.everything.example", True, "unseen"), ("removed.everything.example", False, "gone")])
 
     def test_the_manifest_names_every_target(self):
         text = (Path(__file__).with_name("SEED.md")).read_text()

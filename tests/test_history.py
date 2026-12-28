@@ -87,10 +87,13 @@ class History(unittest.TestCase):
 
     def replayed(self, *details):
         """{host: tags} after these markings, by the audit log."""
+        return {host: row.get('tags', []) for host, row in self.record(*details).items()}
+
+    def record(self, *details):
         ownership = history.ownership_history([(f'2026-01-{day:02}', 'assets_marked', detail)
                                                for day, detail in enumerate(details, 1)])
         next(ownership)
-        return {host: row.get('tags', []) for host, row in ownership.send('2026-02-01')['assets'].items()}
+        return ownership.send('2026-02-01')['assets']
 
     def test_added_and_dropped_tags_are_those_of_the_record(self):
         other, record, details = 'shop.example.test', {}, []
@@ -110,6 +113,32 @@ class History(unittest.TestCase):
         self.assertEqual(marks, {HOST: ['Berlin']})
         self.assertEqual(self.replayed(dict(hosts=[HOST], tags=['Berlin'], mine=None, forget=False),
                                        dict(hosts=[HOST], tags=[], mine=None, forget=False)), {HOST: []})
+
+    def test_hidden_labels_are_those_of_the_record(self):
+        other, record, details = 'shop.example.test', {}, []
+        for hosts, change in (
+                ([HOST, 'x.test', other], dict(hide=['mail', 'api'])), (['x.test'], dict(show=['mail', 'api'])),
+                (['x.test'], dict(show=['mail'])), ([HOST], dict(add=['Berlin'], hide=[])), ([other], dict(show=['api'])),
+                ([HOST], dict(hide=['sign-in'], show=['mail'])), ([other], dict(show=['mail'])),
+                ([HOST], dict(forget=True)), ([HOST], dict(mine='yes')), ([HOST], dict(forget=True))):
+            if change.get('forget'):
+                record = assets.forget(record, hosts)
+            else:
+                record = assets.mark(record, SimpleNamespace(kind='owned'), hosts, today=NOW, **change)
+            details.append({'hosts': hosts, 'mine': None, 'tags': None, 'forget': False, **change})
+            self.assertEqual({host: (row.get('hidden'), row.get('tags')) for host, row in self.record(*details).items()},
+                             {host: (row.get('hidden'), row.get('tags')) for host, row in record.items()}, change)
+        self.assertEqual(record.keys(), {HOST})
+        self.assertEqual(record[HOST], {'hidden': ['api', 'sign-in']})
+        self.assertEqual(self.record(dict(hosts=[HOST], hide=['a label of an old version']))[HOST]['hidden'],
+                         ['a label of an old version'])
+
+    def test_a_host_with_nothing_but_hidden_labels_is_no_asset(self):
+        events = [('2026-01-01', 'assets_marked', dict(hosts=['x.test', 'y.test'], hide=['mail'])),
+                  ('2026-01-01', 'assets_marked', dict(hosts=['y.test'], add=['Shop'])),
+                  ('2026-01-01', 'assets_marked', dict(domain='x.test', ours=True))]
+        old = history.frame(parts([check('01-02', 'gone')]), events, intel.EMPTY, '2026-01-01')
+        self.assertEqual({row['host'] for row in old['assets']}, {HOST, 'y.test'})
 
     def test_a_replay_never_refuses_what_was_accepted(self):
         # Two changes at the same time can be in the log the other way round, so one can pass the limit for a moment.

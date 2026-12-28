@@ -128,12 +128,14 @@ class Hosts(Case):
         self.assertIn('bare.corp.test', shown)
         self.assertEqual(shown['soft.corp.test']['ports'], [])
 
-    def test_a_host_whose_services_are_gone_has_none(self):
-        """The list leaves them out, so without this the page would not show the host at all."""
+    def test_a_host_whose_services_are_gone_is_not_one_without_a_port(self):
+        """A scan did see a port there. The list leaves it out, and the line about gone services opens it."""
         self.scan(FIRST, host('www.corp.test'), site('www.corp.test'), host('git.corp.test'), site('git.corp.test'))
         self.scan(SECOND, host('www.corp.test'), site('www.corp.test'), host('git.corp.test'))
         shown = {asset['host']: asset['listed'] for asset in self.state()['assets']}
-        self.assertEqual((shown['www.corp.test'], shown['git.corp.test']), (True, False))
+        self.assertEqual((shown['www.corp.test'], shown['git.corp.test']), (True, True))
+        self.assertEqual(self.conn.execute("SELECT host FROM services WHERE tenant=%s AND NOT present", (self.t,)).fetchall(),
+                         [('git.corp.test',)])
 
 
 class Cache(Case):
