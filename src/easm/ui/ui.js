@@ -1,7 +1,7 @@
 // Small building blocks. Scan data is untrusted, so text only ever enters the page as text
 // nodes or through setAttribute on known attributes; there is no HTML string anywhere.
 
-import { SPRING, arrive, calm, land, leave, move, origin, refuse } from "./motion.js";
+import { FALL, SPRING, arrive, calm, land, leave, move, origin, refuse } from "./motion.js";
 import { onLeave } from "./place.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -162,6 +162,36 @@ export function dialog(cls, content, { onclose } = {}) {
 }
 
 export const sheetHead = (title, close, cls = "") => h("header", null, h("h2", { class: `grow ${cls}` }, title), h("button", { type: "button", class: "btn square", "aria-label": "Close", onclick: close }, icon("close")));
+
+// ---- a button with a list below it. Escape, a choice or a click elsewhere closes it ----
+
+export function menu(button, items, right) {
+  const box = h("div", { class: "menu" }, button);
+  button.setAttribute("aria-expanded", "false");
+  const open = () => box.querySelector(".pop:not([data-closing])");
+  const close = async () => {
+    const pop = open();
+    removeEventListener("pointerdown", outside);
+    removeEventListener("keydown", esc);
+    if (!pop) return;
+    button.setAttribute("aria-expanded", "false");
+    pop.dataset.closing = "";
+    await move(pop, [{ opacity: 1, translate: "0 0", scale: 1 }, { opacity: 0, translate: "0 -10px", scale: 0.95 }], 140, FALL, { fill: "forwards" });
+    pop.remove();
+    land(button, -2);
+  };
+  const outside = (e) => !box.contains(e.target) && close();
+  const esc = (e) => e.key === "Escape" && (close(), button.focus());
+  box.addEventListener("focusout", (e) => e.relatedTarget && !box.contains(e.relatedTarget) && close());
+  button.addEventListener("click", () => {
+    if (open()) return close();
+    button.setAttribute("aria-expanded", "true");
+    box.append(h("div", { class: `pop${right ? " right" : ""}`, onclick: (e) => e.target.closest("a, button") && close() }, items()));
+    addEventListener("pointerdown", outside);
+    addEventListener("keydown", esc);
+  });
+  return box;
+}
 
 // ---- forms: what is wrong is said in the form itself, and what was typed stays ----
 

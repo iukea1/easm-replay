@@ -5,7 +5,7 @@ import { RECENT, SOON, audits, ending, median, moment, read, routes, seenBy, ser
 import { calm, foldAway, unfold } from "./motion.js";
 import { X, can, link, onLeave } from "./place.js";
 import { copy, counter, fill, h, level, plural, scoreMark, svg, tip } from "./ui.js";
-import { showOnly } from "./views.js";
+import { showOnly } from "./services.js";
 
 const SHORT = 8; // rows of a list before "Show all"
 const QUESTIONS = { verdict: "Are we exposed right now?", needs: "What needs a decision from me?", course: "Are we getting better or worse?", paths: "What could hurt us most?", work: "What do we fix first, and who does it?", estate: "Do we know everything we own?", audit: "Where do the audit controls stand?", trust: "How far can we trust this?" };
@@ -162,7 +162,7 @@ export function executiveView(answer, since, customer) {
       can("admin") ? h("div", { class: "acts" }, h("a", { class: "link", href: link("~settings", "integrations") }, "Add keys in Settings")) : h("p", { class: "soft" }, "An admin can add keys in Settings. Cloud accounts are compared in Assets, under Cloud match.")]]);
     const idle = own.flatMap((t) => (t.retire?.some || []).map((r) => ({ ...r, target: t }))), many = own.reduce((n, t) => n + (t.retire?.count || 0), 0);
     if (many) items.push([`${plural(many, "system looks", "systems look")} unused`, `Each one can be attacked and may serve nobody. For example ${idle[0].host}: ${lower(idle[0].reason)}`, "Review and shut down",
-      () => [plainRows(idle.map((r) => [r.host, r.reason])), targetLinks("See their pictures in Assets", own.filter((t) => t.retire?.count), "assets", "retire")]]);
+      () => [plainRows(idle.map((r) => [r.host, r.reason])), targetLinks("See their pictures in Assets", own.filter((t) => t.retire?.count), "assets", {})]]);
     return items;
   }
 
@@ -282,13 +282,13 @@ export function executiveView(answer, since, customer) {
     const having = (name) => known.filter((t) => (name === "unseen" ? t.cloud?.unseen : t[name])?.count);
     const rows = (name, right) => having(name).flatMap((t) => t[name].some.map((x) => [x.host || x, right(t, x)]));
     const tiles = [
-      ["Systems found", total, () => [h("h3", null, "By target"), plainRows(known.map((t) => [t.title + (t.supplier ? " (supplier)" : ""), plural(t.systems, "system"), link(t.name, "assets"), () => showOnly("all")])), away ? h("p", { class: "soft" }, `${plural(away, "more was", "more were")} said to be not yours, and ${away === 1 ? "isn't" : "aren't"} counted.`) : null]],
+      ["Systems found", total, () => [h("h3", null, "By target"), plainRows(known.map((t) => [t.title + (t.supplier ? " (supplier)" : ""), plural(t.systems, "system"), link(t.name, "assets"), () => showOnly({})])), away ? h("p", { class: "soft" }, `${plural(away, "more was", "more were")} said to be not yours, and ${away === 1 ? "isn't" : "aren't"} counted.`) : null]],
       ["New since the scan before", sum((t) => t.fresh.count), () => [h("h3", null, "Appeared lately"), plainRows(rows("fresh", (t) => t.title)), targetLinks("See what changed", having("fresh"), "changes")]],
-      ["Still to be confirmed", sum((t) => t.unsure.count), () => [h("h3", null, "Are these yours?"), h("p", { class: "soft" }, "The scans can't show that both the name and the server are yours, so a person has to say it."), plainRows(rows("unsure", (t) => t.title)), targetLinks("Confirm them in Assets", having("unsure"), "assets", "unsure")]],
-      ["On a vendor's server", sum((t) => t.vendor.count), () => [h("h3", null, "Your name, somebody else's server"), h("p", { class: "soft" }, "You answer for what is shown there, but only the vendor can patch the machine."), plainRows(rows("vendor", (t) => t.title)), targetLinks("Go to Assets", having("vendor"), "assets", "all")]],
-      ["Could be shut down", idle, () => [h("h3", null, "Look unused"), plainRows(rows("retire", (t, x) => x.reason)), targetLinks("See their pictures in Assets", having("retire"), "assets", "retire")]],
+      ["Still to be confirmed", sum((t) => t.unsure.count), () => [h("h3", null, "Are these yours?"), h("p", { class: "soft" }, "The scans can't show that both the name and the server are yours, so a person has to say it."), plainRows(rows("unsure", (t) => t.title)), targetLinks("Confirm them in Assets", having("unsure"), "assets", { mine: ["unsure"] })]],
+      ["On a vendor's server", sum((t) => t.vendor.count), () => [h("h3", null, "Your name, somebody else's server"), h("p", { class: "soft" }, "You answer for what is shown there, but only the vendor can patch the machine."), plainRows(rows("vendor", (t) => t.title)), targetLinks("Go to Assets", having("vendor"), "assets", {})]],
+      ["Could be shut down", idle, () => [h("h3", null, "Look unused"), plainRows(rows("retire", (t, x) => x.reason)), targetLinks("See their pictures in Assets", having("retire"), "assets", {})]],
       ["In your cloud, never seen", known.some((t) => t.cloud) ? sum((t) => t.cloud?.unseen.count || 0) : null, () => [h("h3", null, "In a cloud account, but not found by a scan"), known.some((t) => t.cloud) ? null : h("p", { class: "soft" }, "No cloud account has been compared yet."),
-        plainRows(having("unseen").flatMap((t) => t.cloud.unseen.some.map((x) => [x.name, x.kind]))), targetLinks("See them in Assets", having("unseen"), "assets", "unseen")]],
+        plainRows(having("unseen").flatMap((t) => t.cloud.unseen.some.map((x) => [x.name, x.kind]))), targetLinks("See them in Assets", having("unseen"), "assets", {})]],
     ];
     if (!known.length) return fill(box, ask("estate"), h("h2", null, "No scan has looked for your systems yet"));
     fill(box, ask("estate"), h("h2", null, `${plural(total, "system faces", "systems face")} the internet${idle ? `, and ${plural(idle, "of them looks", "of them look")} unused` : ""}`),

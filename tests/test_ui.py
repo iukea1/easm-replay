@@ -61,6 +61,87 @@ assert.equal(inboxCount(state), 0);
                                (UI / 'place.js').as_uri()], input=script, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_list_of_services_asks_for_what_was_chosen(self):
+        script = """
+import assert from 'node:assert/strict';
+globalThis.addEventListener = () => {};
+globalThis.document = {addEventListener, getElementById: () => ({replaceChildren() {}})};
+globalThis.ResizeObserver = class {};
+const {enter} = await import(process.argv[3]);
+const {arrived, change, ends, keep, load, query, showOnly} = await import(process.argv[2]);
+const text = (state) => query(state).toString();
+
+// Nobody chose the first two. An empty value is chosen, and means "has none".
+assert.equal(text({q: '  ', filters: {status: [], tag: undefined, title: ['']}}), 'title=');
+assert.equal(text({q: ' port:443 ', filters: {cloud: ['missing', 'dangling'], new: ['yes']}, sort: 'last', way: 'up'}),
+             'q=port%3A443&cloud=missing&cloud=dangling&new=yes&sort=last&way=up');
+assert.equal(text({filters: {}, offset: 0}), '');
+assert.equal(text({filters: {}, offset: 50, limit: 50}), 'offset=50&limit=50');
+
+// A link sets its filter and nothing else, also for a target that is not open yet.
+arrived('one');
+change({q: 'nginx', filters: {web: ['no']}, sort: 'host', way: 'up'});
+showOnly({mine: ['unsure']});
+arrived('two');
+assert.equal(text(keep), 'mine=unsure&sort=priority&way=down');
+arrived('two');
+assert.equal(text(keep), 'mine=unsure&sort=priority&way=down');
+arrived('one');
+assert.equal(text(keep), 'sort=priority&way=down');
+
+// What the service is asked, and in which order it answers
+const asked = [], waiting = [];
+let total = 60, hold = false;
+globalThis.fetch = async (url) => {
+  const p = new URL(url, 'http://x').searchParams, from = Number(p.get('offset') || 0), limit = Number(p.get('limit'));
+  asked.push(p);
+  const rows = Array.from({length: Math.max(0, Math.min(limit, total - from))}, (_, n) => ({host: `h${from + n}`, port: 1}));
+  if (hold) await new Promise((go) => waiting.push(go));
+  return {ok: true, json: async () => ({rows, total, scanned: null})};
+};
+enter('acme');
+assert.equal((await load('one')).rows.length, 50);
+assert.equal((await load('one', {from: 50})).rows.length, 10);
+assert.equal(asked.at(-1).get('offset'), '50');
+change({filters: {web: ['no']}});
+await load('one');
+assert.deepEqual([asked.at(-1).has('offset'), asked.at(-1).get('web')], [false, 'no']);
+
+// The list became shorter meanwhile: back to its first page
+total = 20;
+const first = await load('one', {from: 50});
+assert.deepEqual([first.from, first.rows.length, first.total], [0, 20, 20]);
+
+// After a refresh as many rows as before, though the service gives 200 at once
+total = 1000;
+const many = await load('one', {most: 450});
+assert.deepEqual([many.rows.length, many.rows.at(-1).host], [450, 'h449']);
+assert.ok(asked.every((p) => Number(p.get('limit')) <= 200));
+
+// Only the newest request counts, whichever is answered last
+hold = true;
+const old = load('one'), latest = load('one');
+waiting[1]();
+assert.equal((await latest).rows.length, 50);
+waiting[0]();
+assert.equal(await old, null);
+
+// The end of a certificate. The 30 days are those of the filter `cert=soon`.
+const now = new Date(2026, 5, 15, 12), at = (...date) => ({tls_state: 'read', tls_not_after: new Date(2026, ...date).toISOString()});
+const said = [
+  [at(5, 15, 9), 'Ended today', 'hot'], [at(5, 14, 23), 'Ended yesterday', 'hot'], [at(5, 5), 'Ended 10 days ago', 'hot'],
+  [at(5, 15, 20), 'Ends today', 'warn'], [at(5, 16, 1), '1 day left', 'warn'], [at(6, 15, 11), '30 days left', 'warn'],
+  [at(6, 15, 13), '30 days left', ''], [at(7, 24), '70 days left', ''],
+  [{tls_state: 'read', tls_not_after: null}, 'End not known', 'soft'], [{tls_state: 'none'}, 'Not encrypted', 'soft'],
+  [{tls_state: 'silent'}, 'Not read', 'soft'], [{tls_state: 'unknown'}, 'Not read', 'soft'], [{}, 'Not read', 'soft'],
+];
+for (const [row, text, tone] of said) assert.deepEqual(ends(row, now), {text, tone});
+"""
+        done = subprocess.run(['node', '--input-type=module', '-', (UI / 'services.js').as_uri(),
+                               (UI / 'place.js').as_uri()], input=script, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_scan_text_can_never_become_html(self):
         unsafe = (r'innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|document\.write'
                   r'|\beval\(|new Function|srcdoc|DOMParser|javascript:')
