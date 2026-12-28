@@ -1,0 +1,89 @@
+"""What a technology is called, which type it has and what it does, from the names that scanners give."""
+import unittest
+
+from easm import demo
+from easm.recon import bundled, intel, technology
+
+CATEGORIES = set("server proxy cdn cloud language framework library cms shop database analytics security sign-in mail "
+                 "operations other".split())
+
+
+def name(text, cpe=""):
+    return technology.about(text, cpe)["name"]
+
+
+class About(unittest.TestCase):
+    def test_the_proper_spelling(self):
+        for raw, proper in (("next.js", "Next.js"), ("NextJS", "Next.js"), ("http_server", "Apache HTTP Server"),
+                            ("apache", "Apache HTTP Server"), ("httpd", "Apache HTTP Server"), ("nginx", "Nginx"),
+                            ("microsoft asp.net", "ASP.NET"), ("Outlook on the web", "Outlook on the web"),
+                            ("owa", "Outlook on the web"), ("exchange_server", "Microsoft Exchange")):
+            self.assertEqual(name(raw), proper, raw)
+        self.assertEqual(technology.about("apache"), {
+            "name": "Apache HTTP Server", "category": "server", "text": "Serves websites."})
+
+    def test_unknown_is_other_with_its_name(self):
+        for raw in ("made up thing", "Made  Up", "", "?!", "\0", "re:guest"):
+            self.assertEqual(technology.about(raw), {"name": raw, "category": "other", "text": ""})
+
+    def test_a_name_inside_another_is_not_the_same(self):
+        for raw in ("Apache Struts", "PHP Server Monitor", "Oracle HTTP Server", "Windows", "server", "React Admin"):
+            self.assertEqual(technology.about(raw)["category"], "other", raw)
+
+    def test_the_cpe_helps_where_the_name_does_not(self):
+        for cpe in ("cpe:/a:apache:http_server:2.4.49", "cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*"):
+            self.assertEqual(name("web thing", cpe), "Apache HTTP Server")
+        self.assertEqual(name("web thing", r"cpe:2.3:a:vercel:next\.js:14:*"), "Next.js")
+        self.assertEqual(name("nginx", "cpe:/a:apache:http_server"), "Nginx")  # the name comes first
+        for cpe in ("cpe:/a:apache", "cpe:/", "nonsense", "cpe:/a:maker:unheard_of:1"):
+            self.assertEqual(name("web thing", cpe), "web thing")
+
+    def test_other_spellings_that_the_exploited_list_knows(self):
+        self.assertEqual(name("Confluence Data Center"), "Confluence")
+        self.assertEqual(name("weblogic_server"), "WebLogic")
+        self.assertEqual(name("k8s"), "Kubernetes")
+
+    def test_an_answer_can_be_changed_safely(self):
+        technology.about("nginx")["name"] = "changed"
+        self.assertEqual(name("nginx"), "Nginx")
+
+
+class TheFile(unittest.TestCase):
+    entries = bundled.read(technology.FILE)
+
+    def test_every_entry_is_complete(self):
+        self.assertGreater(len(self.entries), 140)
+        for entry in self.entries:
+            with self.subTest(entry["name"]):
+                self.assertLessEqual(entry.keys(), {"name", "also", "category", "text"})
+                self.assertIn(entry["category"], CATEGORIES - {"other"})
+                self.assertTrue(entry["text"].endswith("."))
+                self.assertLessEqual(len(entry["text"]), 90)
+
+    def test_no_spelling_belongs_to_two(self):
+        seen = {}
+        for entry in self.entries:
+            for spelling in (entry["name"], *entry.get("also", ())):
+                words = intel.words(spelling)
+                self.assertTrue(words, entry)
+                self.assertIsNone(seen.get(words), spelling)
+                seen[words] = entry["name"]
+                self.assertEqual(name(spelling), entry["name"])
+                self.assertEqual(name(spelling.lower()), entry["name"])
+
+    def test_everything_in_the_demo_is_known(self):
+        story, found = bundled.read(demo.STORY), set()
+
+        def collect(part):
+            if isinstance(part, dict):
+                found.update(text.partition(":")[0] for text in part.get("tech", ()))
+            for inner in part.values() if isinstance(part, dict) else part if isinstance(part, list) else ():
+                collect(inner)
+
+        collect(story)
+        self.assertGreater(len(found), 25)
+        self.assertEqual({text for text in found if technology.about(text.lower())["category"] == "other"}, set())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,7 +2,7 @@
 
 Like view.py, this module only arranges what it is given.
 """
-from . import cloud, model, view
+from . import cloud, model, technology, view
 from .scope import registrable
 
 
@@ -48,6 +48,7 @@ def rows(ws, body):
         shown = sorted(sites.get(key, {}).values(), key=_preference)
         site = shown[0] if shown else {"url": "", "title": "", "status": None, "src": ""}
         since = first.get(key) or min(issue["first_seen"] for issue in found)  # only an issue knows of it
+        tech = _named(software.get(key, ()))
         done.append(
             {
                 "host": host,
@@ -57,7 +58,8 @@ def rows(ws, body):
                 "network": next(filter(None, map(addresses.owner, ips)), None),
                 **site,
                 "sites": shown,
-                "tech": _named(software.get(key, ())),
+                "tech": tech,
+                "categories": sorted({each["category"] for each in tech}),
                 "host_tech": _named(software.get((host, None), ())),
                 "issues": [
                     {
@@ -82,12 +84,12 @@ def rows(ws, body):
 
 
 def _software(snap):
-    """{(host, port or None): {(name, version)}} of one scan."""
+    """{(host, port or None): {(name, version, cpe)}} of one scan."""
     found = {}
     for tech in snap.tech:
         # The address of the page says the port. Not urlsplit again: an origin with IPv6 has no brackets.
         port = int(model.origin(tech["url"]).rpartition(":")[2]) if tech["url"] else tech["port"]
-        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"]))
+        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"], tech["cpe"]))
     return found
 
 
@@ -104,4 +106,11 @@ def _preference(site):
 
 
 def _named(software):
-    return [{"name": name, "version": version} for name, version in sorted(software)]
+    """One row for each product and version, with every name that the scan had for it in `raw`."""
+    found = {}
+    for name, version, cpe in sorted(software):
+        about = technology.about(name, cpe)
+        raw = found.setdefault((about["name"], version), {**about, "version": version, "raw": []})["raw"]
+        if name not in raw:
+            raw.append(name)
+    return sorted(found.values(), key=lambda tech: (tech["name"].lower(), tech["name"], tech["version"]))

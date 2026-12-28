@@ -13,7 +13,7 @@ from test_recon_view import host, problem, site
 from test_state import FIRST, ME, NOW, SECOND, SHOTS, Case, picture
 
 from easm import db, runs, services, state, targets
-from easm.recon import KitError, exports, view
+from easm.recon import KitError, exports, technology, view
 
 
 def runs_at(provider):
@@ -273,6 +273,21 @@ class Finding(Case):
                 services.search(self.conn, self.t, "corp", filters)
 
     # Filters
+
+    def test_every_spelling_of_a_technology(self):
+        def apache(raw):
+            return [{**technology.about(raw), "version": "2.4.49", "raw": [raw]}]
+
+        self.three({"tech": apache("http_server"), "categories": ["server"]},
+                   {"tech": apache("Apache HTTP Server"), "categories": ["server"]}, {"tech": software("made_up 1")})
+        self.check("tech", *((name, [A, B]) for name in ("apache", "http_server", "HTTPD", "Apache HTTP Server")),
+                   ("made_up", [C]), (["apache", "made_up"], [A, B, C]), ("", []))
+        self.check("q", *((f"tech:{name}", [A, B]) for name in (
+            "apache", "httpd", "http_server", '"apache http server"', '"apache 2.4"', '"httpd 2.4"', '"HTTP server 2.4.49"')),
+                   ('tech:"apache 2.5"', []), ("-tech:httpd", [C]), ("tech:made_up", [C]),
+                   ("http_server", [A]), ('"http_server 2.4.49"', [A]), ('"apache http server 2.4"', [A, B]))
+        self.assertEqual(self.groups("tech"), [("apache http server", 2, 0), ("made_up", 1, 0)])
+        self.assertEqual(self.groups("category"), [("server", 2, 0), (None, 1, 0)])
 
     def test_addresses_of_both_kinds(self):
         self.keep(row("a.corp.test", 443, ips=["192.0.2.7", "2001:db8::7"]), row("b.corp.test", 443, ips=["198.51.100.1"]),

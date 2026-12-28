@@ -540,11 +540,11 @@ def service_table(conn):
 
     site = {"url": SITE, "title": "Everything", "status": 200, "src": ""}
     row("www.everything.example", 443, "read", -60, -10, ips=["203.0.113.10", "2001:db8:a::1"],
-        tech=[{"name": "Nginx", "version": "1.2.3"}],
+        tech=[{"name": "Nginx", "category": "server", "text": "Serves websites.", "version": "1.2.3", "raw": ["nginx"]}],
         issues=[{"id": issue("assigned"), "title": "Assigned", "severity": "CRITICAL", "score": 80}],
         body={**site, "sites": [site], "network": {"provider": "aws", "region": "eu-central-1", "shared": False},
               "mine": "confirmed", "tags": ["Berlin"], "tracked": True, "cloud": "yours"},
-        cname=["edge.everything.example"], categories=["web-server"], labels=["login"], changed_at=at(-10),
+        cname=["edge.everything.example"], categories=["server"], labels=["login"], changed_at=at(-10),
         tls_not_after=at(80), tls_issuer="Seed CA", tls_sha256="a" * 64, tls_self_signed=True)
     row("cdn.everything.example", 443, "read", -10, -1, ips=["2001:db8:c::1"],
         body={"network": {"provider": "cloudflare", "region": "", "shared": True}},

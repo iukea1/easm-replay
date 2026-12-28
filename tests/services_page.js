@@ -16,16 +16,17 @@ const ALL = Array.from({ length: 240 }, (_, n) => ({
   src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
 const sent = [];
+let other = ""; // another spelling of nginx
 let waiting = null, broken = false, never = false;
-const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech[0]?.name === v : !r.tech.length)))
-  && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
+const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech[0]?.name === (v === other ? "nginx" : v) : !r.tech.length)))
+  && (!p.has("category") || (p.get("category") === "server") === !!r.tech.length) && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
 function reply(path, p) {
   const rows = fits(p), from = Number(p.get("offset") || 0);
   if (never) return { rows: [], total: 0, hosts: 0, groups: [], scanned: null };
-  if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "host", "web", "port", "tag"] };
+  if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "category", "host", "web", "port", "tag"] };
   if (path.endsWith("/groups")) {
     const some = rows.filter((r) => r.tech.length).length;
-    return { groups: [{ value: null, count: rows.length - some, score: 0 }, ...(some ? [{ value: "nginx", count: some, score: 0 }] : [])] };
+    return { groups: [{ value: null, count: rows.length - some, score: 0 }, ...(some ? [{ value: p.get("by") === "category" ? "server" : "nginx", count: some, score: 0 }] : [])] };
   }
   return { rows: rows.slice(from, from + Number(p.get("limit"))), total: rows.length, hosts: new Set(rows.map((r) => r.host)).size, scanned: "2026-01-02T00:00:00Z" };
 }
@@ -239,6 +240,14 @@ await draw();
 assert.equal(rows().length, 62);
 await press("No technology seen");
 assert.equal(lists().at(-1).p.get("tech"), "");
+// A saved view may hold another spelling than the group: the service knows both, the page doesn't
+keep.filters = { tech: ["NGINX server"] };
+other = "NGINX server";
+await draw();
+assert.deepEqual(rows()[0], "nginx60 services");
+keep.filters = {};
+other = "";
+await draw();
 // Groups have no head with a box in it, and neither has a phone
 const all = main.querySelector(".every input");
 all.click();
@@ -251,7 +260,7 @@ assert.equal(rows().length, 50);
 
 // The menu: values with counts from /groups, without the filter's own values
 await press("Add filter");
-assert.deepEqual(main.querySelectorAll(".fields button").map((b) => b.textContent), ["Tag", "Technology", "Port", "Host", "Website or not"]);
+assert.deepEqual(main.querySelectorAll(".fields button").map((b) => b.textContent), ["Tag", "Technology", "Technology type", "Port", "Host", "Website or not"]);
 await press("Technology", ".fields button");
 await press("Done");
 assert.ok(document.activeElement === find("button", "Add filter"));
@@ -266,6 +275,18 @@ main.querySelectorAll(".values input")[0].click();
 await settle();
 assert.ok(find(".chip", "Technology: No technology seen or nginx"));
 assert.equal(new URL(find("a", "Export").getAttribute("href"), "http://x").search, "?tech=&tech=nginx&sort=priority&way=down");
+sent.length = 0;
+await press("Clear all");
+
+// The type of a technology is one more thing to filter by
+await press("Done");
+await press("Add filter");
+await press("Technology type", ".fields button");
+assert.deepEqual(main.querySelectorAll(".values label").map((b) => b.textContent), ["server60", "No type known180"]);
+main.querySelectorAll(".values input")[0].click();
+await settle();
+assert.ok(find(".chip", "Technology type: server"));
+assert.equal(lists().at(-1).p.get("category"), "server");
 sent.length = 0;
 await press("Clear all");
 

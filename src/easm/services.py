@@ -10,7 +10,7 @@ import ipaddress
 import json
 import re
 
-from .recon import KitError
+from .recon import KitError, technology
 
 BATCH = 1000  # rows in one statement, so that each stays far below the time limit
 MOST_ROWS = 200  # of a list at once
@@ -22,7 +22,8 @@ LONGEST = 1000  # characters in the search box
 
 def columns(row):
     """The table's columns for a row of recon.services.rows. The only place that says what comes from where."""
-    software = [f"{tech['name']} {tech['version']}".strip() for tech in row["tech"]]
+    # The proper spelling and those of the scan, because people search for either
+    software = [f"{name} {tech['version']}".strip() for tech in row["tech"] for name in _spellings(tech)]
     words = [row["host"], row["url"], row["title"], *row["ips"], *software, *row["tags"],
              *(issue["title"] for issue in row["issues"])]
     return {
@@ -42,6 +43,10 @@ def columns(row):
         "search": " ".join(filter(None, words)).lower(),
         "body": row,
     }  # fmt: skip
+
+
+def _spellings(tech):
+    return {name.lower(): name for name in (*tech.get("raw", ()), tech["name"])}.values()
 
 
 def save(conn, t, target, rows):
@@ -106,6 +111,11 @@ def _contains(column):
     return lambda values: (
         f"EXISTS (SELECT FROM unnest({column}) x WHERE x <> '' AND lower(x) {SAME}) "
         f"OR %s AND NOT EXISTS (SELECT FROM unnest({column}) x WHERE x <> '')", [values, "" in values])
+
+
+def _technology(values):
+    """As the column has it, whatever spelling somebody typed or saved in a view."""
+    return _contains("tech")([value and technology.about(value)["name"] for value in values])
 
 
 def _choice(**choices):
@@ -183,6 +193,14 @@ def _part(texts):
     return lambda value: (f"EXISTS (SELECT FROM ({texts}) x(v) WHERE position(lower(%s::text) IN lower(v)) > 0)", [value])
 
 
+def _software(value):
+    """A part of a name and version: of the scan's spelling, or of the proper one, which may be typed in any other way."""
+    names = "SELECT x->>'name' UNION ALL SELECT jsonb_array_elements_text(x->'raw')"
+    part = _part(f"SELECT concat_ws(' ', n, x->>'version') FROM jsonb_array_elements(body->'tech') x, LATERAL ({names}) names(n)")
+    found = [part(text) for text in dict.fromkeys((value.lower(), technology.proper(value).lower()))]
+    return " OR ".join(sql for sql, _ in found), [text for _, texts in found for text in texts]
+
+
 def _whole(name):
     """As the filter of this name."""
     return lambda value: FILTERS[name]([value.lower()])
@@ -192,6 +210,7 @@ FILTERS = {
     "q": _search,
     **{name: _exactly(text) for name, text in TEXTS.items()},
     **{name: _contains(column) for name, column in LISTS.items()},
+    "tech": _technology,
     "status": _status,
     "ip": _address,
     "priority": _choice(critical="score >= 80", high="score BETWEEN 60 AND 79", medium="score BETWEEN 35 AND 59",
@@ -215,7 +234,7 @@ KEYS = {
     **{name: _part(f"VALUES ({TEXTS[name]})") for name in ("host", "domain", "title", "issuer")},
     **{name: _part(f"SELECT unnest({LISTS[name]})") for name in ("tag", "cname")},
     "label": _part("SELECT unnest(labels || tags)"),  # people don't care who gave it
-    "tech": _part("SELECT concat_ws(' ', x->>'name', x->>'version') FROM jsonb_array_elements(body->'tech') x"),
+    "tech": _software,
 }
 # (what to sort by, the usual way). Empty is NULL, which goes last both ways.
 SORTS = {
