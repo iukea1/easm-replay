@@ -1,25 +1,28 @@
 # Set up and run easm-replay
 
-You need Docker with Compose. The app alone, enough to look around with a made-up company, is one command. Scanning adds a download of about 3 GB for BBOT.
+You need Docker with Compose and Make for the shortcuts. Linked Git worktrees also use Python 3 and Git. The app alone, enough to look around with a made-up company, is one command. Scanning adds a download of about 3 GB for BBOT.
 
 | You want to | Run | Then |
 |---|---|---|
 | Look around, scanning nobody | `make web` | [Try it with a made-up company](#try-it-with-a-made-up-company) |
-| Watch evidence being replayed in a terminal | `docker compose run --rm demo` | [Replay from the command line](#replay-from-the-command-line) |
+| Watch evidence being replayed in a terminal | `make demo` | [Replay from the command line](#replay-from-the-command-line) |
 | Scan domains you own | `make start` | [Scanning for customers](scanning.md) |
 | Change the code | `make test` | [Testing](testing.md), [local development](#local-development-without-docker) |
+
+> [!NOTE]
+> **In a linked Git worktree**, start with `make web`, `make start` or `make demo`. Each runs `make up` first to configure Compose and prepare a disposable database on the shared test server. Use the web address printed by Make. The fixed ports and database passwords below are for the main checkout. See [worktree setup and cleanup](testing.md#a-development-database-for-each-worktree).
 
 ## Try it with a made-up company
 
 ```bash
-make web                                                             # http://127.0.0.1:8080
+make web                                                             # prints the web address
 docker compose run --rm admin demo northwind
 docker compose run --rm admin invite northwind you@example.com       # prints the link to open
 ```
 
 Open the link to create your account. Every name in the demo is fictional, and nothing gets scanned. The **Executive** tab shows all of its companies on one page.
 
-If port 8080 or 55432 is taken, choose others in `.env` before you start:
+In the main checkout, you can change the default ports in `.env` before you start. For example, if ports 8080 and 55432 are taken, use these settings.
 
 ```bash
 EASM_WEB_PORT=8088
@@ -33,7 +36,7 @@ EASM_DB_PORT=55442
 One installation serves many customers. Each customer is a **tenant**; a person has one account and can belong to several tenants with a different role in each (`viewer`, `analyst`, `admin`, `owner`). There is no sign-up: the operator creates the tenant and invites its first owner, who can then invite the others.
 
 ```bash
-make web                                                   # the service, on http://127.0.0.1:8080
+make web                                                   # prints the web address
 make tenant TENANT=acme TENANT_NAME="Acme Corp"
 make invite TENANT=acme EMAIL=sam@example.com ROLE=owner   # prints a one-time link, valid for 7 days
 ```
@@ -67,21 +70,20 @@ Open the link in a browser to create the account. `make web` starts only the app
 | `EASM_OWNER_PASSWORD`, `EASM_APP_PASSWORD`, `EASM_AUTH_PASSWORD`, `EASM_WORKER_PASSWORD` | for local development only | Database passwords. The scanner gets none of them |
 
 > [!IMPORTANT]
-> Before anyone else uses it: change the four passwords before the first start, and put the service behind HTTPS.
+> For a shared installation, use the main checkout, change the four passwords before the first start and put the service behind HTTPS. Linked worktrees use fixed local credentials and lose their databases when the shared server stops.
 
 [accounts-and-isolation.md](accounts-and-isolation.md) describes the roles, the API, how isolation works and what it does not cover.
 
 ## Replay from the command line
 
-Everything runs in containers; the demo and tests scan nothing.
+The demo and tests scan nothing.
 
 ```bash
-docker compose up -d --wait postgres     # PostgreSQL 16
-docker compose run --rm demo             # guided walkthrough of the whole lifecycle
-make test                                # unit + PostgreSQL integration tests, see testing.md
+make demo    # guided walkthrough of the whole lifecycle
+make test    # unit and PostgreSQL integration tests, see testing.md
 ```
 
-A small `migrate` container applies the schema before anything else touches the database.
+`make demo` runs `make up` to prepare PostgreSQL and apply migrations. If you skip the demo, run `make up` before the Compose commands below.
 
 Use the CLI directly with the `easm` service (evidence is kept in a named volume). A tenant has to exist first, and only the operator's tool, `easm-admin`, can create one:
 
@@ -99,7 +101,7 @@ easm --tenant demo promote "$P"
 easm --tenant demo summary "$P"
 ```
 
-The database is published on `127.0.0.1:55432` (user `easm`, password `local-dev-only`, schema `easm`) so you can explore it with `psql` or any SQL client. That user owns the tables and sees every tenant. If the port is taken, set `EASM_DB_PORT` in `.env`. A linked git worktree has a database elsewhere, see [testing.md](testing.md#a-development-database-for-each-worktree). `make help` lists shortcuts for all of the above.
+Use `make psql` to open the database for the current checkout. In the main checkout the database is published on `127.0.0.1:55432` (user `easm`, password `local-dev-only`, schema `easm`) so you can explore it with `psql` or any SQL client. That user owns the tables and sees every tenant. If the port is taken, set `EASM_DB_PORT` in `.env`. A linked git worktree has a database elsewhere, see [testing.md](testing.md#a-development-database-for-each-worktree). `make help` lists shortcuts for all of the above.
 
 ### From candidate to active
 
@@ -156,7 +158,7 @@ make start
 
 - **Emulation is slower** than running natively. Small scans are fine; for large or recurring scans, use an x86_64 Linux host, where the same `compose.yaml` runs BBOT natively.
 - **Smaller download:** `BBOT_TAG=stable` in `.env` uses the ~850 MB image for `make collect` instead, but BBOT then installs its module tools at the start of every scan (there is no tool cache volume, so the `-full` tools are never hidden).
-- **Clean up:** `make clean` deletes the database, evidence and scan volumes; `make purge` also removes this project's images, including the ~3 GB BBOT image.
+- **Clean up.** In the main checkout, `make clean` deletes the database, evidence and scan volumes. `make purge` also removes images, including the ~3 GB BBOT image. In a linked worktree, both commands remove that worktree’s database, containers, volumes and images.
 
 ## Repository layout
 
@@ -223,7 +225,7 @@ make start
 
 ## Local development without Docker
 
-Requires Python 3.11+ and a PostgreSQL database (`docker compose up -d --wait postgres` is the easiest way). There is a connection string for each database user:
+Requires Python 3.11+ and a PostgreSQL database. The example assumes a persistent local database with the main checkout’s default settings. If you run Python on the host in a linked worktree, `make up` prepares the database and writes that worktree’s connection strings to `.env`. Use those values in place of the URLs below and skip the migration step.
 
 ```bash
 uv sync --extra test && . .venv/bin/activate     # or: python -m venv .venv, activate it, pip install -e '.[test]'

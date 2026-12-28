@@ -2,6 +2,8 @@
 
 These tools use saved results within one customer and target. Opening history or comparing scans sends no requests to the scanned systems.
 
+Your saved views, pinned baseline and read position in the inbox are personal, even if you're a viewer. Analysts and higher roles can change shared work, including checklists, review labels, campaigns, reference inventories and inbox watches. Administrators also control customer deadlines and Slack watches.
+
 ## Make a personal queue
 
 1. Open **Exposure → Fix first → Filters**. Pick a status and combine search, owner, severity, asset tag, age and fix deadline.
@@ -9,7 +11,9 @@ These tools use saved results within one customer and target. Opening history or
 3. Enter a name and press **Apply filters** to save the view. Leave the name empty for a temporary filter. Open **Filters** again to apply or remove a saved view. An existing name updates that view. Each member can save 30 views per target.
 4. Use **Previous** and **Next** to move through pages of 50. Links to issues and the j and k keys can cross pages. If you open an issue outside your current filters, closing it brings you back.
 
-Age starts again when a fixed issue returns. The Executive view and Fix first use the same deadlines. By default, scores of 80 and above get 7 days and scores of 60 to 79 get 30 days. Lower scores have no deadline.
+For a weekly review, set **Show** to **Open**, **Owner** to **Unassigned** and **Fix deadline** to **Due within 7 days**. Save the view as *Needs an owner*. Run a separate pass with **Overdue** for work that has already missed its deadline.
+
+**Open** includes issues that disappeared without evidence of a fix. Their clocks keep running. Age starts again when a fixed issue returns. The Executive view and Fix first use the same deadlines, based on the priority score. By default, scores of 80 and above get 7 days and scores of 60 to 79 get 30 days. Lower scores have no deadline.
 
 Analysts can press **Select**, tick open issues and choose **Assign** or **Accept risk**. Selection applies to one page. Review the list before submitting. Risk acceptance requires a reason and an end date. If one issue is missing or no longer open, the whole batch is refused. Each decision appears in the audit log.
 
@@ -36,7 +40,9 @@ Filter by importance or review status. Analysts can label a change **Expected**,
 
 ## Coordinate a campaign
 
-Select issues in **Fix first** and choose **Campaign**, or go to **Campaigns → New campaign**. Add an owner, a due date and any dated milestones. A campaign can include up to 500 issues. Ownership of the individual issues stays with the existing assignees. Expand the campaign to open their checklists, evidence and linked tickets.
+1. Select issues in **Fix first** and choose **Campaign**, or go to **Campaigns → New campaign**. Search by host, owner or remediation to add issues beyond the current queue page. Choose 1 to 500 issues from this target.
+2. Enter a name, an owner and a deadline. The individual issues keep their assignees. Add up to 30 milestones dated on or before the deadline, then choose **Save campaign**. A target can have up to 100 campaigns.
+3. Expand **Issues, checklists and tickets** to see progress and open an issue or its linked ticket. Tick milestones as you reach them. Editing a milestone's name or date resets its tick.
 
 Only a verified fix contributes to completion. Risk acceptance, hand closure, completing a milestone and losing sight of an issue all leave it unfinished. A return reduces the count and reopens a completed campaign. Refresh before retrying if another analyst edited the same campaign. Removing a campaign discards its milestones but leaves the issues, tickets and evidence intact.
 
@@ -44,7 +50,7 @@ Administrators can use **Campaigns → Edit deadlines** to set the critical and 
 
 ## Measure coverage
 
-Under **Coverage → Import inventory**, paste or upload an independent DNS, cloud or CMDB list. Use one host or address per line, the JSON Lines format used by the coverage command, or a CSV like this one.
+Under **Coverage → Import inventory**, paste or upload an independent DNS, cloud or CMDB list. Use one host or address per line, the [JSON Lines format used by the coverage command](first-real-scan.md#1-write-down-what-you-own), or a CSV like this one.
 
 ```csv
 host,answer,source
@@ -53,18 +59,27 @@ shop.example.test,yes,CMDB
 retired.example.test,no,DNS review
 ```
 
-CSV requires only the host column. An omitted answer column means yes. Duplicate hosts combine their sources. Conflicting answers reject the whole replacement. This shared reference list never grants permission or starts a scan. Importing again replaces it for the target.
+CSV requires only the host column. An omitted answer column means yes. Use `yes` for expected assets and `no` for assets known to belong to someone else. Duplicate hosts combine their sources. Conflicting answers reject the whole replacement. This shared reference list never grants permission or starts a scan. **Replace list** replaces the whole inventory for the target. **Remove list** keeps all scan evidence.
 
 The comparison uses the latest finished scan of each profile or one scan you select. Accounted for means independently discovered plus supplied to the scan, divided by all expected entries. The denominator includes expected assets outside permission. A dash means there are no expected entries. Review the missing names, unexpected results, failed sources and skipped checks before relying on that fraction. **Current inventory** always shows today's ownership and 30-day freshness, even when comparing an older scan. The JSON export includes the reference list.
 
 ## Follow changes
 
-Open **Inbox → New watch**. Analysts can create up to 30 shared watches per target. Choose critical issues, critical returns, changes to tagged assets, acceptances ending within seven days, products in the CISA known exploited list, open work by owner, missed deadlines or gaps in coverage. Owner and tag names match without regard to case. A product match needs an applicability review.
+Open **Inbox → New watch**. Each target can have up to 30 shared watches. Choose a condition, frequency and destination.
+
+| Watch | What triggers a match |
+| --- | --- |
+| Critical exposures or critical issues that return | An unresolved issue scores at least 80. The return watch also requires the issue to have reappeared after closure. |
+| Open work by owner or changes to tagged assets | The owner or asset tag matches the name you enter, ignoring case. Tag watches track changes after the initial baseline. |
+| Accepted risks expiring within 7 days | An active acceptance ends within the next week. |
+| Past fix deadline | An unresolved issue has passed the customer's priority deadline. Campaign and milestone dates are separate. |
+| Product on the known exploited list | A product name matches the downloaded CISA catalog. Check whether the affected version is present on the target. |
+| Coverage gaps | The last finished scan is missing or over 30 days old, the latest attempt failed or stopped, or the results show failed sources, skipped checks or blind spots. Use **Coverage** separately to find missing reference assets. |
 
 - **When a match appears** includes existing matches at creation. Tag watches start with a baseline and report later changes in addresses, ports, technologies, sites or issue counts and top scores. Removing a tag also counts.
 - **Daily** and **weekly** digests start one or seven days after creation. They summarize current matches, except for tag and product watches which collect changes over the period. Empty digests are skipped.
 - The worker checks saved results roughly every five minutes. Changes that come and go between checks can be missed. Press **Refresh** to fetch the latest results. The inbox retains the latest 200 notifications with up to 30 matches each. **Mark all read** affects only you.
-- Administrators can also send summaries to the customer's configured Slack webhook for real targets. Messages include target names and example matches. Delivery retries on later worker turns and can repeat if the service accepts a message but its acknowledgement is lost. Removing a watch cancels queued deliveries. Existing scan alerts are independent.
+- For real targets, administrators can configure a Slack webhook in **Settings → Integrations**, then select **Inbox and customer Slack** when creating a watch. Messages include target names and example matches. Delivery retries on later worker turns and can repeat if the service accepts a message but its acknowledgement is lost. Removing a watch stops it for everyone and cancels queued deliveries. Existing scan alerts are independent.
 
 ## Upgrading
 

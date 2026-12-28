@@ -21,10 +21,10 @@ Every recording on this page shows the real app or its real output, with a made-
 
 ## Run it in a few minutes
 
-You need Docker with Compose. Nothing real gets scanned:
+You need Make and Docker with Compose. In a linked Git worktree, you also need Python 3 and Git. Nothing real gets scanned:
 
 ```bash
-make web                                                             # http://127.0.0.1:8080
+make web                                                             # prints the web address
 docker compose run --rm admin demo northwind
 docker compose run --rm admin invite northwind you@example.com       # prints the link to open
 ```
@@ -41,9 +41,9 @@ Every issue has a score from 0 to 100, with the points that make it up. Confirme
 
 **Working through a long queue?** Open *Filters* to combine owner, severity, asset tag, age and deadline. Save the result as a personal view, switch to a compact table, or group exposures that have the same fix. *Select* lets an analyst assign several issues or accept a risk with a reason and an end date.
 
-Open an exposure to see the shared checklist. *View history* shows who did what, which checks ran and when a problem came back. Once a fix is proven, download its evidence from there.
+**Tracking a fix across a team?** Select related issues and choose *Campaign* to give the work an owner, a due date and milestones. Work through each issue’s shared checklist. Only verified fixes count toward completion. If an issue returns, the campaign reopens.
 
-**Campaigns** groups related issues by owner and deadline and counts verified fixes. **Coverage** compares saved results with an independent inventory. In **Inbox**, watch for changes or schedule a daily or weekly digest. [How the analyst tools work](docs/analyst.md)
+In **Inbox**, create a shared watch for returning critical issues, overdue fixes or failed scan sources. Get updates as matches appear or in a daily or weekly digest. The worker must be running (`make start`) for ongoing checks. Admins can also send updates to Slack for real targets. [Walk through the analyst tools](docs/analyst.md)
 
 ## A new CVE is in the news. Does it affect you?
 
@@ -81,7 +81,7 @@ You can only tell if you kept what the scanner saw. easm-replay keeps every scan
 
 ![The demo in a terminal: evidence is replayed with the same result, and two unsafe switches are refused](docs/images/gifs/replay.gif)
 
-The same evidence and the same version always give the same result. Outdated results, and results with records nobody has reviewed, are refused. Watch it yourself with `docker compose run --rm demo`, or read [how the replayable pipeline works](docs/replayable-pipeline.md).
+The same evidence and the same version always give the same result. Outdated results, and results with records nobody has reviewed, are refused. Watch it yourself with `make demo`, or read [how the replayable pipeline works](docs/replayable-pipeline.md).
 
 <img src="docs/images/pipeline.svg" alt="Evidence chunks are verified, normalized by a versioned pipeline and written to projection tables, one transaction per chunk, with unsupported records quarantined" width="100%">
 
@@ -90,6 +90,10 @@ The same evidence and the same version always give the same result. Outdated res
 An exposure from last month is missing today. Did somebody fix it, or did the check that finds it crash?
 
 A scan marks an issue fixed only when the same module looks at the same place again and the problem is gone. If the module crashed, a log is missing or the server didn't answer, **the issue stays open**, and what the scan could not see is listed as a blind spot.
+
+Open an issue’s *View history* to see who did what, which checks ran and when the problem came back. Once the fix is verified, choose *Download proof of fix* to keep the evidence with the ticket.
+
+**Did the scan find everything you expected?** In [Coverage](docs/analyst.md#measure-coverage), compare saved results with an independent DNS, cloud or CMDB inventory. See which hosts the scan found on its own, which it started with and which it missed. Importing the list leaves scan permissions unchanged.
 
 ## And there is more
 
@@ -121,7 +125,7 @@ make start                                        # the first time downloads abo
 In the app, add a target under *Settings → Targets*, add the DNS record that it shows, and press *Scan*. The results appear by themselves when it is done. [BBOT](https://github.com/blacklanternsecurity/bbot) does the discovery, and our own checks add email protection, lookalike domains and certificates.
 
 > [!IMPORTANT]
-> Before anyone else uses your installation: change the four database passwords before the first start, and put the service behind HTTPS. [All settings](docs/setup.md#customers-and-accounts)
+> For a shared installation, use the main checkout. Change the four database passwords before the first start, and put the service behind HTTPS. [All settings](docs/setup.md#customers-and-accounts)
 
 ## Know before you rely on it
 
@@ -137,11 +141,22 @@ This is version 0.6.0. The [test results](docs/TEST_RESULTS.md) say what has bee
 
 More limits are listed for [scanning](docs/scanning.md#known-limits) and [accounts](docs/accounts-and-isolation.md#not-covered). Known problems are in the [issues](https://github.com/iukea1/easm-replay/issues).
 
+## Developing in parallel
+
+In a linked Git worktree, `make web` gives you a separate development database, containers and web port. Use the address it prints. Worktrees share one in-memory PostgreSQL server, so keep disposable data there. The main checkout keeps its database on disk.
+
+- Run `make test` for the suite or `make test T=tests/test_web.py` for one file. Test runs get isolated databases and clean up after themselves. If a full run queues, let it wait.
+- Use `make db-status` to see which databases are in use. In a linked worktree, `make db-reset` removes that worktree’s containers, volumes and database, then creates a fresh database.
+- For a bug that needs a new kind of record, add a made-up example to [the seed](tests/seed.py), describe it in [the seed guide](tests/SEED.md) and add a regression test. Run `make lint test` before pushing.
+
+See [Testing](docs/testing.md) for prerequisites, cleanup and the optional pre-push hook.
+
 ## Documentation
 
 | Read this | To find out |
 |---|---|
 | [Setup](docs/setup.md) | How to install, configure, operate, upgrade and develop it |
+| [Analyst guide](docs/analyst.md) | How to prioritize issues, compare scans, track verified fixes and set up watches |
 | [Replayable pipeline](docs/replayable-pipeline.md) | Why evidence and interpretation are kept apart, and where this is going |
 | [Scanning](docs/scanning.md) | Who may scan what, how a scan runs, what ends it |
 | [Ownership accuracy](docs/ownership-accuracy.md) | How to measure the automatic "is this yours?" answers, and what the numbers can't tell |
