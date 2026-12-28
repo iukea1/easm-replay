@@ -308,6 +308,11 @@ class Services(ApiCase):
         self.assertEqual(shown(), before)
         self.refused(path + "/assets", {"hosts": [host], "hide": ["made-up"]}, "there is no label")
 
+        for body in ({"hide": ["test-or-old"]}, {"show": ["test-or-old"]}):  # or the log would tell what didn't happen
+            self.refused(path + "/assets", {"hosts": [host], "forget": True, **body}, "forget")
+        self.assertFalse([e for e in self.get(self.base + "/audit")["entries"]
+                          if e["action"] == "assets_marked" and e["detail"].get("hosts") == [host]])
+
         self.ok(self.person(self.tenant, "analyst").post(path + "/assets", json={"hosts": [host], "hide": ["test-or-old"]}))
         self.assertEqual(shown(), {(host, 22): (["Remote access"], ["test-or-old"]), (host, 8443): ([], ["test-or-old"]),
                                    (other, 8443): (["Test or old"], [])})

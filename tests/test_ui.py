@@ -193,6 +193,12 @@ assert.equal(labelName('of-an-old-version'), 'of-an-old-version');
                                json.dumps(types), json.dumps(names)], input=script, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_names_of_labels_are_written_once(self):
+        """A name may change, an id may not. So the pages have the names in one place, for the filter too."""
+        elsewhere = {name: re.findall(r'"Sign-in"', text) for name, text in SOURCE.items() if name != 'labels.js'}
+        self.assertEqual(elsewhere.pop('search.js'), ['"Sign-in"'])  # the type of a technology
+        self.assertEqual([name for name, found in elsewhere.items() if found], [])
+
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_audit_log_names_hidden_labels(self):
         script = """

@@ -427,7 +427,7 @@ assert.deepEqual([dialog(), refreshed, keep.picked.size], [null, 1, 0]);
 keep.picked.clear();
 await draw();
 const cells = () => main.querySelectorAll("tbody .c-labels");
-const label = () => cells()[0].querySelector("button");
+const label = () => cells()[0].querySelector(".label");
 assert.deepEqual([cells()[0].querySelector(".tag").textContent, label().textContent, cells()[2].textContent], ["Berlin", "Sign-in", ""]);
 afresh();
 await press("Login pages");
@@ -454,7 +454,7 @@ await inDialog("Not right");
 await inDialog("Not right"); // twice is once
 await go();
 assert.deepEqual([posted(), refreshed, document.activeElement.textContent], [[{ hosts: ["h0.corp.test"], hide: ["sign-in"] }], 1, "Undo"]);
-assert.ok(dialog().textContent.includes("hidden for all ports of the host"));
+assert.ok(dialog().textContent.includes("hidden for all ports of the host") && dialog().textContent.includes(LOGIN.why));
 await draw();
 assert.deepEqual(cells().slice(0, 2).map((el) => el.textContent), ["Berlin", "Berlin"]); // both ports
 afresh();
@@ -477,9 +477,41 @@ await draw();
 Object.assign(ALL[0], { labels: [LOGIN], hidden_labels: [], tags: ["Berlin", "sign-in"] });
 await draw();
 assert.equal(cells()[0].textContent, "Berlinsign-in"); // a person said the same
-Object.assign(ALL[0], { tags: ["Berlin", "PCI", "Paris"] });
-await draw();
-assert.equal(cells()[0].textContent, "BerlinPCI +2");
+// Tags don't push the labels out of the row. What has no room is named by its kind, for the mouse, the keyboard and a finger.
+const cell = async (...what) => {
+  const labels = what[1].map((name) => ({ id: name.toLowerCase(), name, why: `Because of ${name}` }));
+  Object.assign(ALL[0], { tags: what[0], labels });
+  await draw();
+  return cells()[0].textContent;
+};
+const more = () => cells()[0].querySelector(".beyond");
+assert.equal(await cell(["Berlin"], ["Mail"]), "BerlinMail");
+assert.equal(await cell(["Berlin", "PCI"], []), "BerlinPCI");
+assert.equal(await cell([], ["Mail", "Files", "API"]), "MailFiles +1");
+assert.equal(more().getAttribute("aria-label"), "1 more. Labels: API");
+assert.equal(await cell(["Berlin", "PCI", "Paris"], []), "BerlinPCI +1");
+assert.equal(more().getAttribute("aria-label"), "1 more. Tags: Paris");
+assert.equal(await cell(["Berlin", "PCI", "Paris"], ["Sign-in", "Mail"]), "BerlinSign-in +3");
+const tipOf = async (el) => {
+  document.fire("pointerover", { type: "pointerover", pointerType: "mouse", target: el });
+  await new Promise((run) => setTimeout(run, 200));
+  return document.getElementById("tip").textContent;
+};
+assert.equal(await tipOf(more()), "Tags: PCI, Paris. Labels: Mail");
+assert.equal(await tipOf(cells()[0].querySelector(".tag")), "Added by a person");
+afresh();
+more().focus();
+more().click();
+await settle();
+for (const part of ["Berlin", "PCI", "Paris", "added by a person", "Because of Sign-in", "Because of Mail"]) assert.ok(dialog().textContent.includes(part), part);
+assert.ok(!sent.length && dialog().querySelectorAll("button").filter((b) => b.textContent === "Not right").length === 2);
+dialog().dismiss();
+await settle();
+cells()[0].querySelector(".tag").click();
+assert.ok(dialog().textContent.includes("Berlin") && dialog().textContent.includes("added by a person") && !dialog().textContent.includes("PCI"));
+dialog().dismiss();
+await settle();
+ALL[0].labels = [LOGIN];
 Object.assign(ALL[0], { tags: ["Berlin"] });
 // A refresh that takes the label away from under the focus
 await draw();

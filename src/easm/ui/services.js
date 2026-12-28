@@ -5,7 +5,7 @@ import { get, post } from "./api.js";
 import { back, hostSections, tabs } from "./assets.js";
 import { cloudSheet } from "./cloud.js";
 import { filterMenu } from "./filters.js";
-import { labelCell, labelKey, labelSheet } from "./labels.js";
+import { labelCell, labelName, labelSheet } from "./labels.js";
 import { X, can, link } from "./place.js";
 import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, groupsBy, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
 import { selection, shown } from "./selection.js";
@@ -19,7 +19,7 @@ import { STRAY, assetForm, shot } from "./views.js";
 const QUICK = [
   ["Exposed", "priority", ["critical", "high", "medium", "low"]],
   ["New", "new", ["yes"]],
-  ["Login pages", "label", ["Sign-in"]],
+  ["Login pages", "label", [labelName("sign-in")]],
   ["To confirm", "mine", ["unsure", "vendor"]],
   ["Not in your cloud", "cloud", STRAY],
   ["Not a website", "web", ["no"]],
@@ -54,7 +54,7 @@ function line(row, scanned, { open, explain, pick, group = "" }) {
     h("td", { class: "c-name" },
       h("button", { class: "host", "data-row": "", "data-key": `row ${group} ${id(row)}` }, below, h("span", { class: below ? "soft" : "" }, below ? row.domain : at), `:${row.port}`),
       h("div", { class: "sub" }, row.new ? h("b", { class: "mark" }, "New") : null, h("span", { class: row.status >= 500 ? "warn" : row.status ? "" : "soft" }, status(row)), row.title && row.title.toLowerCase() !== status(row).toLowerCase() ? h("span", { class: "soft cut" }, row.title) : null)),
-    h("td", { class: "c-labels", "data-label": "Labels" }, labelCell(row, group, (label) => explain(row, group, label))),
+    h("td", { class: "c-labels", "data-label": "Labels" }, labelCell(row, group, (what, key) => explain(row, group, what, key))),
     h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "No address", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, runsAt(row)))),
     h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, row.tech.length ? row.tech.slice(0, 2).map((t, n) => techName(t, n ? [" ", rest(more)] : null)) : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
     h("td", { class: "c-seen", "data-label": "Seen" }, h("div", null, h("div", { class: late ? "warn" : "" }, date(row.last_seen)), h("div", { class: "soft" }, `Since ${date(row.first_seen)}`))));
@@ -125,10 +125,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const order = (sort) => ask({ sort, way: keep.sort === sort ? other(keep.way) : SORTS[sort][2] });
   const clearAll = () => { input.value = ""; ask({ q: "", filters: {} }); };
   const open = (row, group) => serviceSheet(s, row.host, row.port, { openIssue, refresh, onclose: back(`row ${group} ${id(row)}`) });
-  const explain = (row, group, label) => {
-    const key = labelKey(row, group, label);
-    labelSheet(s, row, label, { refresh, onclose: () => back(keyedAt(key) ? key : `row ${group} ${id(row)}`)() });
-  };
+  const explain = (row, group, what, key) => labelSheet(s, row, what, { refresh, onclose: () => back(keyedAt(key) ? key : `row ${group} ${id(row)}`)() });
   const below = hostSections(s, { openIssue, refresh });
 
   const filter = filterMenu(target, adder, { own, only, offered });

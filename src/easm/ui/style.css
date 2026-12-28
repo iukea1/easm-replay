@@ -523,10 +523,11 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .services tbody tr { cursor: pointer; scroll-margin: 46px 0 8px; } .services tbody tr:is(:hover, :focus-within) { background: var(--raised); } .services tr:hover .host { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .c-score { width: 82px; } .c-shot { width: 92px; } .c-net { width: 158px; } .c-tech { width: 210px; } .c-seen { width: 122px; }
 /* labels and technologies */
-.c-labels { width: 134px; } .label { color: var(--soft); } .label:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; } .tag { padding: 0 5px; border: 1px solid var(--faint); border-radius: 3px; font-weight: 560; }
+.c-labels { width: 134px; } .label, .beyond { color: var(--soft); } :is(.label, .beyond):hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; } .tag { padding: 0 5px; border: 1px solid var(--faint); border-radius: 3px; font-weight: 560; }
 .tech { display: flex; gap: 7px; } .tech .icon { width: 15px; height: 15px; margin-top: 2px; color: var(--soft); }
 .labels, .known { display: grid; gap: 12px; } .labels li { display: flex; align-items: flex-start; gap: 14px; } .labels .btn { flex: none; } .known p { padding-left: 22px; font-size: 14px; }
-@media (max-width: 780px) { .services td.c-labels { align-items: center; } .services td.c-labels:empty { display: none; } .services .label { min-height: 32px; } .services .tag { display: inline-block; margin: 4px 0; } }
+@media (max-width: 780px) { .services td.c-labels { align-items: center; } .services td.c-labels:empty { display: none; } }
+@media (pointer: coarse) { .services td :is(.label, .tag, .beyond) { min-width: 32px; min-height: 32px; } } /* a near miss would open the drawer */
 .services .c-tick { width: 40px; padding: 0 0 0 10px; } .c-tick .tick { display: grid; place-items: center start; min-height: 38px; cursor: pointer; } .c-tick input { margin: 0; } .services tr.picked { background: var(--raised); box-shadow: inset 3px 0 var(--route); }
 .tick input:indeterminate { background: linear-gradient(var(--ink), var(--ink)) center / 8px 2px no-repeat; }
 .by { align-items: center; } .by button { display: flex; align-items: center; gap: 4px; }

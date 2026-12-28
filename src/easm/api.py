@@ -442,6 +442,8 @@ def mark_assets(member: Analyst, target: Target, body: Marks, request: Request):
     """Tags, wrong labels, and whether assets are ours. This never changes the permission and starts no scan."""
     if body.tags is not None and (body.add is not None or body.drop is not None):
         raise KitError('send either all tags, or those to add and to drop')
+    if body.forget and (body.hide is not None or body.show is not None):
+        raise KitError('send either forget, or the labels to hide and to show')  # the log would tell of both
     t, today = member.tenant, state._utc(None)
     detail = body.model_dump()  # history.py replays it
     with _inventory(request, member) as conn:
