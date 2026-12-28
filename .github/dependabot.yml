@@ -4,6 +4,8 @@ updates:
   - package-ecosystem: uv
     directory: /
     schedule: { interval: weekly }
+    # Longer than exclude-newer in pyproject.toml. A younger release doesn't exist for uv, and the whole update fails.
+    cooldown: { default-days: 8 }
     groups: { python: { patterns: ["*"] } }
   - package-ecosystem: github-actions
     directory: /
