@@ -26,8 +26,9 @@ def columns(row):
     words = [row["host"], row["url"], row["title"], *row["ips"], *software, *row["tags"],
              *(issue["title"] for issue in row["issues"])]
     return {
-        **{name: row[name] for name in ("host", "port", "domain", "title", "status", "network", "tags", "cloud",
-                                        "score", "first_seen", "last_seen")},
+        **{name: row[name] for name in ("host", "port", "domain", "title", "status", "tags", "cloud", "score",
+                                        "first_seen", "last_seen")},
+        "network": row["network"] and row["network"]["provider"],
         "ips": [ip.partition("%")[0] for ip in row["ips"]],  # inet knows no zones, as in fe80::1%eth0
         "tech": sorted({tech["name"].lower() for tech in row["tech"]}),
         "ownership": row["mine"],
@@ -202,6 +203,8 @@ FILTERS = {
                     self="tls_self_signed", plain="tls_state = 'none'", none="tls_state = 'none'",
                     unread="tls_state IN ('silent', 'unknown')"),
     "web": _choice(yes="body->>'url' <> ''", no="coalesce(body->>'url', '') = ''"),
+    "picture": _choice(yes="body->>'src' <> ''", no="coalesce(body->>'src', '') = ''"),
+    "tracked": _choice(yes="body->>'tracked' = 'true'", none="body->>'tracked' IS DISTINCT FROM 'true'"),
     "new": _choice(yes="is_new", no="NOT is_new"),
     "gone": _choice(yes="NOT present", no="present"),
     "seen_since": _since("last_seen"), "first_since": _since("first_seen"), "changed_since": _since("changed_at"),
@@ -224,11 +227,14 @@ SORTS = {
 WAYS = {"up": "ASC", "down": "DESC"}
 # A query for the values v of one service, each of them once. Spellings that a filter doesn't tell apart are one group.
 GROUPS = {
-    **{name: f"SELECT {TEXTS[name]}" for name in ("host", "port", "domain", "title", "network", "issuer")},
-    **{name: f"SELECT min(x) FROM unnest({column}) x WHERE x <> '' GROUP BY lower(x)" for name, column in LISTS.items()
-       if name != "tag"},
+    **{name: f"SELECT {text}" for name, text in TEXTS.items()},
+    **{name: f"SELECT min(x) FROM unnest({column}) x WHERE x <> '' GROUP BY lower(x)" for name, column in LISTS.items()},
     "status": f"SELECT {STATUS_CLASS}",
     "ip": "SELECT DISTINCT host(x) FROM unnest(ips) x",
+    "priority": "SELECT CASE WHEN score >= 80 THEN 'critical' WHEN score >= 60 THEN 'high' WHEN score >= 35 THEN 'medium' "
+                "WHEN score > 0 THEN 'low' END",
+    "tracked": "SELECT CASE WHEN body->>'tracked' = 'true' THEN 'yes' END",
+    "web": "SELECT CASE WHEN body->>'url' <> '' THEN 'yes' ELSE 'no' END",
 }
 
 
@@ -266,14 +272,14 @@ def _order(sort, way):
 
 
 def search(conn, t, target, filters, sort="priority", way=None, offset=0, limit=50):
-    """One page of the services that fit, and how many there are on all pages."""
+    """One page of the services that fit, how many there are on all pages, and on how many hosts."""
     order = _order(sort, way)
     sql, params = where(t, target, filters)
-    total = conn.execute(f"SELECT count(*) FROM services WHERE {sql}", params).fetchone()[0]
+    total, hosts = conn.execute(f"SELECT count(*), count(DISTINCT host) FROM services WHERE {sql}", params).fetchone()
     offset, limit = min(max(offset, 0), total), min(max(limit, 0), MOST_ROWS)
     rows = conn.execute(f"SELECT body FROM services WHERE {sql} ORDER BY {order} OFFSET %s LIMIT %s",
                         [*params, offset, limit]).fetchall()
-    return {"rows": [body for body, in rows], "total": total}
+    return {"rows": [body for body, in rows], "total": total, "hosts": hosts}
 
 
 def every(conn, t, target, filters, sort="priority", way=None):
@@ -297,6 +303,16 @@ def groups(conn, t, target, filters, by):
                         f"WHERE {sql} GROUP BY lower(v) ORDER BY count(*) DESC, lower(v) LIMIT %s",
                         [*params, MOST_GROUPS]).fetchall()
     return [{"value": value, "count": count, "score": score} for value, count, score in rows]
+
+
+def known(conn, t, target):
+    """How many services there are, and the groups in which at least one of them has a value."""
+    sql, params = where(t, target, {})
+    some = ", ".join(f"EXISTS (SELECT FROM services, LATERAL ({values}) g(v) WHERE {sql} AND v IS NOT NULL)"
+                     for values in GROUPS.values())
+    total, *has = conn.execute(f"SELECT (SELECT count(*) FROM services WHERE {sql}), {some}",
+                               params * (1 + len(GROUPS))).fetchone()
+    return {"total": total, "groups": [name for name, found in zip(GROUPS, has, strict=True) if found]}
 
 
 def one(conn, t, target, host, port):
