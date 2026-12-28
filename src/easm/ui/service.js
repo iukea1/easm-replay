@@ -3,13 +3,14 @@
 
 import { get } from "./api.js";
 import { trail } from "./issue.js";
+import { labelList } from "./labels.js";
 import { X } from "./place.js";
 import { named, runsAt, status, unresolved } from "./search.js";
+import { techList } from "./tech.js";
 import { ago, dialog, fill, h, plural, scoreMark, sheetHead } from "./ui.js";
 import { ownership, remarks, shot } from "./views.js";
 
 const section = (title, ...inside) => h("section", { class: "stack" }, h("h3", null, title), ...inside);
-const software = (tech) => h("p", null, tech.map((t) => `${t.name} ${t.version || ""}`.trim()).join(", "));
 const soft = (text) => h("p", { class: "soft" }, text);
 const facts = (rows) => h("dl", { class: "about" }, rows.map(([name, value]) => [h("dt", null, name), h("dd", { class: "host" }, value)]));
 
@@ -36,9 +37,10 @@ export function serviceSheet(s, host, port, { openIssue, refresh, onclose }) {
         row.issues.length ? h("div", { class: "rows" }, row.issues.map(issueRow)) : null),
       row.sites.length ? section(row.sites.length > 1 ? `${row.sites.length} websites on this port` : "Web", h("div", { class: "rows" }, row.sites.map((site) => h("div", { class: "row" },
         h("div", { class: "grow" }, h("div", { class: "host" }, site.url), h("div", { class: "soft" }, status(site), site.title ? ` · ${site.title}` : "")))))) : null,
+      section("Labels", labelList(s, row, refresh)),
       section("Network", facts([["IP address", row.ips.join(", ") || "No address"], ["Network", row.network ? [runsAt(row), row.network.region].filter(Boolean).join(", ") : "Not known"], ...(row.domain ? [["Domain", row.domain]] : [])])),
-      section("Technologies", row.tech.length ? software(row.tech) : soft(row.url ? "None recognised" : "Not known")),
-      row.host_tech.length ? section("On this address", software(row.host_tech), soft("Seen at the address, without a port.")) : null,
+      section("Technologies", row.tech.length ? techList(row.tech) : soft(row.url ? "None recognised" : "Not known")),
+      row.host_tech.length ? section("On this address", techList(row.host_tech), soft("Seen at the address, without a port.")) : null,
       h("div", { class: "meta" }, h("span", null, `First seen ${ago(row.first_seen)}`), h("span", null, `Last seen ${ago(row.last_seen)}`)),
     ];
   };

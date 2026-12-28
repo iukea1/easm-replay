@@ -1,4 +1,5 @@
 """The browser code has no build step, so these tests catch what a compiler would."""
+import json
 import re
 import shutil
 import subprocess
@@ -6,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import easm
+from easm.recon import bundled, labels, technology
 
 UI = Path(easm.__path__[0]) / 'ui'
 SCRIPTS = sorted(UI.glob('*.js'))
@@ -165,6 +167,45 @@ for (const [row, text, tone] of said) assert.deepEqual(ends(row, now), {text, to
     def test_one_service_the_pictures_and_the_hosts_without_a_port(self):
         done = subprocess.run(['node', str(Path(__file__).with_name('assets_page.js')), UI.as_uri()],
                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_every_type_of_technology_has_an_icon_and_plain_words(self):
+        script = """
+import assert from 'node:assert/strict';
+const [dom, ui, types, labels] = process.argv.slice(2);
+await import(dom);
+const {techIcon} = await import(`${ui}/tech.js`);
+const {FIELDS, words} = await import(`${ui}/search.js`);
+const {labelName} = await import(`${ui}/labels.js`);
+const drawn = JSON.parse(types).map((type) => techIcon(type).querySelector('path').getAttribute('d'));
+assert.equal(new Set(drawn).size, drawn.length);
+assert.deepEqual(Object.keys(FIELDS.category.values).sort(), JSON.parse(types).sort());
+assert.equal(techIcon('of a newer version').querySelector('path').getAttribute('d'), techIcon('other').querySelector('path').getAttribute('d'));
+assert.equal(words('category', 'library'), 'Code library');
+for (const [id, name] of Object.entries(JSON.parse(labels))) assert.equal(labelName(id), name);
+assert.equal(labelName('of-an-old-version'), 'of-an-old-version');
+"""
+        types = sorted({entry['category'] for entry in bundled.read(technology.FILE)} | {technology.OTHER})
+        self.assertEqual(len(types), 16)
+        names = {label.id: label.name for label in labels.RULES.labels}
+        done = subprocess.run(['node', '--input-type=module', '-', Path(__file__).with_name('fake_dom.js').as_uri(), UI.as_uri(),
+                               json.dumps(types), json.dumps(names)], input=script, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_audit_log_names_hidden_labels(self):
+        script = """
+import assert from 'node:assert/strict';
+await import(process.argv[2]);
+const {said} = await import(process.argv[3]);
+const marked = (detail) => said({action: 'assets_marked', actor: 'x', detail: {target: 'corp', hosts: ['a.test'], ...detail}});
+assert.equal(marked({add: ['Berlin'], hide: null, show: null}), 'marked assets of corp');
+assert.equal(marked({hide: ['sign-in', 'api']}), 'marked assets of corp: hid the labels Sign-in, API');
+assert.equal(marked({hide: ['mail'], show: ['gone-by-now']}), 'marked assets of corp: hid the label Mail, brought back the label gone-by-now');
+"""
+        done = subprocess.run(['node', '--input-type=module', '-', Path(__file__).with_name('fake_dom.js').as_uri(),
+                               (UI / 'settings.js').as_uri()], input=script, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_scan_text_can_never_become_html(self):

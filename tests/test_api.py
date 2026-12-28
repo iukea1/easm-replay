@@ -287,6 +287,39 @@ class Services(ApiCase):
         self.assertEqual(tags["chosen"], ["httpd"])
         self.assertEqual(self.rows("q="), self.rows())
 
+    def test_not_right_hides_a_label_on_all_ports_of_the_host(self):
+        host, other = "staging.hide.example", "test.hide.example"
+        path = self.scanned("hide", *(seed.event("OPEN_TCP_PORT", f"{name}:{port}", port=port, host=name)
+                                      for name, port in ((host, 22), (host, 8443), (other, 8443))))
+
+        permission = {**PERMISSION, "targets": ["hide.example"]}
+        self.ok(self.owner.put(path + "/permission", json={"permission": permission}))
+
+        def shown():
+            return {(r["host"], r["port"]): ([x["name"] for x in r["labels"]], [x["id"] for x in r["hidden_labels"]])
+                    for r in self.rows(path=path)}
+
+        before = shown()
+        self.assertEqual(before, {(host, 22): (["Remote access", "Test or old"], []), (host, 8443): (["Test or old"], []),
+                                  (other, 8443): (["Test or old"], [])})
+        viewer = self.person(self.tenant, "viewer")
+        for body in ({"hide": ["test-or-old"]}, {"show": ["test-or-old"]}):
+            self.assertRefused(viewer.post(path + "/assets", json={"hosts": [host], **body}), 403, "forbidden")
+        self.assertEqual(shown(), before)
+        self.refused(path + "/assets", {"hosts": [host], "hide": ["made-up"]}, "there is no label")
+
+        self.ok(self.person(self.tenant, "analyst").post(path + "/assets", json={"hosts": [host], "hide": ["test-or-old"]}))
+        self.assertEqual(shown(), {(host, 22): (["Remote access"], ["test-or-old"]), (host, 8443): ([], ["test-or-old"]),
+                                   (other, 8443): (["Test or old"], [])})
+        self.assertEqual([r["host"] for r in self.rows("label=Test or old", path)], [other])
+        self.post(path + "/assets", {"hosts": [host], "add": ["Berlin"]})  # another marking leaves it hidden
+        self.assertEqual(shown()[host, 8443], ([], ["test-or-old"]))
+        self.post(path + "/assets", {"hosts": [host], "show": ["test-or-old"]})
+        self.assertEqual(shown(), before)
+        log = [e["detail"] for e in self.get(self.base + "/audit")["entries"] if e["action"] == "assets_marked"]
+        self.assertEqual([(d["hosts"], d["hide"], d["show"]) for d in log[:3]],
+                         [([host], None, ["test-or-old"]), ([host], None, None), ([host], ["test-or-old"], None)])
+
     def test_what_there_is_to_filter_by(self):
         found = self.get(self.real + "/services/known")
         self.assertEqual(found["total"], self.get(self.real + "/services")["total"])

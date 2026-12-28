@@ -18,9 +18,10 @@ const mine = (state, more) => ({ state, score: 40, review: false, why: [], tags:
 const asset = (host, about, more) => ({ host, ips: [], ports: [], sites: [], tech: [], open_issues: 0, top_score: 0, new: false, listed: false, path: [], cloud: null, ...DAYS, mine: about, ...more });
 const site = (url, title, code, src = "") => ({ url, title, status: code, src });
 const SITES = [site("https://www.corp.test/", "Shop", 200, "/shop.jpeg"), site("http://www.corp.test:443/", "Bad request", 400)];
-const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, ...DAYS, ...more });
+const service = (host, port, more) => ({ host, port, domain: "", ips: [], network: null, url: "", title: "", status: null, src: "", sites: [], tech: [], host_tech: [], issues: [], score: 0, mine: "verified", tags: [], tracked: false, cloud: null, new: false, labels: [], hidden_labels: [], ...DAYS, ...more });
 const ROWS = [
-  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, tech: [{ name: "nginx", version: "1.24" }], host_tech: [{ name: "openssh", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70 }),
+  service(WWW, 443, { ...SITES[0], sites: SITES, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, labels: [{ id: "payments", name: "Payments", why: "The name contains “shop”" }], hidden_labels: [{ id: "public-site", name: "Public site", why: "The name contains “www”" }],
+    tech: [{ name: "nginx", category: "server", text: "Serves websites.", version: "1.24" }, { name: "Shelfware", category: "other", text: "", version: "" }], host_tech: [{ name: "openssh", category: "operations", text: "", version: "" }], issues: [{ id: "i1", title: "Exposed .git", severity: "HIGH", score: 70 }], score: 70 }),
   service(WWW, 8443), service(SIX, 8080), service("gone.corp.test", 22),
 ];
 const issue = (id, host, port, title, status = "open") => ({ id, host, port, status, score: { value: 50 }, playbook: { title }, name: title });
@@ -185,10 +186,10 @@ await start();
 await press("[data-row]", "www.corp.test:443");
 assert.equal(sent.at(-1).path, "/services/www.corp.test/443");
 let text = sheet().textContent;
-for (const part of ["www.corp.test:443", "Shop", "https://www.corp.test/", "200 OK", "http://www.corp.test:443/", "400 Bad request", "192.0.2.1", "AWS, eu-1", "nginx 1.24",
+for (const part of ["www.corp.test:443", "Shop", "https://www.corp.test/", "200 OK", "http://www.corp.test:443/", "400 Bad request", "192.0.2.1", "AWS, eu-1", "nginx 1.24", "Web server", "Serves websites.", "Shelfware", "Payments", "The name contains “shop”", "Public site",
   "On this address", "openssh", "1 open issue", "Exposed .git", "No DMARC", "Verified as yours", "Berlin", "Points at an address nobody holds", "Only shows a parking page.", ":8443", "Admin", "Found through", "First seen"])
   assert.ok(text.includes(part), `"${part}" is not in ${text}`);
-assert.ok(!text.includes("Zone transfer") && !/certificate|label|history/i.test(text), text);
+assert.ok(!text.includes("Zone transfer") && !/certificate|history|Other(?! ports)/.test(text), text);
 assert.equal(sheet().querySelector("img").getAttribute("src"), "/shop.jpeg");
 await press("dialog button", "50No DMARC", document.body);
 assert.deepEqual([opened, sheet()], [["i2"], null]);
@@ -199,7 +200,7 @@ await press("dialog .row", "50:8443", document.body);
 assert.equal(sent.at(-1).path, "/services/www.corp.test/8443");
 text = sheet().textContent;
 assert.ok(text.includes("No website seen") && text.includes("Not known") && !text.includes("None recognised"), text);
-assert.ok(!text.includes("On this address"));
+assert.ok(!text.includes("On this address") && text.includes("No label fits."));
 sheet().querySelector("button").focus();
 await draw(); // a refresh replaces the row that was pressed
 await close();
@@ -220,6 +221,16 @@ broken = false;
 await press("dialog button", "Try again", document.body);
 assert.ok(sheet().textContent.includes("Shop"));
 
+// "Not right" and Undo, for all ports of the host. The label keeps its place, and the focus stays.
+const listed = () => sheet().querySelectorAll(".labels li").map((li) => [li.textContent.includes("hidden for all ports of the host"), li.querySelector("button")?.textContent]);
+assert.deepEqual(listed(), [[false, "Not right"], [true, "Undo"]]);
+await press(".labels button", "Undo", sheet());
+assert.deepEqual([sent.at(-1).body, refreshed, listed()], [{ hosts: [WWW], show: ["public-site"] }, 1, [[false, "Not right"], [false, "Not right"]]]);
+assert.ok(document.activeElement === sheet().querySelectorAll(".labels button")[1]);
+await press(".labels button", "Not right", sheet());
+assert.deepEqual([sent.at(-1).body, refreshed, listed()], [{ hosts: [WWW], hide: ["payments"] }, 2, [[true, "Undo"], [false, "Not right"]]]);
+refreshed = 0;
+
 // A tag is saved at once, and the list hears of it
 sheet().querySelector(".tags input").value = "PCI";
 sheet().querySelector(".tags").fire("submit");
@@ -229,6 +240,7 @@ await close();
 await start("viewer");
 await press("[data-row]", "www.corp.test:443");
 assert.ok(sheet().textContent.includes("Berlin") && !sheet().querySelector("form") && !find("button", "Not ours", sheet()));
+assert.deepEqual(listed(), [[false, undefined], [true, undefined]]);
 await close();
 
 // ---- the pictures ----

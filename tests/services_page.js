@@ -11,24 +11,26 @@ const { servicesView } = await import(`${ui}/services.js`);
 
 // ---- a service with 240 services on 120 hosts. Every second one is a website ----
 
+const LOGIN = { id: "sign-in", name: "Sign-in", why: "The name contains “login”" };
 const ALL = Array.from({ length: 240 }, (_, n) => ({
   host: `h${n >> 1}.corp.test`, port: n % 2 ? 443 : 22, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, url: n % 2 ? "https://x.test/" : "", title: "", status: n % 2 ? 200 : null,
-  src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
+  src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, labels: n < 2 ? [LOGIN] : [], hidden_labels: [], first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
 const sent = [];
 const APACHE = "Apache HTTP Server", proper = (v) => (v === "httpd" ? APACHE : v);
 let waiting = null, broken = false, never = false;
 const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech.some((t) => t.name === proper(v)) : !r.tech.length)))
-  && (!p.has("category") || (p.get("category") === "server") === !!r.tech.length) && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
+  && (!p.has("category") || (p.get("category") === "server") === !!r.tech.length) && (!p.has("label") || r.labels.some((l) => p.getAll("label").includes(l.name))) && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
 function reply(path, p) {
   const rows = fits(p), from = Number(p.get("offset") || 0);
   if (never) return { rows: [], total: 0, hosts: 0, groups: [], scanned: null };
-  if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "category", "host", "web", "port", "tag"] };
+  if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "category", "label", "host", "web", "port", "tag"] };
   if (path.endsWith("/groups") && p.get("by") === "ip") return { groups: [{ value: "192.0.2.1", count: rows.length, score: 0 }], chosen: p.getAll("chosen") };
+  if (path.endsWith("/groups") && p.get("by") === "label") return { groups: [{ value: null, count: 238, score: 0 }, { value: "Sign-in", count: 2, score: 0 }], chosen: p.getAll("chosen") };
   if (path.endsWith("/groups")) {
     const count = (value) => rows.filter((r) => (value ? r.tech.some((t) => t.name === value) : !r.tech.length)).length;
     const groups = [null, "nginx", APACHE].map((value) => ({ value, count: count(value), score: 0 })).filter((g) => g.count || g.value === null);
-    if (p.get("by") === "category") for (const g of groups) g.value &&= "server";
+    if (p.get("by") === "category") return { groups: groups.map((g) => ({ ...g, value: g.value && "server" })), chosen: p.getAll("chosen") };
     return { groups, chosen: p.getAll("chosen").map(proper) };
   }
   return { rows: rows.slice(from, from + Number(p.get("limit"))), total: rows.length, hosts: new Set(rows.map((r) => r.host)).size, scanned: "2026-01-02T00:00:00Z" };
@@ -40,6 +42,10 @@ globalThis.fetch = async (address, { method, signal, body } = {}) => {
   if (waiting) await new Promise((go) => waiting.push(go));
   if (signal?.aborted) throw new Error("aborted");
   if (broken) return { ok: false, status: 503, json: async () => ({ message: "The service is busy." }) };
+  if (path === "/assets") for (const r of ALL.filter((r) => it.body.hosts.includes(r.host))) {
+    if (it.body.hide) [r.labels, r.hidden_labels] = [[], [LOGIN]];
+    if (it.body.show) [r.labels, r.hidden_labels] = [[LOGIN], []];
+  }
   return { ok: true, json: async () => (method === "GET" ? reply(path, p) : { views: { [it.body.name]: it.body.filters } }) };
 };
 const settle = async () => { for (let n = 0; n < 60; n++) await new Promise(setImmediate); };
@@ -98,7 +104,7 @@ assert.deepEqual([lists().length, lists()[0].p.has("offset"), lists()[0].p.get("
 assert.deepEqual([rows().length, title(), bar().hidden, keep.picked.size], [50, "120 of 240 services", true, 0]);
 assert.ok(rows().every((name) => name.endsWith(":22")));
 // The list, and one count for each quick filter. What doesn't depend on the filters isn't asked for again.
-assert.ok(sent.length <= 6 && !sent.some((it) => it.path.endsWith("/known")), sent.map((it) => it.path).join());
+assert.ok(sent.length <= 7 && !sent.some((it) => it.path.endsWith("/known")), sent.map((it) => it.path).join());
 await press("Clear all");
 
 // "Show 50 more" while the list is busy counts, and it is the new list that gets longer
@@ -231,7 +237,9 @@ assert.equal(rows().length, 50);
 await draw(); // which asks again what there is to group by
 
 // Groups: only those that hold something, and the services of one when it is opened. A refresh keeps it open.
-assert.deepEqual(["Technology", "Label", "Domain", "Host"].map((text) => !find('.by button', text)?.hidden), [true, false, false, true]);
+assert.deepEqual(["Technology", "Label", "Domain", "Host"].map((text) => !find('.by button', text)?.hidden), [true, true, false, true]);
+await press("Label");
+assert.deepEqual([rows(), main.textContent.includes("1 label. A service can be in several.")], [["Sign-in2 services", "No label238 services"], true]);
 await press("Technology");
 assert.deepEqual(rows(), ["nginx60 services", "No technology seen180 services"]);
 await press("nginx");
@@ -290,7 +298,7 @@ assert.equal(rows().length, 50);
 
 // The menu: values with counts from /groups, without the filter's own values
 await press("Add filter");
-assert.deepEqual(main.querySelectorAll(".fields button").map((b) => b.textContent), ["Tag", "Technology", "Technology type", "Port", "Host", "Website or not"]);
+assert.deepEqual(main.querySelectorAll(".fields button").map((b) => b.textContent), ["Label", "Tag", "Technology", "Technology type", "Port", "Host", "Website or not"]);
 await press("Technology", ".fields button");
 await press("Done");
 assert.ok(document.activeElement === find("button", "Add filter"));
@@ -312,13 +320,19 @@ await press("Clear all");
 await press("Done");
 await press("Add filter");
 await press("Technology type", ".fields button");
-assert.deepEqual(main.querySelectorAll(".values label").map((b) => b.textContent), ["server60", "No type known180"]);
+assert.deepEqual(main.querySelectorAll(".values label").map((b) => b.textContent), ["Web server60", "No technology seen180"]);
 main.querySelectorAll(".values input")[0].click();
 await settle();
-assert.ok(find(".chip", "Technology type: server"));
+assert.ok(find(".chip", "Technology type: Web server"));
 assert.equal(lists().at(-1).p.get("category"), "server");
 sent.length = 0;
 await press("Clear all");
+
+// And to group by, under "More", in words for people
+await press("More");
+await press("Technology type", ".pop button");
+assert.deepEqual([keep.by, rows()], ["category", ["Web server60 services", "No technology seen180 services"]]);
+await press("Services");
 
 // A saved view brings back several values and the search
 state.preferences = { views: { Mine: { q: ["h1"], tech: ["", "nginx"], web: ["no"] }, Triage: { owner: "+Web", filter: "open" } } };
@@ -408,10 +422,81 @@ broken = false;
 await submit();
 assert.deepEqual([dialog(), refreshed, keep.picked.size], [null, 1, 0]);
 
+// ---- labels: those of the rules with their reason, and people's own ----
+
+keep.picked.clear();
+await draw();
+const cells = () => main.querySelectorAll("tbody .c-labels");
+const label = () => cells()[0].querySelector("button");
+assert.deepEqual([cells()[0].querySelector(".tag").textContent, label().textContent, cells()[2].textContent], ["Berlin", "Sign-in", ""]);
+afresh();
+await press("Login pages");
+assert.deepEqual([rows(), keep.filters], [["h0.corp.test:22", "h0.corp.test:443"], { label: ["Sign-in"] }]);
+await press("Clear all");
+afresh();
+label().focus();
+label().click(); // not the drawer of the service
+await settle();
+assert.ok(!sent.length && dialog().textContent.includes(LOGIN.why) && dialog().textContent.includes("for all ports of the host"), dialog().textContent);
+const inDialog = async (text) => {
+  const button = dialog().querySelectorAll("button").find((b) => b.textContent === text);
+  button.focus();
+  button.click();
+  await settle();
+};
+broken = true;
+await inDialog("Not right");
+assert.ok(toasts().includes("The service is busy.") && refreshed === 0 && document.activeElement.textContent === "Not right");
+broken = false;
+afresh();
+waiting = [];
+await inDialog("Not right");
+await inDialog("Not right"); // twice is once
+await go();
+assert.deepEqual([posted(), refreshed, document.activeElement.textContent], [[{ hosts: ["h0.corp.test"], hide: ["sign-in"] }], 1, "Undo"]);
+assert.ok(dialog().textContent.includes("hidden for all ports of the host"));
+await draw();
+assert.deepEqual(cells().slice(0, 2).map((el) => el.textContent), ["Berlin", "Berlin"]); // both ports
+afresh();
+await inDialog("Undo");
+assert.deepEqual([posted(), refreshed, document.activeElement.textContent], [[{ hosts: ["h0.corp.test"], show: ["sign-in"] }], 1, "Not right"]);
+await draw();
+document.activeElement = document.body;
+dialog().dismiss();
+await settle();
+assert.ok(document.activeElement === label());
+// If the label is gone, the focus goes to its service
+label().click();
+await inDialog("Not right");
+await draw();
+document.activeElement = document.body;
+dialog().dismiss();
+await settle();
+assert.equal(document.activeElement.textContent, "h0.corp.test:22");
+await draw();
+Object.assign(ALL[0], { labels: [LOGIN], hidden_labels: [], tags: ["Berlin", "sign-in"] });
+await draw();
+assert.equal(cells()[0].textContent, "Berlinsign-in"); // a person said the same
+Object.assign(ALL[0], { tags: ["Berlin", "PCI", "Paris"] });
+await draw();
+assert.equal(cells()[0].textContent, "BerlinPCI +2");
+Object.assign(ALL[0], { tags: ["Berlin"] });
+// A refresh that takes the label away from under the focus
+await draw();
+label().focus();
+ALL[0].labels = [];
+await draw();
+assert.equal(document.activeElement.textContent, "h0.corp.test:22");
+ALL[0].labels = [LOGIN];
+
 // A viewer can't mark anything, and a supplier's hosts are never ours
 enter("acme", "viewer");
 await draw();
 assert.deepEqual([ticks().length, bar().hidden], [0, true]);
+label().click();
+assert.ok(dialog().textContent.includes(LOGIN.why) && !/Not right|Undo/.test(dialog().textContent));
+dialog().dismiss();
+await settle();
 enter("acme", "analyst");
 state.target = { ...state.target, kind: "supplier" };
 await draw();

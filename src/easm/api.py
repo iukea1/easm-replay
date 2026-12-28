@@ -99,6 +99,8 @@ class Marks(Body):
     tags: list[limited(300)] | None = None  # all that they have from now on
     add: list[limited(300)] | None = None
     drop: list[limited(300)] | None = None
+    hide: list[limited(300)] | None = None  # ids of automatic labels that are not right
+    show: list[limited(300)] | None = None
     forget: bool = False
 
 
@@ -437,7 +439,7 @@ def _allowed(conn, t, target):
 
 @tenant_routes.post('/targets/{target}/assets')
 def mark_assets(member: Analyst, target: Target, body: Marks, request: Request):
-    """Tags, and whether assets are ours. This never changes the permission and starts no scan."""
+    """Tags, wrong labels, and whether assets are ours. This never changes the permission and starts no scan."""
     if body.tags is not None and (body.add is not None or body.drop is not None):
         raise KitError('send either all tags, or those to add and to drop')
     t, today = member.tenant, state._utc(None)
@@ -447,7 +449,7 @@ def mark_assets(member: Analyst, target: Target, body: Marks, request: Request):
         state.change_record(
             conn, t, target, 'assets', lambda record: assets.forget(record, body.hosts) if body.forget else
             assets.mark(record, allowed, body.hosts, mine=body.mine, tags=body.tags, add=body.add or (),
-                        drop=body.drop or (), today=today),
+                        drop=body.drop or (), hide=body.hide or (), show=body.show or (), today=today),
             *_who(member), 'assets_marked', detail)
     named = set(map(assets._host, body.hosts))
     return {a['host']: a['mine'] for a in _state(request, member, target)['assets'] if a['host'] in named}
