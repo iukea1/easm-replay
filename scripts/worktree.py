@@ -281,6 +281,13 @@ def projects():
             project, _, folder = line.partition("\t")
             if PROJECT.fullmatch(project) and os.path.isabs(folder):
                 found[project] = folder
+    images = out("docker", "image", "ls", "--filter", "label=easm.worktree", "--format", "{{.Repository}}:{{.Tag}}").split()
+    for image in images:
+        project = image.partition(":")[0]
+        if PROJECT.fullmatch(project) and project not in found:
+            folder = out("docker", "image", "inspect", image, "--format", '{{index .Config.Labels "easm.worktree"}}', check=False)
+            if os.path.isabs(folder):
+                found[project] = folder
     return found
 
 

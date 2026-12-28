@@ -12,6 +12,7 @@ x-dsn: # the passwords belong to that server, so they are fixed
   worker: &worker "host=db dbname=${EASM_WORKTREE_DB} user=easm_worker password=worker-local-dev-only"
 x-ours: &ours
   image: "${COMPOSE_PROJECT_NAME}:app"
+  build: { labels: *label }
   labels: *label
   networks: [default, server]
 
@@ -33,6 +34,7 @@ services:
     environment: { EASM_WORKER_DATABASE_URL: *worker }
   scanner: # it stays away from every database
     image: "${COMPOSE_PROJECT_NAME}:scanner"
+    build: { labels: *label }
     labels: *label
   admin:
     <<: *ours
