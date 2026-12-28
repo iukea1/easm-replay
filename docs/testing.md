@@ -38,6 +38,14 @@ easm-test-db-1
 
 `python -m unittest discover -s tests` still works, for example inside the BBOT image, which has no pytest. It needs `EASM_TEST_DATABASE_URL` for the tests with a database.
 
+## The lab
+
+`make lab` starts the whole platform with two customers, who scan servers of their own in a network without a way out. It takes about a minute and a half, once the BBOT image is there.
+
+Every worktree has a lab of its own, `easm-lab-<hash of its folder>`, on a free port, so several can run at the same time. It is removed at the end, also after a failure or Ctrl-C. If the computer went down in between, the next run in that folder removes it. Labs whose worktree was deleted go with the next run in any other. `LAB_KEEP=1 make lab` leaves everything running and says where. The lab needs Docker Compose 2.24 or newer.
+
+If several machines or dev containers share one Docker server, don't run the lab in two of them at once: the folder of one doesn't exist for the other, which then takes that lab for abandoned.
+
 ## CI
 
 Every pull request runs these at the same time. A new push ends the run of the one before, and a pull request that only changes `docs/` skips all but the first and the last.
