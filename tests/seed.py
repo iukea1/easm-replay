@@ -528,7 +528,8 @@ def service_table(conn):
                  *(i["title"] for i in issues)]
         values = {
             "tenant": SHAPES, "target": "everything", "host": host, "port": port, "domain": body["domain"],
-            "ips": list(ips), "title": body["title"], "status": body["status"], "network": body["network"],
+            "ips": list(ips), "title": body["title"], "status": body["status"],
+            "network": body["network"] and body["network"]["provider"],
             "tls_state": tls_state, "tech": [t["name"].lower() for t in tech], "tags": body["tags"],
             "ownership": body["mine"], "cloud": body["cloud"], "score": body["score"], "issues": len(issues),
             "is_new": body["new"], "first_seen": at(first), "last_seen": at(last),
@@ -541,11 +542,12 @@ def service_table(conn):
     row("www.everything.example", 443, "read", -60, -10, ips=["203.0.113.10", "2001:db8:a::1"],
         tech=[{"name": "Nginx", "version": "1.2.3"}],
         issues=[{"id": issue("assigned"), "title": "Assigned", "severity": "CRITICAL", "score": 80}],
-        body={**site, "sites": [site], "network": "aws", "mine": "confirmed", "tags": ["Berlin"],
-              "cloud": "yours"},
+        body={**site, "sites": [site], "network": {"provider": "aws", "region": "eu-central-1", "shared": False},
+              "mine": "confirmed", "tags": ["Berlin"], "cloud": "yours"},
         cname=["edge.everything.example"], categories=["web-server"], labels=["login"], changed_at=at(-10),
         tls_not_after=at(80), tls_issuer="Seed CA", tls_sha256="a" * 64, tls_self_signed=True)
-    row("cdn.everything.example", 443, "read", -10, -1, ips=["2001:db8:c::1"], body={"network": "cloudflare"},
+    row("cdn.everything.example", 443, "read", -10, -1, ips=["2001:db8:c::1"],
+        body={"network": {"provider": "cloudflare", "region": "", "shared": True}},
         tls_not_after=at(-1), tls_issuer="Seed CA", tls_sha256="b" * 64, tls_self_signed=False)
     row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"], body={"new": True})
     row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10))

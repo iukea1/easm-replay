@@ -78,7 +78,7 @@ export const ofServices = (view) => Object.values(view).some(Array.isArray);
 
 // ---- words ----
 
-export const NETWORKS = { aws: "AWS", google: "Google Cloud", azure: "Azure", cloudflare: "Cloudflare" };
+const NETWORKS = { aws: "AWS", google: "Google Cloud", azure: "Azure", cloudflare: "Cloudflare" };
 const ANSWERS = { 200: "OK", 201: "Created", 204: "No content", 301: "Moved", 302: "Found", 303: "See other", 307: "Moved for now", 308: "Moved", 400: "Bad request", 401: "Sign-in needed", 403: "Forbidden", 404: "Not found", 405: "Method not allowed", 410: "Gone", 429: "Too many requests", 500: "Server error", 501: "Not supported", 502: "Bad gateway", 503: "Unavailable", 504: "Gateway timeout" };
 const CLASSES = { 2: "OK", 3: "Moved", 4: "Refused", 5: "Server error" };
 
@@ -111,6 +111,7 @@ export function say(name, values) {
   return `${nameOf(name)}: ${values.slice(0, 2).map((v) => words(name, v)).join(" or ")}${values.length > 2 ? ` or ${values.length - 2} more` : ""}`;
 }
 
+export const runsAt = ({ network }) => (network ? NETWORKS[network.provider] || network.provider : "Network unknown");
 export const status = ({ url, status: code }) => (code ? `${code} ${ANSWERS[code] || CLASSES[String(code)[0]] || ""}`.trim() : url ? "Status not known" : "No website");
 export const filtered = () => !!keep.q.trim() || Object.values(keep.filters).some((values) => values?.length);
 export const fits = () => query({ q: keep.q, filters: keep.filters }).toString();

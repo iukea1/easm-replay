@@ -5,7 +5,7 @@ import { get, post } from "./api.js";
 import { cloudSheet } from "./cloud.js";
 import { filterMenu } from "./filters.js";
 import { X, can, link } from "./place.js";
-import { ALL, DAY, FIELDS, GROUPS, NETWORKS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, id, keep, latest, like, load, nameOf, ofServices, query, say, status, words } from "./search.js";
+import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, id, keep, latest, like, load, nameOf, ofServices, query, runsAt, say, status, words } from "./search.js";
 import { selection, shown } from "./selection.js";
 import { dialog, field, fill, form, h, icon, keyed, menu, plural, scoreMark, tip, toast } from "./ui.js";
 import { STRAY, assetForm, assetSheet, shot } from "./views.js";
@@ -56,7 +56,7 @@ function line(row, scanned, { open, pick, group = "" }) {
     h("td", { class: "c-name" },
       h("button", { class: "host", "data-row": "", "data-key": `row ${group} ${id(row)}` }, below, h("span", { class: below ? "soft" : "" }, below ? row.domain : at), `:${row.port}`),
       h("div", { class: "sub" }, row.new ? h("b", { class: "mark" }, "New") : null, h("span", { class: row.status >= 500 ? "warn" : row.status ? "" : "soft" }, status(row)), row.title && row.title.toLowerCase() !== status(row).toLowerCase() ? h("span", { class: "soft cut" }, row.title) : null)),
-    h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "No address", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, NETWORKS[row.network] || row.network || "Network unknown"))),
+    h("td", { class: "c-net", "data-label": "Runs on" }, h("div", null, h("div", null, row.ips[0] || "No address", " ", rest(row.ips.slice(1))), h("div", { class: "soft" }, runsAt(row)))),
     h("td", { class: "c-tech", "data-label": "Technologies" }, h("div", null, tech.length ? [h("div", null, tech[0]), tech.length > 1 ? h("div", null, tech[1], " ", rest(tech.slice(2))) : null] : h("span", { class: "soft" }, row.url ? "None recognised" : "Not known"))),
     h("td", { class: "c-seen", "data-label": "Seen" }, h("div", null, h("div", { class: late ? "warn" : "" }, date(row.last_seen)), h("div", { class: "soft" }, `Since ${date(row.first_seen)}`))));
 }

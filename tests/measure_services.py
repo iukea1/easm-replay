@@ -35,7 +35,8 @@ def row(n):
                "score": 70 - i} for i in range(n % 3)]
     return {
         "host": host, "port": port, "domain": f"shop{n % 90}.corp.test", "ips": [ip, f"2001:db8::{n % 65536:x}"],
-        "network": (None, "aws", "azure")[n % 3], **(site if url else {**site, "title": "", "status": None}),
+        "network": {"provider": ("aws", "azure")[n % 2], "region": "", "shared": False} if n % 3 else None,
+        **(site if url else {**site, "title": "", "status": None}),
         "sites": [site] if url else [], "tech": tech, "host_tech": [], "issues": issues, "score": 70 if issues else 0,
         "mine": "confirmed", "tags": ["Berlin"] if n % 6 == 0 else [], "cloud": "missing", "new": n % 50 == 0,
         "first_seen": "2026-01-11T00:00:00Z", "last_seen": "2026-01-12T00:00:00Z", "tls_state": "read",

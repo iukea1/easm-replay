@@ -12,7 +12,7 @@ const { servicesView } = await import(`${ui}/services.js`);
 // ---- a service with 240 services on 120 hosts. Every second one is a website ----
 
 const ALL = Array.from({ length: 240 }, (_, n) => ({
-  host: `h${n >> 1}.corp.test`, port: n % 2 ? 443 : 22, domain: "corp.test", ips: ["192.0.2.1"], network: "aws", url: n % 2 ? "https://x.test/" : "", title: "", status: n % 2 ? 200 : null,
+  host: `h${n >> 1}.corp.test`, port: n % 2 ? 443 : 22, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, url: n % 2 ? "https://x.test/" : "", title: "", status: n % 2 ? 200 : null,
   src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
 const sent = [];
@@ -78,6 +78,7 @@ enter("acme", "analyst");
 await draw();
 assert.equal(title(), "240 services on 120 hosts");
 assert.equal(rows().length, 50);
+assert.ok(main.querySelector("tbody .c-net").textContent.includes("AWS"));
 await press("Show 50 more");
 assert.equal(rows().length, 100);
 assert.equal(lists().at(-1).p.get("offset"), "50");

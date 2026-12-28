@@ -26,8 +26,9 @@ def columns(row):
     words = [row["host"], row["url"], row["title"], *row["ips"], *software, *row["tags"],
              *(issue["title"] for issue in row["issues"])]
     return {
-        **{name: row[name] for name in ("host", "port", "domain", "title", "status", "network", "tags", "cloud",
-                                        "score", "first_seen", "last_seen")},
+        **{name: row[name] for name in ("host", "port", "domain", "title", "status", "tags", "cloud", "score",
+                                        "first_seen", "last_seen")},
+        "network": row["network"] and row["network"]["provider"],
         "ips": [ip.partition("%")[0] for ip in row["ips"]],  # inet knows no zones, as in fe80::1%eth0
         "tech": sorted({tech["name"].lower() for tech in row["tech"]}),
         "ownership": row["mine"],
