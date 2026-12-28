@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attack surface redesign</title>
+<meta name="claude:search" content="Clickable prototype of a redesigned external attack surface management app, on made-up demo data. A 3D relief shows each internet-facing problem as a peak whose height is its priority, beside a ranked fix list, with a scan-by-scan replay strip, triage table, asset inventory, scan comparison and a management briefing. Dark security console look with a light theme.">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="inventory.css">
+<link rel="stylesheet" href="service.css">
+</head>
+<body>
+<nav id="rail" aria-label="Places"></nav>
+<header id="bar"></header>
+<main id="main" tabindex="-1">
+  <section id="home">
+    <div id="stage">
+      <div id="relief" role="img" aria-label="The attack surface as a relief. The list beside it has the same issues in order."></div>
+      <div id="verdict"></div>
+      <div id="eye"></div>
+      <div id="replay"></div>
+    </div>
+    <aside id="side" aria-label="Fix first"></aside>
+  </section>
+  <section id="page" hidden></section>
+</main>
+<dialog id="box"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="services.js"></script>
+<script src="ready.js"></script>
+<script src="surface.js"></script>
+<script src="inventory.js"></script>
+<script src="service.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
