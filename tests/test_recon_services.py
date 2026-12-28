@@ -299,6 +299,11 @@ def kit(events, extra=None, dnsx=None):
     return {"modules": ["dnsx"], "tools": dns(*events) if dnsx is None else dnsx, **extra}
 
 
+def about(name, text, module, **more):
+    """kit.json with a finding of one of our own checks."""
+    return {"findings": [model.finding(text, module=module, host=name, **more)]}
+
+
 def day(number, *events, extra={}, dnsx=None, **more):
     """The scan of one day in January. Its own checks ended, unless `extra` is None."""
     extra = kit([start("corp.test"), *events], extra, dnsx)
@@ -642,7 +647,7 @@ class History(unittest.TestCase):
         # It works again when dnsx asks.
         names = {name: {"a": ["192.0.2.1"], "cname": []} for name in ("corp.test", "www.corp.test")}
         runs, _ = self.follow((True, {}), (True, {}), (None, {"dnsx": {"names": names, "unanswered": []}}))
-        self.assertEqual(self.judged(*runs), NO_ANSWER)
+        self.assertEqual(self.judged(*runs), ("unseen", "BBOT found no address for www.corp.test, but dnsx did", []))
         # A name that is no starting point is missing then, and dnsx is not asked for what BBOT doesn't have.
         away = seeded(2, {}, corp=bare("corp.test"), dnsx=dns(start("corp.test")))
         self.assertEqual(self.judged(day(1, *www()), away), ("unseen", "The scan did not find www.corp.test", []))
@@ -680,7 +685,39 @@ class History(unittest.TestCase):
         told = dns(start("corp.test"))
         told["names"]["www.corp.test"] = {"a": [], "cname": ["old.cdn.test"]}
         self.assertEqual(self.judged(day(1, *www()), day(2, alias, dnsx=told))[0], "gone")
-        self.assertEqual(self.judged(day(1, *www()), day(2, alias, dnsx=False)), NO_ANSWER)
+        self.assertEqual(self.judged(day(1, *www()), day(2, alias, dnsx=False)),
+                         ("unseen", "DNS gave only an alias for www.corp.test, and no address", []))
+
+    def test_a_finding_without_a_port_is_no_answer_of_the_host(self):
+        """Our own checks ask DNS for the mail records of a domain, and for its lookalikes. That reaches no server."""
+        first, key = seeded(1, {}, site("corp.test")), ("corp.test", 443)
+        mail, alike = (about("corp.test", name, module) for name, module in (("No DMARC record", "email"), ("Lookalike", "lookalike")))
+        works, silent = dns(start("corp.test")), dns(bare("corp.test"))
+        but, nothing = "BBOT found no address for corp.test, but dnsx did", "DNS gave no answer for corp.test"
+        for what, tags, more, why in (
+                ("dnsx found it", (), {"dnsx": works}, but),
+                ("and a finding", (), {"dnsx": works, "extra": mail}, but),
+                ("dnsx failed", (), {"dnsx": silent, "extra": {**mail, "failed": {"dnsx": "x"}}}, nothing),
+                ("no dnsx", (), {"dnsx": False, "extra": alike}, nothing),
+                ("BBOT timed out", ("a-error",), {"dnsx": silent, "extra": mail}, nothing)):
+            with self.subTest(what):
+                row = rows(first, seeded(2, {}, corp=bare("corp.test", *tags), **more))[key]
+                self.assertEqual((row["seen"], row["seen_why"], row["changes"]), ("unseen", why, []))
+        # Nor does it keep a name that was removed.
+        row = rows(first, seeded(2, {}, start("www.corp.test"), corp=bare("corp.test"), extra=mail))[key]
+        self.assertEqual((row["seen"], row["seen_why"]), ("gone", "The standard scan of 2026-01-02 found no address for corp.test"))
+
+    def test_a_host_that_only_a_finding_names_was_not_reached(self):
+        found = about("www.corp.test", "Lookalike", "lookalike")
+        self.assertEqual(self.judged(day(1, *www()), day(2, extra=found)), ("unseen", "The scan did not find www.corp.test", []))
+        shop = start("shop.test")
+        behind, key = day(1, shop, below(shop, port("192.0.2.7", 22))), ("192.0.2.7", 22)
+        row = rows(behind, day(2, extra=about("shop.test", "No DMARC record", "email")))[key]
+        self.assertEqual((row["seen"], row["seen_why"]), ("unseen", "The scan did not start from shop.test"))
+        row = rows(behind, day(2, extra=about("192.0.2.7", "Odd", "email")))[key]
+        self.assertEqual((row["seen"], row["seen_why"]), ("unseen", "The scan did not start from shop.test"))
+        # One with a port has reached the server, so the modules had their chance.
+        self.assertEqual(self.judged(day(1, *www()), day(2, extra=about("www.corp.test", "Odd", "git", port=8443)))[0], "gone")
 
     def test_an_address_behind_a_name_that_got_no_answer_is_not_gone(self):
         shop = start("shop.test")

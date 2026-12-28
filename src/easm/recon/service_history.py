@@ -126,19 +126,26 @@ class _Scan:
         return "" if self.run.complete else "Not every check ended"
 
     @cached_property
-    def hosts(self):
-        return view._hosts(self.snap)
-
-    @cached_property
     def _answering(self):
-        return {host for host, _ in self.services}
+        """The hosts with a port, a website, software on one, or a finding on one. A finding without a port doesn't
+        count: our own checks write such ones about a domain, from what DNS and registries say."""
+        return {host for host, port in self.services if port}
 
     def without_address(self, name):
         """The scan has the name, but BBOT found no address for it, and nothing answered there."""
         return name in self.snap.hosts and not _has_address(self.snap.hosts[name]) and name not in self._answering
 
-    def reached(self, name):
-        return name in self.hosts and not self.without_address(name)
+    def reached(self, host):
+        """The scan had an address for the host, so the modules could look at it."""
+        return host in self._answering or host in self.snap.hosts and not self.without_address(host)
+
+    def no_address(self, name):
+        """What is known of a name that the scan has without an address, if that doesn't prove that it was removed."""
+        if self.snap.lookups.get(name):
+            return f"BBOT found no address for {name}, but dnsx did"
+        if self.snap.hosts[name]["ips"]:
+            return f"DNS gave only an alias for {name}, and no address"
+        return f"DNS gave no answer for {name}"
 
     def removed(self, name):
         """Whether the name has no address any more, as BBOT and dnsx say, and dnsx got answers for others like it.
@@ -154,10 +161,6 @@ class _Scan:
             names = self.snap.hosts.keys() | self.snap.lookups.keys()
             self._by_domain[domain] = {n for n in names if domain and (n == domain or n.endswith(f".{domain}"))}
         return any(map(self.snap.lookups.get, self._by_domain[domain] - {name} or self.snap.lookups))
-
-
-def _no_answer(name):
-    return f"DNS gave no answer for {name}"
 
 
 def _not_from(name):
@@ -232,23 +235,28 @@ class _Story:
 
     def _verdict(self, key, scan, mine):
         """("gone" or "unseen", why) for a service that the scan does not show, or None if it says nothing about it.
-        The first rule that fits counts. mine: whether a scan of the same profile was the last to see the service."""
-        host, which = key[0], f"{scan.snap.profile} scan of {scan.snap.at[:10]}"
-        if key in self.shown and scan.removed(host):
-            return GONE, f"The {which} found no address for {host}"
-        if not mine:
-            return None  # each profile looks differently
-        if scan.run.left_out.by(host):
-            return UNSEEN, "Left out as not yours"
+        mine: whether a scan of the same profile was the last to see the service."""
+        removed = key in self.shown and scan.removed(key[0])
+        if not removed:
+            if not mine:
+                return None  # each profile looks differently
+            if why := self._doubt(key, scan):
+                return UNSEEN, why
+        which = f"{scan.snap.profile} scan of {scan.snap.at[:10]}"
+        return GONE, f"The {which} found no address for {key[0]}" if removed else f"Not in the {which}"
+
+    def _doubt(self, key, scan):
+        """Why a service may be there although a scan of its profile does not show it, or "" if the scan had a good look."""
+        if scan.run.left_out.by(key[0]):
+            return "Left out as not yours"
         if key not in self.shown:
-            return UNSEEN, "No scan has seen its port or website"
-        if scan.without_address(host):
-            return UNSEEN, _no_answer(host)
+            return "No scan has seen its port or website"
+        if scan.without_address(key[0]):
+            return scan.no_address(key[0])
         if why := scan.gap(self.shown[key].found_by(key)):
-            return UNSEEN, why
-        if host not in scan.hosts and (why := self._astray(key, scan)):
-            return UNSEEN, why  # nobody got to look at the ports of a host that nothing led to
-        return GONE, f"Not in the {which}"
+            return why
+        # Nobody got to look at the ports of a host that nothing led to.
+        return "" if scan.reached(key[0]) else self._astray(key, scan)
 
     def _astray(self, key, scan):
         """Why the scan may have missed a host that it does not have, or "" if there is no way to it any more. That is
@@ -261,10 +269,10 @@ class _Story:
         lost = [name for name in way if not scan.reached(name) and not scan.removed(name)]
         for name in lost:
             # Its path may tell of what found it first, in an earlier scan, and not that it was a starting point since.
-            if name not in scan.hosts and "seed" in shown.snap.hosts.get(name, {}).get("tags", ()):
+            if name not in scan.snap.hosts and "seed" in shown.snap.hosts.get(name, {}).get("tags", ()):
                 return _not_from(name)
         if nameless := next(filter(scan.without_address, lost), ""):
-            return _no_answer(nameless)
+            return scan.no_address(nameless)
         if why := next(filter(None, map(scan.astray, paths)), ""):
             return why
         return (f"The scan did not find {lost[0]}" if lost[0] else NO_RECORD) if lost else ""
