@@ -2,104 +2,107 @@
 #
 # name: the proper spelling, as people see it. also: other names of the same product, each in one entry only.
 #   Upper case, dots, dashes and underscores make no difference: "next.js" and "next_js" need no line of their own.
+# maker: who a CPE may name as the maker, where that is not one of the names above. A CPE of anybody else is ignored,
+#   because IBM has an HTTP server too, and Jenkins a plugin called Docker.
 # category: server, proxy, cdn, cloud, language, framework, library, cms, shop, database, analytics, security,
 #   sign-in, mail or operations. What is not in this file is "other".
 # text: what it does, one sentence of at most 90 letters. All of them are our own words. Never copy one, or a list,
 #   from Wappalyzer or its forks: their licence is unclear.
 
 # Server
-- {name: Nginx, also: [nginx open source, f5 nginx], category: server, text: Serves websites and passes requests on to other servers.}
+- {name: Nginx, also: [nginx open source, f5 nginx], maker: [f5, igor_sysoev], category: server, text: Serves websites and passes requests on to other servers.}
 - {name: Apache HTTP Server, also: [apache, http_server, httpd, apache httpd], category: server, text: Serves websites.}
-- {name: IIS, also: [microsoft iis, microsoft iis httpd, internet information services, internet information server], category: server, text: The web server that comes with Windows.}
+- {name: IIS, also: [microsoft iis, microsoft iis httpd, internet information services, internet information server], maker: [microsoft], category: server, text: The web server that comes with Windows.}
 - {name: Caddy, also: [caddy httpd, caddyserver], category: server, text: Serves websites and gets its certificates by itself.}
-- {name: LiteSpeed, also: [litespeed web server, openlitespeed], category: server, text: Serves websites and is common at hosting companies.}
+- {name: LiteSpeed, also: [litespeed web server], maker: [litespeedtech], category: server, text: Serves websites and is common at hosting companies.}
+- {name: OpenLiteSpeed, maker: [litespeedtech], category: server, text: The free edition of LiteSpeed with fewer functions.}
 - {name: OpenResty, also: [ngx_openresty], category: server, text: Nginx with programs in Lua built in.}
-- {name: Tomcat, also: [apache tomcat, apache-coyote, coyote], category: server, text: Runs web applications written in Java.}
-- {name: Jetty, also: [eclipse jetty], category: server, text: A small web server for Java that is often built into other products.}
-- {name: Kestrel, also: [microsoft kestrel], category: server, text: The web server inside ASP.NET Core applications.}
+- {name: Tomcat, also: [apache tomcat, apache-coyote, coyote], maker: [apache], category: server, text: Runs web applications written in Java.}
+- {name: Jetty, also: [eclipse jetty], maker: [eclipse, mortbay], category: server, text: A small web server for Java that is often built into other products.}
+- {name: Kestrel, also: [microsoft kestrel], maker: [microsoft], category: server, text: The web server inside ASP.NET Core applications.}
 - {name: Gunicorn, category: server, text: Runs web applications written in Python.}
-- {name: Uvicorn, category: server, text: Runs Python web applications that handle many requests at once.}
+- {name: Uvicorn, maker: [encode], category: server, text: Runs Python web applications that handle many requests at once.}
 - {name: lighttpd, category: server, text: A small web server that is often found on devices.}
-- {name: WebLogic, also: [weblogic server, oracle weblogic, oracle weblogic server], category: server, text: Runs large Java applications. Made by Oracle.}
-- {name: WebSphere, also: [websphere application server, ibm websphere], category: server, text: Runs large Java applications. Made by IBM.}
-- {name: JBoss, also: [jboss enterprise application platform, jboss application server, red hat jboss], category: server, text: Runs large Java applications. Made by Red Hat.}
-- {name: WildFly, category: server, text: Runs Java applications. The free project behind JBoss.}
+- {name: WebLogic, also: [weblogic server, oracle weblogic, oracle weblogic server], maker: [oracle, bea], category: server, text: Runs large Java applications. Made by Oracle.}
+- {name: WebSphere, also: [websphere application server, ibm websphere], maker: [ibm], category: server, text: Runs large Java applications. Made by IBM.}
+- {name: JBoss, also: [jboss enterprise application platform, jboss application server, red hat jboss], maker: [redhat], category: server, text: Runs large Java applications. Made by Red Hat.}
+- {name: WildFly, maker: [redhat], category: server, text: Runs Java applications. The free project behind JBoss.}
 
 # Proxy
 - {name: HAProxy, category: proxy, text: Spreads requests over several servers.}
 - {name: Envoy, also: [envoy proxy, envoyproxy], category: proxy, text: Passes requests between the services of an application.}
-- {name: Traefik, also: [traefik proxy], category: proxy, text: Passes requests on to containers and finds them by itself.}
-- {name: Varnish, also: [varnish cache], category: proxy, text: Keeps copies of pages so that a website answers faster.}
+- {name: Traefik, also: [traefik proxy], maker: [containo], category: proxy, text: Passes requests on to containers and finds them by itself.}
+- {name: Varnish, also: [varnish cache], maker: [varnish-software, varnish_cache_project], category: proxy, text: Keeps copies of pages so that a website answers faster.}
 - {name: Squid, also: [squid cache, squid http proxy], category: proxy, text: Passes on requests to websites and keeps copies of the answers.}
-- {name: F5 BIG-IP, also: [big-ip, bigip, f5 bigip], category: proxy, text: A device that spreads requests over servers and guards them.}
-- {name: NetScaler, also: [citrix netscaler, netscaler adc, netscaler gateway, citrix adc, citrix gateway], category: proxy, text: A device for spreading requests and for remote access.}
-- {name: Kong, also: [kong gateway], category: proxy, text: Stands in front of APIs and decides who may use them.}
+- {name: F5 BIG-IP, also: [big-ip, bigip, f5 bigip], maker: [f5], category: proxy, text: A device that spreads requests over servers and guards them.}
+- {name: NetScaler, also: [citrix netscaler, netscaler adc, netscaler gateway, citrix adc, citrix gateway], maker: [citrix], category: proxy, text: A device for spreading requests and for remote access.}
+- {name: Kong, also: [kong gateway], maker: [konghq], category: proxy, text: Stands in front of APIs and decides who may use them.}
 
 # Content delivery
 - {name: Cloudflare, also: [cloudflare cdn], category: cdn, text: Stands in front of websites to speed them up and to stop attacks.}
-- {name: CloudFront, also: [amazon cloudfront, aws cloudfront], category: cdn, text: Delivers websites from places near the visitor. Made by Amazon.}
+- {name: CloudFront, also: [amazon cloudfront, aws cloudfront], maker: [amazon], category: cdn, text: Delivers websites from places near the visitor. Made by Amazon.}
 - {name: Akamai, also: [akamai cdn], category: cdn, text: Delivers websites from places near the visitor.}
 - {name: Fastly, also: [fastly cdn], category: cdn, text: Delivers websites from places near the visitor and changes them quickly.}
-- {name: Azure Front Door, also: [microsoft azure front door], category: cdn, text: The entrance to websites that run on Microsoft's cloud.}
-- {name: Google Cloud CDN, category: cdn, text: Delivers websites through Google's own network.}
+- {name: Azure Front Door, also: [microsoft azure front door], maker: [microsoft], category: cdn, text: The entrance to websites that run on Microsoft's cloud.}
+- {name: Google Cloud CDN, maker: [google], category: cdn, text: Delivers websites through Google's own network.}
 - {name: jsDelivr, category: cdn, text: Hands out public JavaScript files for other websites.}
 - {name: cdnjs, category: cdn, text: Hands out well-known JavaScript libraries for other websites.}
 
 # Cloud
-- {name: Amazon Web Services, also: [aws], category: cloud, text: Amazon's cloud for servers and storage and much more.}
-- {name: Amazon S3, also: [aws s3, s3, amazon simple storage service], category: cloud, text: Stores files in Amazon's cloud.}
-- {name: Azure, also: [microsoft azure], category: cloud, text: Microsoft's cloud.}
-- {name: Google Cloud, also: [google cloud platform, gcp], category: cloud, text: Google's cloud.}
+- {name: Amazon Web Services, also: [aws], maker: [amazon], category: cloud, text: Amazon's cloud for servers and storage and much more.}
+- {name: Amazon S3, also: [aws s3, s3, amazon simple storage service], maker: [amazon], category: cloud, text: Stores files in Amazon's cloud.}
+- {name: Azure, also: [microsoft azure], maker: [microsoft], category: cloud, text: Microsoft's cloud.}
+- {name: Google Cloud, also: [google cloud platform, gcp], maker: [google], category: cloud, text: Google's cloud.}
 - {name: Vercel, category: cloud, text: Runs websites for developers and is popular for Next.js.}
 - {name: Netlify, category: cloud, text: Runs websites straight from their source code.}
 - {name: Heroku, category: cloud, text: Runs applications without a server of one's own.}
-- {name: GitHub Pages, category: cloud, text: Publishes simple websites from a GitHub project.}
+- {name: GitHub Pages, maker: [github], category: cloud, text: Publishes simple websites from a GitHub project.}
 - {name: DigitalOcean, category: cloud, text: Rents out servers and is popular with small teams.}
 - {name: Kubernetes, also: [k8s], category: cloud, text: Runs containers on many servers and keeps them alive.}
 
 # Programming language
 - {name: PHP, category: language, text: The language that many websites and shops are written in.}
 - {name: Python, also: [cpython], category: language, text: A language for websites and data and automation.}
-- {name: Ruby, category: language, text: A language for web applications.}
-- {name: Java, also: [openjdk, jdk, jre, oracle java], category: language, text: The language of many large company applications.}
+- {name: Ruby, maker: [ruby-lang], category: language, text: A language for web applications.}
+- {name: Java, also: [openjdk, jdk, jre, oracle java], maker: [oracle, sun], category: language, text: The language of many large company applications.}
 - {name: Node.js, also: [nodejs, node], category: language, text: Runs JavaScript on a server.}
-- {name: Go, also: [golang], category: language, text: A language for servers and tools. Made by Google.}
+- {name: Go, also: [golang], maker: [google], category: language, text: A language for servers and tools. Made by Google.}
 - {name: Perl, category: language, text: An older language that is still found in scripts on servers.}
-- {name: ASP.NET, also: [microsoft asp.net, asp.net core, microsoft asp.net core], category: language, text: Microsoft's way to build web applications.}
-- {name: Microsoft .NET, also: [.net, dotnet, .net framework, .net core, microsoft .net framework], category: language, text: Runs programs written for Microsoft's platform.}
+- {name: ASP.NET, also: [microsoft asp.net, asp.net core, microsoft asp.net core], maker: [microsoft], category: language, text: Microsoft's way to build web applications.}
+- {name: Microsoft .NET, also: [.net, dotnet, .net framework, .net core, microsoft .net framework], maker: [microsoft], category: language, text: Runs programs written for Microsoft's platform.}
 
 # Framework
-- {name: React, also: [reactjs, react.js], category: framework, text: Builds the parts of a page that people click on.}
-- {name: Next.js, also: [nextjs], category: framework, text: Builds complete websites with React.}
+- {name: React, also: [reactjs, react.js], maker: [facebook, meta], category: framework, text: Builds the parts of a page that people click on.}
+- {name: Next.js, also: [nextjs], maker: [vercel, zeit], category: framework, text: Builds complete websites with React.}
 - {name: Vue.js, also: [vue, vuejs], category: framework, text: Builds pages that change without loading again.}
 - {name: Nuxt, also: [nuxt.js, nuxtjs], category: framework, text: Builds complete websites with Vue.js.}
-- {name: Angular, category: framework, text: Builds large web applications that run in the browser. Made by Google.}
+- {name: Angular, maker: [google, angularjs], category: framework, text: Builds large web applications that run in the browser. Made by Google.}
 - {name: Svelte, also: [sveltejs], category: framework, text: Turns components into small scripts for the browser.}
 - {name: Astro, category: framework, text: Builds fast websites that are mostly text.}
-- {name: Ruby on Rails, also: [rails], category: framework, text: Builds web applications in Ruby.}
-- {name: Django, category: framework, text: Builds web applications in Python and brings its own admin pages.}
-- {name: Flask, category: framework, text: Builds small web applications in Python.}
-- {name: FastAPI, category: framework, text: Builds APIs in Python.}
+- {name: Ruby on Rails, also: [rails], maker: [rubyonrails], category: framework, text: Builds web applications in Ruby.}
+- {name: Django, maker: [djangoproject], category: framework, text: Builds web applications in Python and brings its own admin pages.}
+- {name: Flask, maker: [palletsprojects], category: framework, text: Builds small web applications in Python.}
+- {name: FastAPI, maker: [tiangolo], category: framework, text: Builds APIs in Python.}
 - {name: Laravel, category: framework, text: Builds web applications in PHP.}
-- {name: Symfony, category: framework, text: Building blocks for web applications in PHP.}
-- {name: Express, also: [expressjs, express.js], category: framework, text: Answers web requests in Node.js.}
-- {name: Spring, also: [spring framework, spring boot], category: framework, text: Builds company applications in Java.}
+- {name: Symfony, maker: [sensiolabs], category: framework, text: Building blocks for web applications in PHP.}
+- {name: Express, also: [expressjs, express.js], maker: [openjsf], category: framework, text: Answers web requests in Node.js.}
+- {name: Spring, also: [spring framework, spring boot], maker: [vmware, pivotal_software, springsource], category: framework, text: Builds company applications in Java.}
 - {name: Gatsby, also: [gatsbyjs], category: framework, text: Builds websites with React that are finished before anybody visits.}
 
 # Library
 - {name: jQuery, category: library, text: Helps scripts to change a page. Found on very many older websites.}
-- {name: jQuery UI, category: library, text: Adds date pickers and dialogs and other controls to jQuery.}
-- {name: jQuery Migrate, category: library, text: Keeps old scripts working with a newer jQuery.}
-- {name: Bootstrap, also: [twitter bootstrap], category: library, text: Ready-made styles for buttons and forms and page layouts.}
+- {name: jQuery UI, maker: [jquery, jqueryui], category: library, text: Adds date pickers and dialogs and other controls to jQuery.}
+- {name: jQuery Migrate, maker: [jquery], category: library, text: Keeps old scripts working with a newer jQuery.}
+- {name: Bootstrap, also: [twitter bootstrap], maker: [getbootstrap], category: library, text: Ready-made styles for buttons and forms and page layouts.}
 - {name: Tailwind CSS, also: [tailwind, tailwindcss], category: library, text: Small style classes to design a page with.}
 - {name: Lodash, category: library, text: Small helpers for lists and objects in JavaScript.}
 - {name: Moment.js, also: [moment, momentjs], category: library, text: Reads and shows dates and times in JavaScript.}
 - {name: core-js, also: [corejs], category: library, text: Teaches older browsers newer JavaScript.}
 - {name: Font Awesome, also: [fontawesome], category: library, text: A collection of icons for websites.}
-- {name: Google Font API, also: [google fonts], category: library, text: Loads fonts from Google's servers.}
+- {name: Google Font API, also: [google fonts], maker: [google], category: library, text: Loads fonts from Google's servers.}
 - {name: Modernizr, category: library, text: Checks what the visitor's browser is able to do.}
 - {name: Underscore.js, also: [underscore, underscorejs], category: library, text: Helpers for lists in JavaScript that came before Lodash.}
-- {name: webpack, category: library, text: Packs the scripts of a website into a few files.}
+- {name: webpack, maker: [webpack.js], category: library, text: Packs the scripts of a website into a few files.}
 
 # Content management
 - {name: WordPress, category: cms, text: The most common system for websites and blogs.}
@@ -111,16 +114,16 @@
 - {name: Squarespace, category: cms, text: A service to put a website together without programming.}
 - {name: Wix, category: cms, text: A service to build a website by moving blocks around.}
 - {name: Webflow, category: cms, text: A service to design and run websites without programming.}
-- {name: HubSpot CMS, also: [hubspot cms hub], category: cms, text: Runs websites that are tied to HubSpot's marketing tools.}
-- {name: Adobe Experience Manager, also: [aem], category: cms, text: Manages the websites of large companies.}
-- {name: Confluence, also: [atlassian confluence, confluence data center, confluence server], category: cms, text: A wiki where teams write down what they know.}
+- {name: HubSpot CMS, also: [hubspot cms hub], maker: [hubspot], category: cms, text: Runs websites that are tied to HubSpot's marketing tools.}
+- {name: Adobe Experience Manager, also: [aem], maker: [adobe], category: cms, text: Manages the websites of large companies.}
+- {name: Confluence, also: [atlassian confluence, confluence data center, confluence server], maker: [atlassian], category: cms, text: A wiki where teams write down what they know.}
 - {name: MediaWiki, category: cms, text: The wiki software that Wikipedia runs on.}
-- {name: Docusaurus, category: cms, text: Turns text files into a website with documentation.}
+- {name: Docusaurus, maker: [facebook, meta], category: cms, text: Turns text files into a website with documentation.}
 - {name: Moodle, category: cms, text: Runs online courses for schools and companies.}
 
 # Shop
-- {name: WooCommerce, category: shop, text: Turns a WordPress website into a shop.}
-- {name: Magento, also: [adobe commerce, magento open source], category: shop, text: Runs large online shops. Now a part of Adobe.}
+- {name: WooCommerce, maker: [automattic], category: shop, text: Turns a WordPress website into a shop.}
+- {name: Magento, also: [adobe commerce, magento open source], maker: [adobe], category: shop, text: Runs large online shops. Now a part of Adobe.}
 - {name: Shopify, category: shop, text: A service that runs online shops.}
 - {name: PrestaShop, category: shop, text: Runs online shops and is popular in Europe.}
 - {name: Shopware, category: shop, text: Runs online shops and is popular in Germany.}
@@ -129,20 +132,20 @@
 - {name: PayPal, category: shop, text: Takes payments from PayPal accounts and cards.}
 
 # Database
-- {name: MySQL, also: [oracle mysql], category: database, text: A database behind many websites.}
-- {name: MariaDB, category: database, text: A database that grew out of MySQL.}
-- {name: PostgreSQL, also: [postgres, postgresql db], category: database, text: A database for applications of any size.}
-- {name: MongoDB, also: [mongo], category: database, text: A database that stores documents instead of tables.}
-- {name: Redis, also: [redis key-value store], category: database, text: Keeps data in memory for very fast answers.}
-- {name: Elasticsearch, also: [elastic search], category: database, text: Searches through large amounts of text and logs.}
+- {name: MySQL, also: [mysql server, oracle mysql], maker: [oracle], category: database, text: A database behind many websites.}
+- {name: MariaDB, also: [mariadb server], category: database, text: A database that grew out of MySQL.}
+- {name: PostgreSQL, also: [postgresql server, postgres, postgresql db], category: database, text: A database for applications of any size.}
+- {name: MongoDB, also: [mongodb server, mongo], category: database, text: A database that stores documents instead of tables.}
+- {name: Redis, also: [redis server, redis key-value store], maker: [redislabs], category: database, text: Keeps data in memory for very fast answers.}
+- {name: Elasticsearch, also: [elastic search], maker: [elastic], category: database, text: Searches through large amounts of text and logs.}
 - {name: phpMyAdmin, category: database, text: Manages MySQL databases in the browser.}
 - {name: Adminer, category: database, text: Manages databases in the browser with a single PHP file.}
-- {name: InfluxDB, category: database, text: Stores measurements over time.}
-- {name: CouchDB, also: [apache couchdb], category: database, text: A database of documents that is used over the web.}
+- {name: InfluxDB, maker: [influxdata], category: database, text: Stores measurements over time.}
+- {name: CouchDB, also: [apache couchdb], maker: [apache], category: database, text: A database of documents that is used over the web.}
 
 # Analytics
-- {name: Google Analytics, category: analytics, text: Counts visitors and shows what they do on a website.}
-- {name: Google Tag Manager, category: analytics, text: Adds tracking and other scripts to a website without changing its code.}
+- {name: Google Analytics, maker: [google], category: analytics, text: Counts visitors and shows what they do on a website.}
+- {name: Google Tag Manager, maker: [google], category: analytics, text: Adds tracking and other scripts to a website without changing its code.}
 - {name: Matomo, also: [piwik, matomo analytics], category: analytics, text: Counts visitors and can run on a company's own server.}
 - {name: Hotjar, category: analytics, text: Records where visitors click and scroll.}
 - {name: Segment, category: analytics, text: Collects what visitors do and sends it on to other tools.}
@@ -152,49 +155,49 @@
 
 # Security
 - {name: HSTS, also: [http strict transport security, strict-transport-security], category: security, text: Tells browsers to open a website with encryption only.}
-- {name: reCAPTCHA, also: [google recaptcha], category: security, text: Google's check that a visitor is a person.}
+- {name: reCAPTCHA, also: [google recaptcha], maker: [google], category: security, text: Google's check that a visitor is a person.}
 - {name: hCaptcha, category: security, text: Checks that a visitor is a person.}
-- {name: Cloudflare Bot Management, category: security, text: Tells people and programs apart and stops unwanted programs.}
+- {name: Cloudflare Bot Management, maker: [cloudflare], category: security, text: Tells people and programs apart and stops unwanted programs.}
 - {name: Imperva, also: [incapsula, imperva incapsula], category: security, text: Stands in front of websites and stops attacks.}
-- {name: ModSecurity, also: [mod_security], category: security, text: Lets a web server refuse requests that look like attacks.}
+- {name: ModSecurity, also: [mod_security], maker: [trustwave, owasp], category: security, text: Lets a web server refuse requests that look like attacks.}
 - {name: Let's Encrypt, also: [letsencrypt], category: security, text: Gives out free certificates for encrypted websites.}
 
 # Sign-in
-- {name: Keycloak, category: sign-in, text: One sign-in for many applications on a company's own server.}
+- {name: Keycloak, maker: [redhat], category: sign-in, text: One sign-in for many applications on a company's own server.}
 - {name: Okta, category: sign-in, text: A service that gives staff one sign-in for all applications.}
 - {name: Auth0, category: sign-in, text: A sign-in service that developers build into their applications.}
-- {name: Microsoft Entra ID, also: [entra id, azure active directory, azure ad], category: sign-in, text: Microsoft's sign-in for companies. It was called Azure Active Directory.}
-- {name: ADFS, also: [active directory federation services, microsoft adfs], category: sign-in, text: Lets people use their Windows account on websites.}
+- {name: Microsoft Entra ID, also: [entra id, azure active directory, azure ad], maker: [microsoft], category: sign-in, text: Microsoft's sign-in for companies. It was called Azure Active Directory.}
+- {name: ADFS, also: [active directory federation services, microsoft adfs], maker: [microsoft], category: sign-in, text: Lets people use their Windows account on websites.}
 - {name: Authentik, also: [goauthentik], category: sign-in, text: A free server for one sign-in to many applications.}
 
 # Mail
-- {name: Microsoft Exchange, also: [exchange, exchange server, microsoft exchange server], category: mail, text: Microsoft's server for company mail and calendars.}
-- {name: Outlook on the web, also: [outlook web app, outlook web access, owa], category: mail, text: The mail of an Exchange server in the browser.}
+- {name: Microsoft Exchange, also: [exchange, exchange server, microsoft exchange server], maker: [microsoft], category: mail, text: Microsoft's server for company mail and calendars.}
+- {name: Outlook on the web, also: [outlook web app, outlook web access, owa], maker: [microsoft], category: mail, text: The mail of an Exchange server in the browser.}
 - {name: Roundcube, also: [roundcube webmail], category: mail, text: Reads mail in the browser.}
-- {name: Zimbra, also: [zimbra collaboration, zimbra collaboration suite], category: mail, text: Mail and calendars for companies on their own server.}
-- {name: Postfix, also: [postfix smtpd], category: mail, text: Sends and receives mail on many Linux servers.}
+- {name: Zimbra, also: [zimbra collaboration, zimbra collaboration suite], maker: [synacor], category: mail, text: Mail and calendars for companies on their own server.}
+- {name: Postfix, also: [postfix smtpd], maker: [wietse_venema], category: mail, text: Sends and receives mail on many Linux servers.}
 - {name: Exim, also: [exim smtpd], category: mail, text: Sends and receives mail and is common at hosting companies.}
-- {name: Microsoft 365, also: [office 365], category: mail, text: Microsoft's online service for mail and documents.}
-- {name: Google Workspace, also: [g suite], category: mail, text: Google's online service for company mail and documents.}
+- {name: Microsoft 365, also: [office 365], maker: [microsoft], category: mail, text: Microsoft's online service for mail and documents.}
+- {name: Google Workspace, also: [g suite], maker: [google], category: mail, text: Google's online service for company mail and documents.}
 
 # Operations
-- {name: Jenkins, category: operations, text: Builds and tests and ships software automatically.}
-- {name: GitLab, category: operations, text: Stores source code and builds software from it.}
+- {name: Jenkins, maker: [cloudbees], category: operations, text: Builds and tests and ships software automatically.}
+- {name: GitLab, also: [gitlab server], category: operations, text: Stores source code and builds software from it.}
 - {name: Gitea, category: operations, text: Stores source code on a small server of one's own.}
 - {name: Grafana, category: operations, text: Shows measurements as charts.}
 - {name: Prometheus, category: operations, text: Collects measurements from servers and raises alarms.}
-- {name: Kibana, category: operations, text: Shows what is stored in Elasticsearch.}
-- {name: SonarQube, category: operations, text: Looks for mistakes in source code.}
-- {name: Jira, also: [atlassian jira, jira software, jira data center], category: operations, text: Keeps track of tasks and problems in a team.}
-- {name: OpenSSH, category: operations, text: Lets administrators work on a server from far away.}
-- {name: OpenVPN Access Server, category: operations, text: Lets staff into the company network from outside.}
+- {name: Kibana, maker: [elastic, elasticsearch], category: operations, text: Shows what is stored in Elasticsearch.}
+- {name: SonarQube, maker: [sonarsource], category: operations, text: Looks for mistakes in source code.}
+- {name: Jira, also: [jira server, atlassian jira, jira software, jira data center], maker: [atlassian], category: operations, text: Keeps track of tasks and problems in a team.}
+- {name: OpenSSH, also: [openssh server], maker: [openbsd], category: operations, text: Lets administrators work on a server from far away.}
+- {name: OpenVPN Access Server, maker: [openvpn], category: operations, text: Lets staff into the company network from outside.}
 - {name: Docker, also: [docker engine], category: operations, text: Runs applications in containers.}
 - {name: Portainer, category: operations, text: Manages containers in the browser.}
-- {name: RabbitMQ, category: operations, text: Passes messages between applications.}
-- {name: Zabbix, category: operations, text: Watches servers and networks and raises alarms.}
-- {name: Cachet, category: operations, text: Shows on a public page whether services are working.}
-- {name: Ubuntu, also: [ubuntu linux], category: operations, text: A Linux system that many servers run on.}
+- {name: RabbitMQ, also: [rabbitmq server], maker: [vmware, pivotal_software], category: operations, text: Passes messages between applications.}
+- {name: Zabbix, also: [zabbix server], category: operations, text: Watches servers and networks and raises alarms.}
+- {name: Cachet, maker: [cachethq], category: operations, text: Shows on a public page whether services are working.}
+- {name: Ubuntu, also: [ubuntu linux], maker: [canonical], category: operations, text: A Linux system that many servers run on.}
 - {name: Debian, also: [debian linux, debian gnu/linux], category: operations, text: A Linux system known for being stable.}
 - {name: CentOS, also: [centos linux, centos stream], category: operations, text: A free Linux system that is close to Red Hat's.}
-- {name: Windows Server, also: [microsoft windows server], category: operations, text: Microsoft's operating system for servers.}
+- {name: Windows Server, also: [microsoft windows server], maker: [microsoft], category: operations, text: Microsoft's operating system for servers.}
 - {name: UNIX, category: operations, text: A family of operating systems for servers.}

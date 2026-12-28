@@ -70,6 +70,15 @@ export async function load(target, { from = 0, most = PAGE, filters = keep.filte
   return { from, rows, total: page.total, hosts: page.hosts, scanned: page.scanned };
 }
 
+// The groups of the services that fit, and the values that were chosen of this filter as the groups spell them: a saved
+// view may say httpd.
+export function groupsBy(target, by, filters, stop) {
+  const asked = query({ q: keep.q, filters });
+  asked.set("by", by);
+  for (const value of keep.filters[by] || []) asked.append("chosen", value);
+  return get(`${X(target)}/services/groups?${asked}`, stop);
+}
+
 // The hosts of some services, because tags and answers are for hosts
 export function hostsOf(rows) {
   const hosts = [...new Set(rows.map((row) => row.host))];

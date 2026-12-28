@@ -2,7 +2,7 @@
 import unittest
 
 from easm import demo
-from easm.recon import bundled, intel, technology
+from easm.recon import bundled, technology
 
 CATEGORIES = set("server proxy cdn cloud language framework library cms shop database analytics security sign-in mail "
                  "operations other".split())
@@ -27,7 +27,8 @@ class About(unittest.TestCase):
             self.assertEqual(technology.about(raw), {"name": raw, "category": "other", "text": ""})
 
     def test_a_name_inside_another_is_not_the_same(self):
-        for raw in ("Apache Struts", "PHP Server Monitor", "Oracle HTTP Server", "Windows", "server", "React Admin"):
+        for raw in ("Apache Struts", "PHP Server Monitor", "Oracle HTTP Server", "Windows", "server", "React Admin",
+                    "NET", "net", "Spring Data", "Segment Data", "Apache Data", "Spring Platform", "Go Server", "Ghost Software"):
             self.assertEqual(technology.about(raw)["category"], "other", raw)
 
     def test_the_cpe_helps_where_the_name_does_not(self):
@@ -37,6 +38,28 @@ class About(unittest.TestCase):
         self.assertEqual(name("nginx", "cpe:/a:apache:http_server"), "Nginx")  # the name comes first
         for cpe in ("cpe:/a:apache", "cpe:/", "nonsense", "cpe:/a:maker:unheard_of:1"):
             self.assertEqual(name("web thing", cpe), "web thing")
+
+    def test_a_cpe_counts_only_with_its_maker(self):
+        for raw, cpe in (("IBM HTTP Server", "cpe:/a:ibm:http_server:8.5"),
+                         ("Oracle HTTP Server", "cpe:2.3:a:oracle:http_server:12"),
+                         ("OpenBSD httpd", "cpe:/a:openbsd:httpd"),
+                         ("Docker plugin", "cpe:2.3:a:jenkins:docker:1"),
+                         ("Kubernetes plugin", "cpe:2.3:a:jenkins:kubernetes:1"),
+                         ("Symantec Ghost", "cpe:/a:symantec:ghost")):
+            self.assertEqual(technology.about(raw, cpe), {"name": raw, "category": "other", "text": ""})
+        self.assertEqual(name("http_server"), "Apache HTTP Server")
+        self.assertEqual(name("nginx", "cpe:/a:somebody:nginx"), "Nginx")  # then the name decides
+        for cpe, proper in (("f5:nginx", "Nginx"), ("microsoft:exchange_server", "Microsoft Exchange"), ("oracle:mysql", "MySQL"),
+                            ("rubyonrails:rails", "Ruby on Rails"), ("microsoft:.net_framework", "Microsoft .NET"),
+                            ("docker:docker", "Docker"), ("ghost:ghost", "Ghost"), ("openbsd:openssh", "OpenSSH"),
+                            ("lodash_project:lodash", "Lodash"), ("litespeedtech:openlitespeed", "OpenLiteSpeed")):
+            self.assertEqual(name("thing", f"cpe:/a:{cpe}:1"), proper, cpe)
+
+    def test_editions_and_a_dot_in_front(self):
+        self.assertEqual(name("GitLab Enterprise Edition"), "GitLab")
+        self.assertEqual(name(".NET"), "Microsoft .NET")
+        self.assertEqual(name("Microsoft .NET Framework"), "Microsoft .NET")
+        self.assertEqual((name("OpenLiteSpeed"), name("LiteSpeed")), ("OpenLiteSpeed", "LiteSpeed"))
 
     def test_other_spellings_that_the_exploited_list_knows(self):
         self.assertEqual(name("Confluence Data Center"), "Confluence")
@@ -55,7 +78,7 @@ class TheFile(unittest.TestCase):
         self.assertGreater(len(self.entries), 140)
         for entry in self.entries:
             with self.subTest(entry["name"]):
-                self.assertLessEqual(entry.keys(), {"name", "also", "category", "text"})
+                self.assertLessEqual(entry.keys(), {"name", "also", "maker", "category", "text"})
                 self.assertIn(entry["category"], CATEGORIES - {"other"})
                 self.assertTrue(entry["text"].endswith("."))
                 self.assertLessEqual(len(entry["text"]), 90)
@@ -64,7 +87,7 @@ class TheFile(unittest.TestCase):
         seen = {}
         for entry in self.entries:
             for spelling in (entry["name"], *entry.get("also", ())):
-                words = intel.words(spelling)
+                words = technology.words(spelling)
                 self.assertTrue(words, entry)
                 self.assertIsNone(seen.get(words), spelling)
                 seen[words] = entry["name"]
