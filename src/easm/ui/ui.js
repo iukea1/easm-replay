@@ -1,7 +1,7 @@
 // Small building blocks. Scan data is untrusted, so text only ever enters the page as text
 // nodes or through setAttribute on known attributes; there is no HTML string anywhere.
 
-import { SPRING, arrive, calm, land, leave, move, origin, refuse } from "./motion.js";
+import { FALL, SPRING, arrive, calm, land, leave, move, origin, refuse } from "./motion.js";
 import { onLeave } from "./place.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -56,6 +56,10 @@ export function fill(el, ...children) {
   el.replaceChildren();
   add(el, children);
 }
+
+// A button that a refresh of the page finds again by its key, to give it the focus back.
+export const keyed = (key, label, onclick, cls = "btn") => h("button", { class: cls, "data-key": key, onclick }, label);
+export const keyedAt = (key) => [...document.querySelectorAll("[data-key]")].find((el) => el.dataset.key === key && !el.closest("[hidden]"));
 
 // ---- tooltips: hover or keyboard focus, content is a string or a function returning a node ----
 
@@ -163,6 +167,36 @@ export function dialog(cls, content, { onclose } = {}) {
 
 export const sheetHead = (title, close, cls = "") => h("header", null, h("h2", { class: `grow ${cls}` }, title), h("button", { type: "button", class: "btn square", "aria-label": "Close", onclick: close }, icon("close")));
 
+// ---- a button with a list below it. Escape, a choice or a click elsewhere closes it ----
+
+export function menu(button, items, right) {
+  const box = h("div", { class: "menu" }, button);
+  button.setAttribute("aria-expanded", "false");
+  const open = () => box.querySelector(".pop:not([data-closing])");
+  const close = async () => {
+    const pop = open();
+    removeEventListener("pointerdown", outside);
+    removeEventListener("keydown", esc);
+    if (!pop) return;
+    button.setAttribute("aria-expanded", "false");
+    pop.dataset.closing = "";
+    await move(pop, [{ opacity: 1, translate: "0 0", scale: 1 }, { opacity: 0, translate: "0 -10px", scale: 0.95 }], 140, FALL, { fill: "forwards" });
+    pop.remove();
+    land(button, -2);
+  };
+  const outside = (e) => !box.contains(e.target) && close();
+  const esc = (e) => e.key === "Escape" && (close(), button.focus());
+  box.addEventListener("focusout", (e) => e.relatedTarget && !box.contains(e.relatedTarget) && close());
+  button.addEventListener("click", () => {
+    if (open()) return close();
+    button.setAttribute("aria-expanded", "true");
+    box.append(h("div", { class: `pop${right ? " right" : ""}`, onclick: (e) => e.target.closest("a, button") && close() }, items()));
+    addEventListener("pointerdown", outside);
+    addEventListener("keydown", esc);
+  });
+  return box;
+}
+
 // ---- forms: what is wrong is said in the form itself, and what was typed stays ----
 
 export const field = (label, name, more, hint) => h("label", null, label, h("input", { type: "text", name, autocomplete: "off", spellcheck: "false", ...more }), hint ? h("small", null, hint) : null);
@@ -192,13 +226,13 @@ export function form(cls, run, ...children) {
 }
 
 // Before something that can't be taken back, or that other people will notice. `name` has to be typed if given.
-export function sure({ title, text, button, name }, run) {
+export function sure({ title, text, button, name }, run, done) {
   const typed = name ? h("input", { type: "text", placeholder: `Type ${name} to confirm`, "aria-label": `Type ${name} to confirm`, autocomplete: "off", spellcheck: "false", oninput: () => (yes.disabled = typed.value.trim() !== name) }) : null;
   const yes = h("button", { class: "btn bad", disabled: !!name }, button), no = h("button", { type: "button", class: "btn", onclick: () => box.dismiss() }, "Cancel");
   const box = dialog("ask", form("sheet", async () => {
     if (yes.disabled) return;
     await run();
-    box.dismiss();
+    box.dismiss().then(done);
   }, h("h2", null, title), text ? h("p", null, text) : null, typed, h("div", { class: "acts" }, yes, no)));
   (typed || no).focus();
 }

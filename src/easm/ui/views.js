@@ -1,83 +1,36 @@
-// Assets, changes and the report.
+// One asset, changes and the report. The list of assets is in services.js.
 
-import { cloudSheet } from "./cloud.js";
 import { trail } from "./issue.js";
 import { get, post } from "./api.js";
-import { land, rearrange, refuse, underline } from "./motion.js";
-import { X, can, onLeave } from "./place.js";
+import { land, refuse } from "./motion.js";
+import { X, can } from "./place.js";
+import { unresolved } from "./search.js";
 import { additionSheet } from "./targets.js";
 import { ago, choice, counter, day, dialog, download, field, fill, form, h, plural, scoreMark, sheetHead, svg, tip, toast } from "./ui.js";
 
-const shot = (src, alt = "") => h("img", { src, alt, loading: "lazy", decoding: "async" });
-const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Default page", "dead-dns": "Points nowhere", stale: "Looks abandoned" };
+export const shot = (src, alt = "") => h("img", { src, alt, loading: "lazy", decoding: "async" });
+export const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Default page", "dead-dns": "Points nowhere", stale: "Looks abandoned" };
 
 // ---- assets ----
 
-const STRAY = ["missing", "dangling"];
-const keep = { query: "", filter: "all" };
-onLeave(() => Object.assign(keep, { query: "", filter: "all" }));
-export const showOnly = (filter) => Object.assign(keep, { query: "", filter }); // for links that lead here
+export const STRAY = ["missing", "dangling"];
 
 export const needsReview = (a) => a.mine.review;
-const mark = (s, hosts, body) => post(`${X(s.target.name)}/assets`, { hosts, ...body });
+export const mark = (s, hosts, body) => post(`${X(s.target.name)}/assets`, { hosts, ...body });
 
-export function assetsView(s, { openIssue, refresh }) {
-  const retire = new Map(s.retire.map((r) => [r.host, r]));
-  const filters = [["all", "All", (a) => a.mine.state !== "rejected"], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)], ["unsure", "To confirm", needsReview], ["tracked", "Tracked", (a) => a.mine.tracked && a.mine.state !== "rejected"], ["rejected", "Not yours", (a) => a.mine.state === "rejected"], ["cloud", "Not in your cloud", (a) => STRAY.includes(a.cloud?.verdict)]];
-  const unseen = s.cloud?.unseen || [], may = can("analyst"), supplier = s.target.kind === "supplier";
-  const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div"), bulk = h("div");
-  const made = new Map(); // kept, so that pictures don't load again and cards can slide
-  let shown = 48;
-  const list = () => s.assets.filter((filters.find(([f]) => f === keep.filter) || filters[0])[2]).filter((a) => !keep.query || `${a.host} ${a.ips} ${a.mine.tags} ${a.tech.map((t) => t.name)} ${a.sites.map((x) => x.title)}`.toLowerCase().includes(keep.query))
-    .sort((a, b) => b.top_score - a.top_score || !!b.sites[0]?.screenshot - !!a.sites[0]?.screenshot || a.host.localeCompare(b.host));
-  const paint = () => {
-    if (keep.filter !== "unseen" && !s.assets.some((filters.find(([f]) => f === keep.filter) || filters[0])[2])) keep.filter = "all";
-    const only = keep.filter === "unseen" && unseen.length;
-    const all = only ? [] : list();
-    fill(chips, ...[...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]), ["unseen", "Only in your cloud", unseen.length]].filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
-    underline("assets", chips.querySelector('[aria-pressed="true"]'));
-    fill(bulk, may && keep.filter === "unsure" && all.length > 1 && all.every((a) => a.mine.state === "unsure" && a.mine.scope !== "excluded") ? h("button", { class: "btn small", tip: "Everything in this list is yours", onclick: async (e) => {
-      const button = e.currentTarget;
-      button.disabled = true;
-      try {
-        await mark(s, all.map((a) => a.host), { mine: "yes" });
-        toast(`${plural(all.length, "asset")} confirmed`);
-        refresh();
-      } catch (error) {
-        button.disabled = false;
-        refuse(button);
-        toast(error.message, "bad");
-      }
-    } }, `Confirm all ${all.length}`) : null);
-    const card = (a) => {
-      const site = a.sites.find((x) => x.screenshot) || a.sites[0], old = retire.get(a.host);
-      return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue, refresh }) },
-        h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, a.last_seen ? "No website" : "Not scanned yet"), a.open_issues ? scoreMark(a.top_score) : null),
-        h("div", { class: "host cut" }, a.host),
-        h("div", { class: "soft cut" }, [a.mine.review && `Ownership ${a.mine.score}/100`, ...a.mine.tags, a.mine.state === "rejected" && "Not yours", a.mine.state === "vendor" && "Vendor's server", a.mine.state !== "rejected" && a.mine.left_out && "Left out of scans", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
-    };
-    grid.classList.toggle("lines", !!only);
-    if (only) return fill(more), rearrange(grid, () => fill(grid, onlyInCloud(unseen)));
-    rearrange(grid, () => fill(grid, all.slice(0, shown).map((a) => made.get(a.host) || made.set(a.host, card(a)).get(a.host)), all.length ? null : h("div", { class: "empty" }, "No match")));
-    fill(more, ...(all.length > shown ? [h("button", { class: "btn", onclick: () => { shown += 96; paint(); } }, `Show more (${all.length - shown})`)] : []));
-  };
-  paint();
-  const search = h("input", { type: "search", placeholder: "Host, tag, software", value: keep.query, "aria-label": "Filter assets", oninput: (e) => { keep.query = e.target.value.trim().toLowerCase(); shown = 48; paint(); } });
-  return h("div", { class: "wrap" }, h("div", { class: "stack" }, h("div", { class: "tools" }, chips), h("div", { class: "tools" }, search, h("span", { class: "grow" }), bulk, may && !supplier ? h("button", { class: "btn small", tip: "Compare with what your cloud accounts say you own", onclick: () => cloudSheet(s, refresh) }, "Cloud match") : null, may ? h("button", { class: "btn small", onclick: () => assetForm(s, refresh) }, "Add asset") : null)), grid, more);
-}
-
-function onlyInCloud(unseen) {
-  const rows = unseen.filter((u) => !keep.query || `${u.name} ${u.kind} ${u.where}`.toLowerCase().includes(keep.query));
-  return h("div", { class: "rows" }, rows.length ? rows.map((u) => h("div", { class: "row" },
-    h("span", { class: "grow cut" }, h("span", { class: "host" }, u.name), h("span", { class: "soft host" }, u.where)),
-    u.in_scope ? null : h("span", { class: "soft", tabindex: 0, tip: "Your permission doesn't cover it, so scans never look at it" }, "Out of scope"),
-    h("span", { class: "soft" }, u.kind === "address" ? "Address" : u.kind))) : h("div", { class: "empty" }, "No match"));
+// What stands out about a host, apart from its issues
+export function remarks(s, a) {
+  const old = s.retire.find((r) => r.host === a.host);
+  return [
+    old ? h("div", { class: "state warn" }, old.reason) : null,
+    a.cloud ? h("div", { class: STRAY.includes(a.cloud.verdict) ? "state warn" : "soft" }, a.cloud.text) : null,
+  ];
 }
 
 const SURE = { confirmed: "Confirmed as yours", verified: "Verified as yours", vendor: "Your name, a vendor's server", rejected: "Not yours", unsure: "Is this yours?" };
 
 // Whether an asset is ours, and its tags. Answers are saved at once.
-function ownership(s, a, refresh) {
+export function ownership(s, a, refresh) {
   const box = h("div", { class: "stack own" }), supplier = s.target.kind === "supplier", may = can("analyst");
   let saving = false;
   const save = async (body) => {
@@ -87,7 +40,7 @@ function ownership(s, a, refresh) {
       a.mine = (await mark(s, [a.host], body))[a.host] || a.mine;
       paint();
       land(box.firstChild, 2);
-      if ("mine" in body) refresh();
+      refresh();
     } catch (e) {
       refuse(box);
       toast(e.message, "bad");
@@ -119,7 +72,7 @@ function ownership(s, a, refresh) {
   return box;
 }
 
-function assetForm(s, refresh) {
+export function assetForm(s, refresh) {
   const names = (text) => text.split(/[\s,;]+/).filter(Boolean);
   const box = dialog("side", form("sheet entry", async (about) => {
     const hosts = names(about.hosts);
@@ -139,14 +92,13 @@ function assetForm(s, refresh) {
 export function assetSheet(s, host, { openIssue, refresh, onclose }) {
   const a = s.assets.find((x) => x.host === host);
   if (!a) return;
-  const site = a.sites.find((x) => x.screenshot), old = s.retire.find((r) => r.host === host);
-  const issues = s.issues.filter((i) => i.host === host && (i.status === "open" || i.status === "unseen"));
+  const site = a.sites.find((x) => x.screenshot);
+  const issues = s.issues.filter((i) => i.host === host && unresolved(i));
   const box = dialog("side", h("div", { class: "sheet" },
     sheetHead(a.host, () => box.dismiss(), "host"),
     site?.screenshot ? h("div", { class: "shot" }, shot(site.screenshot, `Screenshot of ${site.url}`)) : null,
     ownership(s, a, refresh),
-    old ? h("div", { class: "state warn" }, old.reason) : null,
-    a.cloud ? h("div", { class: STRAY.includes(a.cloud.verdict) ? "state warn" : "soft" }, a.cloud.text) : null,
+    remarks(s, a),
     issues.length ? h("div", { class: "rows" }, issues.map((i) => h("button", { class: "row", onclick: () => box.dismiss().then(() => openIssue(i.id)) }, scoreMark(i.score.value), h("span", { class: "grow cut" }, i.playbook?.title || i.name)))) : null,
     h("div", { class: "stack" }, h("h3", null, "Found through"), trail(a.path, s.target.targets)),
     a.tech.length ? h("div", { class: "stack" }, h("h3", null, "Runs"), h("p", null, a.tech.map((t) => `${t.name} ${t.version || ""}`.trim()).join(", "))) : null,

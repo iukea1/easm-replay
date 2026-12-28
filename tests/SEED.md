@@ -55,14 +55,15 @@ Tests count the rows of the first three, so leave them as they are.
 | A source that did not answer | it is a blind spot | 4d176fe |
 | What a scan left out, answers "not ours" | one that keeps a host below it, one that rejects a target listed in the permission | be18469 |
 | Operations | Reference DNS list, campaign with one unavailable issue, daily coverage watch and both bounds of fix deadlines | `operations.py`, `watches.py` |
-| Shared work | A checked step from an older playbook and a personal view | `register._step`, `api.preference` |
+| Shared work | A checked step from an older playbook; a personal view of exposures, with one text per filter, and one of services, with lists | `register._step`, `api.preference` |
 | `issue_decisions` | each action; accepted until later, until a day that is over, and before it got worse; closed while a scan ran; one that would be refused today; made first and stored last | `register.py`, `test_state.py` |
 | `target_records` | each kind; tickets in each system and state, and one that is still being opened | schema, `integrations.ticket` |
 | `integrations` | each kind. `seed-longest` has two ticket systems, which the table allows and `integrations.save` does not. Read them with `seed.KEY` as `EASM_SECRET_KEY` | schema, `integrations.py` |
 | `ownership_decisions` | each label; a changed mind; an asset that is gone | schema, `inventory.OWNERSHIP` |
 | `public_lists` | networks of three clouds, for each verdict about a host; one list is due for an update | `cloud._judge`, `worker._refresh` |
 | `target_states` | up to date, and of an older version | `state._kept` |
-| `services` | each `tls_state`; a certificate that signed itself, and one that has ended; the lowest and highest port; an IPv6 host; a service that is gone, and one with every column empty that may be | `008_services.sql` |
+| Software on a port that nothing else names | such a host has a service, though its asset names no port | `state._build` |
+| `services` | each `tls_state`; one that a person confirmed and tagged; a certificate that signed itself, and one that has ended; the lowest and highest port; an IPv6 host; a service that is gone, and one with every column empty that may be | `008_services.sql` |
 | `audit_log` | each action, with and without a customer; tags added to and dropped from assets | the calls of `audit`, `history.ownership_history` |
 
 `NOT_SEEDED` in the test lists what is missing on purpose, with the reason.

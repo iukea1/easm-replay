@@ -71,6 +71,7 @@ def rows(ws, body):
                 "score": found[0]["score"]["value"] if found else 0,
                 "mine": mine.get("state", "unsure"),
                 "tags": list(mine.get("tags", ())),
+                "tracked": bool(mine.get("tracked")),  # a person added, answered or tagged it
                 "cloud": (asset.get("cloud") or {}).get("verdict"),
                 "first_seen": since,
                 "last_seen": last.get(key) or max(issue["last_seen"] for issue in found),

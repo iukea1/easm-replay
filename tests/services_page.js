@@ -1,0 +1,370 @@
+// Draws the list of services in a fake document, over a made-up service, and uses it as a person would.
+// Run by test_ui.py: node services_page.js <folder of the pages>
+
+import assert from "node:assert/strict";
+import { document } from "./fake_dom.js";
+
+const ui = process.argv[2];
+const { enter } = await import(`${ui}/place.js`);
+const { keep } = await import(`${ui}/search.js`);
+const { servicesView } = await import(`${ui}/services.js`);
+
+// ---- a service with 240 services on 120 hosts. Every second one is a website ----
+
+const ALL = Array.from({ length: 240 }, (_, n) => ({
+  host: `h${n >> 1}.corp.test`, port: n % 2 ? 443 : 22, domain: "corp.test", ips: ["192.0.2.1"], network: { provider: "aws", region: "eu-1", shared: false }, url: n % 2 ? "https://x.test/" : "", title: "", status: n % 2 ? 200 : null,
+  src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
+}));
+const sent = [];
+let waiting = null, broken = false, never = false;
+const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech[0]?.name === v : !r.tech.length)))
+  && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
+function reply(path, p) {
+  const rows = fits(p), from = Number(p.get("offset") || 0);
+  if (never) return { rows: [], total: 0, hosts: 0, groups: [], scanned: null };
+  if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "host", "web", "port", "tag"] };
+  if (path.endsWith("/groups")) {
+    const some = rows.filter((r) => r.tech.length).length;
+    return { groups: [{ value: null, count: rows.length - some, score: 0 }, ...(some ? [{ value: "nginx", count: some, score: 0 }] : [])] };
+  }
+  return { rows: rows.slice(from, from + Number(p.get("limit"))), total: rows.length, hosts: new Set(rows.map((r) => r.host)).size, scanned: "2026-01-02T00:00:00Z" };
+}
+globalThis.fetch = async (address, { method, signal, body } = {}) => {
+  const url = new URL(address, "http://x"), path = url.pathname.split("/corp")[1], p = url.searchParams;
+  const it = { method, path, p, signal, body: body && JSON.parse(body) };
+  sent.push(it);
+  if (waiting) await new Promise((go) => waiting.push(go));
+  if (signal?.aborted) throw new Error("aborted");
+  if (broken) return { ok: false, status: 503, json: async () => ({ message: "The service is busy." }) };
+  return { ok: true, json: async () => (method === "GET" ? reply(path, p) : { views: { [it.body.name]: it.body.filters } }) };
+};
+const settle = async () => { for (let n = 0; n < 60; n++) await new Promise(setImmediate); };
+const go = async () => {
+  const all = waiting;
+  waiting = null;
+  all.forEach((run) => run());
+  await settle();
+};
+
+// ---- what a person sees and does ----
+
+const main = document.getElementById("main"), state = { target: { name: "corp", kind: "owned", targets: ["corp.test"] }, assets: [], issues: [], retire: [], cloud: null, preferences: {} };
+let refreshed = 0;
+const draw = async () => {
+  main.replaceChildren(servicesView(state, { openIssue() {}, scan() {}, refresh: () => refreshed++ }));
+  await settle();
+};
+const find = (selector, text) => main.querySelectorAll(selector).find((el) => el.textContent.startsWith(text));
+const press = async (text, selector = "button") => {
+  const button = find(selector, text);
+  assert.ok(button, `no button "${text}"`);
+  assert.ok(!button.hidden, `"${text}" is hidden`);
+  button.click();
+  await settle();
+};
+const rows = () => main.querySelectorAll("[data-row]").map((b) => b.textContent);
+const lists = () => sent.filter((it) => it.path === "/services" && Number(it.p.get("limit")) > 1);
+const title = () => main.querySelector("h1").textContent;
+const ticks = () => main.querySelectorAll("[data-pick]");
+const bar = () => main.querySelector(".picks");
+const toasts = () => document.getElementById("toasts").textContent;
+const type = (text) => {
+  const input = main.querySelector('[data-key="search"]');
+  input.value = text;
+  input.fire("input");
+};
+
+enter("acme", "analyst");
+await draw();
+assert.equal(title(), "240 services on 120 hosts");
+assert.equal(rows().length, 50);
+assert.ok(main.querySelector("tbody .c-net").textContent.includes("AWS"));
+await press("Show 50 more");
+assert.equal(rows().length, 100);
+assert.equal(lists().at(-1).p.get("offset"), "50");
+
+// Selecting. A new filter starts again at page 1, and nothing is selected any more.
+ticks()[0].click();
+ticks()[1].click();
+ticks()[2].click();
+assert.ok(bar().textContent.startsWith("3 services on 2 hosts"));
+sent.length = 0;
+await press("Not a website");
+assert.deepEqual([lists().length, lists()[0].p.has("offset"), lists()[0].p.get("limit"), lists()[0].p.get("web")], [1, false, "50", "no"]);
+assert.deepEqual([rows().length, title(), bar().hidden, keep.picked.size], [50, "120 of 240 services", true, 0]);
+assert.ok(rows().every((name) => name.endsWith(":22")));
+// The list, and one count for each quick filter. What doesn't depend on the filters isn't asked for again.
+assert.ok(sent.length <= 6 && !sent.some((it) => it.path.endsWith("/known")), sent.map((it) => it.path).join());
+await press("Clear all");
+
+// "Show 50 more" while the list is busy counts, and it is the new list that gets longer
+waiting = [];
+find("button", "Not a website").click();
+find("button", "Show 50 more").click();
+await go();
+assert.equal(rows().length, 100);
+assert.ok(rows().every((name) => name.endsWith(":22")));
+await press("Clear all");
+
+// The same within the 200 ms after typing
+sent.length = 0;
+type("h1");
+find("button", "Show 50 more").click();
+await settle();
+assert.ok(lists().length && lists().every((it) => it.p.get("q") === "h1"));
+assert.equal(rows().length, fits(new URLSearchParams("q=h1")).length);
+assert.equal(new Set(rows()).size, rows().length);
+await press("Clear all");
+
+// Whoever types on doesn't get the next rows of the new search below those of the old one
+waiting = [];
+find("button", "Show 50 more").click();
+type("h2");
+await go();
+assert.equal(rows().length, 50);
+await new Promise((run) => setTimeout(run, 220));
+await settle();
+assert.ok(rows().every((name) => name.startsWith("h2")));
+await press("Clear all");
+
+// Overtaken requests are dropped
+sent.length = 0;
+waiting = [];
+find("button", "Not a website").click();
+find("button", "New").click();
+assert.deepEqual(lists().map((it) => it.signal.aborted), [true, false]);
+await go();
+await press("Clear all");
+
+// A refresh keeps the focus, whichever control has it. `there` says what must be among them.
+const seen = (el) => !el || (!el.hidden && seen(el.parentNode));
+const controls = () => main.querySelectorAll("button, a, input").filter((el) => seen(el) && !el.disabled);
+const keepsFocus = async (...there) => {
+  const names = controls().map((el) => el.textContent || el.getAttribute("aria-label"));
+  for (const text of there) assert.ok(names.some((name) => name.startsWith(text)), `"${text}" is not among ${names}`);
+  for (const [n, name] of names.entries()) {
+    const was = controls()[n];
+    was.focus();
+    await draw();
+    assert.ok(document.activeElement !== was && document.activeElement === controls()[n], `a refresh takes the focus from "${name}"`);
+  }
+};
+await press("Technology");
+await press("nginx");
+await keepsFocus("Inventory", "Companies", "Coverage", "Search services", "Services", "nginx", "Show 10 more");
+await press("Services");
+type("h1");
+await new Promise((run) => setTimeout(run, 220));
+await settle();
+keep.filters = { tech: ["nginx"], first_since: ["7"] };
+await draw();
+ticks()[0].click();
+await keepsFocus("Export", "First seen in 7 days", "Technology: nginx", "Remove filter Technology", "Clear all", "Sort", "Select all shown", "Seen", "Select h", "Add tag", "Yes, ours", "Not ours", "Clear");
+await press("Clear all");
+type("nowhere");
+await new Promise((run) => setTimeout(run, 220));
+await settle();
+await keepsFocus("Clear filters");
+await press("Clear filters");
+await keepsFocus("Show 50 more");
+never = true;
+enter("acme", "admin"); // only they are offered a scan or a permission
+await draw();
+await keepsFocus("Scan");
+state.target.targets = [];
+await draw();
+await keepsFocus("Give permission");
+state.target.targets = ["corp.test"];
+never = false;
+enter("acme", "analyst");
+await draw();
+
+// A refresh that fails keeps the rows and says so. After another filter they would be the wrong ones.
+broken = true;
+await draw();
+assert.equal(rows().length, 50);
+assert.ok(toasts().includes("The service is busy."));
+await press("Not a website");
+assert.equal(rows().length, 0);
+assert.ok(main.querySelector(".empty").textContent.includes("Try again"));
+await keepsFocus("Try again");
+find("button", "Try again").focus();
+await press("Try again");
+assert.equal(document.activeElement.textContent, "Try again");
+broken = false;
+await press("Try again");
+assert.equal(rows().length, 50);
+assert.ok(document.activeElement === main.querySelector("[data-row]"));
+await press("Clear all");
+
+// Rows that came but were never shown don't count, or "Show 50 more" would go on behind them
+await draw();
+waiting = [];
+find("button", "Show 50 more").click();
+find("button", "Show 50 more").click();
+waiting.shift()();
+await settle();
+assert.equal(waiting.length, 1); // the next 50
+type("");
+await new Promise((run) => setTimeout(run, 220));
+broken = true;
+await go();
+broken = false;
+assert.equal(rows().length, 50);
+await press("Show 50 more");
+assert.deepEqual(rows(), ALL.slice(0, 100).map((r) => `${r.host}:${r.port}`));
+
+// After a failed first load one can still change the filters, before a refresh and after it
+enter("acme", "analyst");
+broken = true;
+for (const time of ["first load", "refresh"]) {
+  await draw();
+  assert.ok(find("button", "Try again") && seen(find("button", "Exposed")), time);
+}
+broken = false;
+await press("Try again");
+assert.equal(rows().length, 50);
+await draw(); // which asks again what there is to group by
+
+// Groups: only those that hold something, and the services of one when it is opened. A refresh keeps it open.
+assert.deepEqual(["Technology", "Label", "Domain", "Host"].map((text) => !find('.by button', text)?.hidden), [true, false, false, true]);
+await press("Technology");
+assert.deepEqual(rows(), ["nginx60 services", "No technology seen180 services"]);
+await press("nginx");
+assert.equal(rows().length, 52);
+assert.equal(lists().at(-1).p.get("tech"), "nginx");
+await press("Show 10 more");
+assert.equal(rows().length, 62);
+await draw();
+assert.equal(rows().length, 62);
+await press("No technology seen");
+assert.equal(lists().at(-1).p.get("tech"), "");
+// Groups have no head with a box in it, and neither has a phone
+const all = main.querySelector(".every input");
+all.click();
+assert.equal(keep.picked.size, 110);
+assert.ok(all.checked && ticks().every((box) => box.checked));
+all.click();
+assert.equal(keep.picked.size, 0);
+await press("Services");
+assert.equal(rows().length, 50);
+
+// The menu: values with counts from /groups, without the filter's own values
+await press("Add filter");
+assert.deepEqual(main.querySelectorAll(".fields button").map((b) => b.textContent), ["Tag", "Technology", "Port", "Host", "Website or not"]);
+await press("Technology", ".fields button");
+await press("Done");
+assert.ok(document.activeElement === find("button", "Add filter"));
+await press("Add filter");
+await press("Technology", ".fields button");
+assert.deepEqual(main.querySelectorAll(".values label").map((b) => b.textContent), ["nginx60", "No technology seen180"]);
+main.querySelectorAll(".values input")[1].click();
+await settle();
+assert.deepEqual(keep.filters.tech, [""]);
+assert.equal(lists().at(-1).p.get("tech"), "");
+main.querySelectorAll(".values input")[0].click();
+await settle();
+assert.ok(find(".chip", "Technology: No technology seen or nginx"));
+assert.equal(new URL(find("a", "Export").getAttribute("href"), "http://x").search, "?tech=&tech=nginx&sort=priority&way=down");
+sent.length = 0;
+await press("Clear all");
+
+// A saved view brings back several values and the search
+state.preferences = { views: { Mine: { q: ["h1"], tech: ["", "nginx"], web: ["no"] }, Triage: { owner: "+Web", filter: "open" } } };
+await press("Views");
+assert.ok(!find(".pop button", "Triage"));
+await press("Mine", ".pop button");
+assert.deepEqual([keep.q, keep.filters], ["h1", { tech: ["", "nginx"], web: ["no"] }]);
+assert.equal(main.querySelector('[data-key="search"]').value, "h1");
+await press("Clear all");
+
+// Not ours: says what it covers before it is sent, and sends hosts
+ticks()[0].click();
+sent.length = 0;
+await press("Not ours");
+const box = document.querySelector("dialog");
+assert.ok(/1 host\b/.test(box.textContent) && box.textContent.includes("1 more service") && box.textContent.includes("Undo"), box.textContent);
+assert.ok(!sent.some((it) => it.method === "POST"));
+box.querySelector("form").fire("submit");
+await settle();
+assert.deepEqual(sent.find((it) => it.method === "POST").body, { hosts: ["h0.corp.test"], mine: "no" });
+assert.deepEqual([keep.picked.size, refreshed], [0, 1]);
+
+// Question, request and message are about the hosts that were selected when the button was pressed
+const dialog = () => document.querySelector("dialog");
+const submit = async () => {
+  dialog().querySelector("form").fire("submit");
+  await settle();
+};
+const posted = () => sent.filter((it) => it.method === "POST" && it.path === "/assets").map((it) => it.body);
+const afresh = () => {
+  sent.length = refreshed = 0;
+  document.getElementById("toasts").replaceChildren();
+};
+afresh();
+ticks()[0].click();
+waiting = [];
+find(".picks button", "Not ours").click();
+ticks()[2].click();
+await go();
+assert.ok(dialog().textContent.includes("Mark 1 host as not yours?"));
+await submit();
+assert.deepEqual([posted(), toasts()], [[{ hosts: ["h0.corp.test"], mine: "no" }], "1 host marked as not yours"]);
+
+// The new list arrives while the dialog is open, and nothing is selected any more
+afresh();
+waiting = [];
+find("button", "Not a website").click();
+ticks()[0].click();
+ticks()[2].click();
+find(".picks button", "Add tag").click();
+await go();
+assert.equal(keep.picked.size, 0);
+assert.ok(dialog().textContent.includes("2 services on 2 hosts"));
+dialog().querySelector("input").value = " PCI ";
+await submit();
+assert.deepEqual([posted(), toasts(), refreshed], [[{ hosts: ["h0.corp.test", "h1.corp.test"], add: [" PCI "] }], "“PCI” added to 2 hosts", 1]);
+await press("Clear all");
+
+afresh();
+ticks()[0].click();
+await press("Remove tag");
+assert.deepEqual(dialog().querySelectorAll("option").map((el) => el.textContent), ["Berlin"]);
+dialog().querySelector("select").value = "Berlin";
+await submit();
+assert.deepEqual([posted(), toasts(), refreshed, dialog()], [[{ hosts: ["h0.corp.test"], drop: ["Berlin"] }], "“Berlin” removed from 1 host", 1, null]);
+
+afresh();
+ticks()[0].click();
+ticks()[1].click();
+await press("Yes, ours");
+assert.deepEqual([posted(), toasts(), refreshed, keep.picked.size], [[{ hosts: ["h0.corp.test"], mine: "yes" }], "1 host confirmed as yours", 1, 0]);
+
+// A marking that fails says so, and what was selected stays selected
+afresh();
+ticks()[0].click();
+broken = true;
+await press("Yes, ours");
+assert.deepEqual([toasts(), refreshed, keep.picked.size], ["The service is busy.", 0, 1]);
+await press("Not ours"); // it can't even count, so it doesn't ask
+assert.deepEqual([posted().length, dialog()], [1, null]);
+await press("Add tag");
+dialog().querySelector("input").value = "PCI";
+await submit();
+assert.ok(dialog().textContent.includes("The service is busy."));
+assert.deepEqual([refreshed, keep.picked.size], [0, 1]);
+broken = false;
+await submit();
+assert.deepEqual([dialog(), refreshed, keep.picked.size], [null, 1, 0]);
+
+// A viewer can't mark anything, and a supplier's hosts are never ours
+enter("acme", "viewer");
+await draw();
+assert.deepEqual([ticks().length, bar().hidden], [0, true]);
+enter("acme", "analyst");
+state.target = { ...state.target, kind: "supplier" };
+await draw();
+ticks()[0].click();
+assert.deepEqual(["Add tag", "Yes, ours", "Not ours"].map((text) => !!find(".picks button", text)), [true, false, false]);
+
+process.exit(); // without waiting until the last toast is gone
