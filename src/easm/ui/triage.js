@@ -1,6 +1,7 @@
 import { post } from "./api.js";
 import { X } from "./place.js";
 import { FILTERS, defaults } from "./queue.js";
+import { ofServices } from "./services.js";
 import { choice, dialog, field, fill, form, h, plural, sheetHead, toast } from "./ui.js";
 
 const unique = (values) => [...new Set(values.filter(Boolean))].sort();
@@ -15,7 +16,7 @@ export function filtersSheet(state, current, apply) {
     draw();
   };
   const draw = () => {
-    const views = Object.entries(state.preferences?.views || {});
+    const views = Object.entries(state.preferences?.views || {}).filter(([, view]) => !ofServices(view));
     fill(saved, views.length ? h("h3", null, "My views") : null, views.map(([name, values]) =>
       h("div", { class: "tools" }, h("button", { class: "link grow cut", onclick: () => use({ ...defaults(), ...values }) }, name),
         button("Remove", async () => { try { await save({ name }); } catch (e) { toast(e.message, "bad"); } }))));

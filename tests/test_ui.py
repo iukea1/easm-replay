@@ -69,7 +69,7 @@ globalThis.addEventListener = () => {};
 globalThis.document = {addEventListener, getElementById: () => ({replaceChildren() {}})};
 globalThis.ResizeObserver = class {};
 const {enter} = await import(process.argv[3]);
-const {arrived, change, ends, keep, load, query, showOnly} = await import(process.argv[2]);
+const {arrived, change, ends, hostsOf, keep, load, ofServices, query, showOnly} = await import(process.argv[2]);
 const text = (state) => query(state).toString();
 
 // Nobody chose the first two. An empty value is chosen, and means "has none".
@@ -78,6 +78,19 @@ assert.equal(text({q: ' port:443 ', filters: {cloud: ['missing', 'dangling'], ne
              'q=port%3A443&cloud=missing&cloud=dangling&new=yes&sort=last&way=up');
 assert.equal(text({filters: {}, offset: 0}), '');
 assert.equal(text({filters: {}, offset: 50, limit: 50}), 'offset=50&limit=50');
+
+// So many days back, by the date, so that a saved view stays true and two requests on one day are equal
+const day = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+assert.equal(text({filters: {first_since: ['7']}}), `first_since=${day}`);
+assert.equal(text({filters: {first_since: ['2026-01-31']}}), 'first_since=2026-01-31');
+
+// A marking is for hosts, though services are selected
+const three = [{host: 'a.test', port: 80}, {host: 'b.test', port: 443}, {host: 'a.test', port: 443}];
+assert.deepEqual(hostsOf(three), {hosts: ['a.test', 'b.test'], text: '3 services on 2 hosts'});
+assert.deepEqual(hostsOf(three.slice(1, 2)), {hosts: ['b.test'], text: '1 service on 1 host'});
+
+// Exposures and services share the saved views. Only those of services hold lists.
+assert.deepEqual([{tech: ['nginx']}, {tag: 'x', filter: 'open'}, {}].map(ofServices), [true, false, false]);
 
 // A link sets its filter and nothing else, also for a target that is not open yet.
 arrived('one');
@@ -98,7 +111,7 @@ globalThis.fetch = async (url) => {
   asked.push(p);
   const rows = Array.from({length: Math.max(0, Math.min(limit, total - from))}, (_, n) => ({host: `h${from + n}`, port: 1}));
   if (hold) await new Promise((go) => waiting.push(go));
-  return {ok: true, json: async () => ({rows, total, scanned: null})};
+  return {ok: true, json: async () => ({rows, total, hosts: total, scanned: null})};
 };
 enter('acme');
 assert.equal((await load('one')).rows.length, 50);
@@ -125,7 +138,7 @@ const old = load('one'), latest = load('one');
 waiting[1]();
 assert.equal((await latest).rows.length, 50);
 waiting[0]();
-assert.equal(await old, null);
+assert.equal(await Promise.race([old, new Promise((go) => setTimeout(go, 20, 'dropped'))]), 'dropped');
 
 // The end of a certificate. The 30 days are those of the filter `cert=soon`.
 const now = new Date(2026, 5, 15, 12), at = (...date) => ({tls_state: 'read', tls_not_after: new Date(2026, ...date).toISOString()});
@@ -140,6 +153,12 @@ for (const [row, text, tone] of said) assert.deepEqual(ends(row, now), {text, to
 """
         done = subprocess.run(['node', '--input-type=module', '-', (UI / 'services.js').as_uri(),
                                (UI / 'place.js').as_uri()], input=script, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_page_of_services_as_a_person_uses_it(self):
+        done = subprocess.run(['node', str(Path(__file__).with_name('services_page.js')), UI.as_uri()],
+                              capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_scan_text_can_never_become_html(self):

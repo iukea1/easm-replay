@@ -222,13 +222,13 @@ export function form(cls, run, ...children) {
 }
 
 // Before something that can't be taken back, or that other people will notice. `name` has to be typed if given.
-export function sure({ title, text, button, name }, run) {
+export function sure({ title, text, button, name }, run, done) {
   const typed = name ? h("input", { type: "text", placeholder: `Type ${name} to confirm`, "aria-label": `Type ${name} to confirm`, autocomplete: "off", spellcheck: "false", oninput: () => (yes.disabled = typed.value.trim() !== name) }) : null;
   const yes = h("button", { class: "btn bad", disabled: !!name }, button), no = h("button", { type: "button", class: "btn", onclick: () => box.dismiss() }, "Cancel");
   const box = dialog("ask", form("sheet", async () => {
     if (yes.disabled) return;
     await run();
-    box.dismiss();
+    box.dismiss().then(done);
   }, h("h2", null, title), text ? h("p", null, text) : null, typed, h("div", { class: "acts" }, yes, no)));
   (typed || no).focus();
 }

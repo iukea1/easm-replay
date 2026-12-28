@@ -305,7 +305,6 @@ main { view-transition-name: view; background: var(--bg); } /* opaque, so that t
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; } }
 
 /* companies and the domains that may be theirs */
-.grid.lines { display: block; }
 .claim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 13px 0; border-bottom: 1px solid var(--line); }
 .claim .grow { flex: 1 1 260px; min-width: 0; }
 .claim .host { font-size: 18px; font-weight: 600; }
@@ -513,9 +512,9 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 }
 
 /* Assets: one row per service */
-.services { gap: 0; } .services h1 { max-width: none; } .services .stack { gap: 14px; } .services > .stack > .stack { gap: 20px; }
+.services { gap: 0; } .services h1 { max-width: none; } .services .stack { gap: 14px; } .services > .stack > .stack { gap: 20px; } .services > .stack > .stack:has(.by) { gap: 4px; }
 .parts { display: flex; gap: 20px; } .parts a { min-height: 38px; display: flex; align-items: center; color: var(--soft); text-decoration: none; font-weight: 560; } .parts a:hover { color: var(--ink); } .parts a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px var(--route); }
-.services .search { display: flex; gap: 8px; } .services .search .btn { min-height: 40px; } .search label { position: relative; flex: 1; } .search .icon { position: absolute; left: 12px; top: 12px; color: var(--soft); pointer-events: none; } .services .search input { padding-left: 40px; }
+.services .search { display: flex; gap: 8px; } .services .search .btn { min-height: 40px; } .search > label { position: relative; flex: 1; } .search > label .icon { position: absolute; left: 12px; top: 12px; color: var(--soft); pointer-events: none; } .services .search > label input { padding-left: 40px; }
 .services .filters button[aria-pressed="true"] { box-shadow: inset 0 -3px; }
 .services [aria-busy="true"] :is(tbody, .empty) { opacity: .5; } .services :is(tbody, .empty) { transition: opacity .15s .15s; } /* a quick answer doesn't flicker */
 .services table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 14px; line-height: 1.34; }
@@ -523,12 +522,30 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .services td { height: 60px; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .services tbody tr { cursor: pointer; scroll-margin: 46px 0 8px; } .services tbody tr:is(:hover, :focus-within) { background: var(--raised); } .services tr:hover .host { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .c-score { width: 82px; } .c-shot { width: 92px; } .c-net { width: 158px; } .c-tech { width: 210px; } .c-seen { width: 122px; }
+.services .c-tick { width: 40px; padding: 0 0 0 10px; } .c-tick .tick { display: grid; place-items: center start; min-height: 38px; cursor: pointer; } .c-tick input { margin: 0; } .services tr.picked { background: var(--raised); box-shadow: inset 3px 0 var(--route); }
+.tick input:indeterminate { background: linear-gradient(var(--ink), var(--ink)) center / 8px 2px no-repeat; }
+.by { align-items: center; } .by button { display: flex; align-items: center; gap: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips:empty { display: none; } .chip { display: flex; max-width: 100%; border: 1px solid var(--route); border-radius: 3px; font-size: 14px; font-weight: 560; } .chip button { min-height: 32px; padding: 4px 4px 4px 11px; overflow-wrap: anywhere; } .chip button + button { flex: none; width: 32px; padding: 0; display: grid; place-items: center; } .chip button:hover { background: var(--hover); } .chip .icon, .view .icon { width: 14px; height: 14px; }
+.grouped thead { visibility: collapse; } /* not display: none, because the columns take their widths from it */
+.services .group { cursor: default; } .services .group td { height: auto; padding: 0; } .services .group p { padding: 12px 8px; } .services .group .btn { margin: 10px 0 10px 34px; }
+.services .group [data-row] { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 8px; } .group [data-row] .icon { rotate: -90deg; color: var(--soft); transition: rotate .3s var(--ease); } .group [aria-expanded="true"] .icon { rotate: 0deg; } .group .nothing { width: 38px; } .group .name { font-size: 16px; font-weight: 640; }
+.picks { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--ink); }
+/* the filter menu keeps its place while its content changes */
+.choose { width: 420px; max-width: 100%; padding: 6px; } .pop:has(.choose) { max-width: min(436px, calc(100vw - 16px)); overflow: hidden; } .pop p { padding: 11px 14px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; } .choose .back { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; } .choose .back button { width: auto; padding: 8px 10px; } .choose .back .icon { rotate: 90deg; }
+.values { max-height: min(400px, 46vh); overflow-y: auto; } .values label { display: flex; align-items: center; gap: 12px; padding: 8px 10px; cursor: pointer; overflow-wrap: anywhere; } .values label:hover { background: var(--raised); } .values input { margin: 0; } .choose :focus-visible { outline-offset: -2px; }
+.choose .foot { display: flex; align-items: center; gap: 14px; padding: 8px 4px 2px 10px; border-top: 1px solid var(--line); } .choose .foot button { width: auto; padding: 0 11px; } .choose .foot .main:hover { background: var(--route); }
+.view { display: flex; } .view button + button { flex: none; width: 44px; justify-content: center; padding: 0; } .view .cut { display: block; }
 .services td .shot { width: 74px; margin: 0; } .services td .host { font-size: 16px; font-weight: 640; } .services td .host .soft { font-weight: 480; }
 .sub { display: flex; gap: 8px; white-space: nowrap; } .sub > :not(.cut) { flex: none; }
 .nothing::before { content: ""; display: block; width: 12px; height: 2px; margin-left: 13px; background: var(--faint); }
 @media (max-width: 1080px) { .c-shot { display: none; } .c-tech { width: 170px; } .c-net { width: 140px; } .c-seen { width: 112px; } }
 @media (max-width: 780px) {
-  .services .search { flex-wrap: wrap; } .services .search label { flex: 1 0 100%; } .services .search .btn { flex: 1; } .services .tools { gap: 8px 16px; } .services .tools h1 { flex-basis: 100%; } .services .tools > .menu { margin-left: auto; }
+  .services .search { flex-wrap: wrap; } .services .search > label { flex: 1 0 100%; } .services .search > :is(.btn, .menu) { flex: 1 0 auto; } .services .search > .menu > .btn { width: 100%; } .services .tools { gap: 8px 16px; } .services .tools h1 { flex-basis: 100%; } .by { gap: 0 14px; }
+  .services .pop { position: fixed; inset: auto 8px 8px; max-width: none; max-height: 72vh; } .services .choose { width: auto; } .values label { min-height: 44px; }
+  .services td.c-tick { grid-area: 1 / 1; padding: 0; } .c-tick .tick { min-height: 26px; } .services tbody tr:has(.c-tick) { grid-template-columns: 26px minmax(0, 1fr) auto; } .services tbody tr:has(.c-tick) td.c-name { grid-area: 1 / 2; } .services tbody tr:has(.c-tick) td.c-score { grid-area: 1 / 3; } .services tbody tr:has(.c-tick) td[data-label] { grid-column: 2 / -1; }
+  .services tbody tr.group { display: block; padding: 0; } .services tr.picked { box-shadow: -8px 0 var(--raised), -11px 0 var(--route); }
+  .picks { gap: 8px; } .picks > span { flex: 1 0 70%; order: -2; } .picks .link { order: -1; } .picks .btn { flex: 1 0 auto; padding: 0 8px; }
   .services :is(table, tbody) { display: block; } .services thead { display: none; } .services tbody { border-top: 1px solid var(--ink); }
   .services tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); scroll-margin: 8px 0; }
   .services td { display: block; width: auto; height: auto; padding: 0; border: 0; } .services td.c-shot { display: none; } .services td.c-score { grid-area: 1 / 2; } .services td.c-name { grid-area: 1 / 1; } .sub { flex-wrap: wrap; gap: 0 8px; } .sub .cut { white-space: normal; }

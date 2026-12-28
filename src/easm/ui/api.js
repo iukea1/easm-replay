@@ -15,8 +15,9 @@ export class Refused extends Error {
   }
 }
 
-async function ask(path, method, body) {
-  const visit = visiting(), change = method !== "GET";
+// `stop` drops a request that something newer has overtaken.
+async function ask(path, method, body, stop) {
+  const visit = stop ? AbortSignal.any([visiting(), stop]) : visiting(), change = method !== "GET";
   let reply, answer;
   try {
     reply = await fetch(path, { method, credentials: "same-origin", ...(change ? { headers: TELL, body: JSON.stringify(body || {}) } : { signal: visit }) });
@@ -34,7 +35,7 @@ async function ask(path, method, body) {
   throw new Refused(reply.status, answer);
 }
 
-export const get = (path) => ask(path, "GET");
+export const get = (path, stop) => ask(path, "GET", null, stop);
 export const post = (path, body) => ask(path, "POST", body);
 export const put = (path, body) => ask(path, "PUT", body);
 export const patch = (path, body) => ask(path, "PATCH", body);

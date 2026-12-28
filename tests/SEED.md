@@ -55,7 +55,7 @@ Tests count the rows of the first three, so leave them as they are.
 | A source that did not answer | it is a blind spot | 4d176fe |
 | What a scan left out, answers "not ours" | one that keeps a host below it, one that rejects a target listed in the permission | be18469 |
 | Operations | Reference DNS list, campaign with one unavailable issue, daily coverage watch and both bounds of fix deadlines | `operations.py`, `watches.py` |
-| Shared work | A checked step from an older playbook and a personal view | `register._step`, `api.preference` |
+| Shared work | A checked step from an older playbook; a personal view of exposures, with one text per filter, and one of services, with lists | `register._step`, `api.preference` |
 | `issue_decisions` | each action; accepted until later, until a day that is over, and before it got worse; closed while a scan ran; one that would be refused today; made first and stored last | `register.py`, `test_state.py` |
 | `target_records` | each kind; tickets in each system and state, and one that is still being opened | schema, `integrations.ticket` |
 | `integrations` | each kind. `seed-longest` has two ticket systems, which the table allows and `integrations.save` does not. Read them with `seed.KEY` as `EASM_SECRET_KEY` | schema, `integrations.py` |

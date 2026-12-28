@@ -353,7 +353,15 @@ class Finding(Case):
 
     def test_a_page_past_the_end_knows_the_total(self):
         self.keep(*(row(f"h{n}.corp.test", 443) for n in range(3)))
-        self.assertEqual(services.search(self.conn, self.t, "corp", {}, offset=300), {"rows": [], "total": 3})
+        self.assertEqual(services.search(self.conn, self.t, "corp", {}, offset=300), {"rows": [], "total": 3, "hosts": 3})
+
+    def test_how_many_hosts_the_services_that_fit_are_on(self):
+        self.keep(*(row(f"h{n}.corp.test", port, title="Shop" if n < 2 else "") for n in range(3) for port in (80, 443)),
+                  row("2001:db8::7", 443))
+        for filters, total, hosts in (({}, 7, 4), ({"title": ["shop"]}, 4, 2), ({"port": ["443"]}, 4, 4), ({"port": ["22"]}, 0, 0)):
+            with self.subTest(filters):
+                found = services.search(self.conn, self.t, "corp", filters, limit=1)
+                self.assertEqual((found["total"], found["hosts"], len(found["rows"])), (total, hosts, min(total, 1)))
 
     def test_pages_and_nonsense(self):
         self.keep(*(row(f"h{n:03}.corp.test", 443) for n in range(205)))
@@ -427,6 +435,27 @@ class Finding(Case):
         self.assertEqual([(v and v.lower(), *rest) for v, *rest in self.groups("title")], [("shop", 2, 70), (None, 1, 0)])
         self.assertEqual(self.groups("host", title=["shop"]), [("a.corp.test", 1, 5), ("b.corp.test", 1, 70)])
 
+    def test_groups_of_a_few_words(self):
+        self.three({"score": 80, "tags": ["Berlin"], "cloud": "missing", "mine": "unsure", "url": "https://a.corp.test/"},
+                   {"score": 34, "mine": ""}, {"mine": ""})
+        self.assertEqual(self.groups("priority"), [("critical", 1, 80), ("low", 1, 34), (None, 1, 0)])
+        self.assertEqual(self.groups("tag"), [(None, 2, 34), ("Berlin", 1, 80)])
+        self.assertEqual(self.groups("cloud"), [(None, 2, 34), ("missing", 1, 80)])
+        self.assertEqual(self.groups("mine"), [(None, 2, 34), ("unsure", 1, 80)])
+        self.assertEqual(self.groups("web"), [("no", 2, 34), ("yes", 1, 80)])
+
+    def test_which_groups_have_more_than_none(self):
+        self.assertEqual(services.known(self.conn, self.t, "corp"), {"total": 0, "groups": []})
+        self.keep(row("a.corp.test", 22, domain="", mine=""), row("b.corp.test", 443, domain="", tags=[""]))
+        found = services.known(self.conn, self.t, "corp")
+        self.assertEqual((found["total"], set(found["groups"])), (2, {"host", "port", "mine", "web"}))
+        self.keep(row("a.corp.test", 443, score=1, labels=["Login"], tls_issuer="CA", ips=["192.0.2.1"], tags=["x"]))
+        self.assertEqual(set(services.known(self.conn, self.t, "corp")["groups"]),
+                         {"host", "port", "domain", "mine", "web", "priority", "label", "issuer", "ip", "tag"})
+        other, conn = self.tenant()
+        self.assertEqual(services.known(conn, other, "corp"), {"total": 0, "groups": []})
+        self.assertEqual(services.known(self.conn, other, "corp"), {"total": 0, "groups": []})
+
     def test_at_most_500_groups(self):
         self.keep(*(row(f"h{n}.corp.test", 443) for n in range(501)))
         self.assertEqual(len(self.groups("host")), 500)
@@ -442,7 +471,8 @@ class Finding(Case):
             title=some(n, 6, ("Shop", "SHOP", "100% İ", "it's")[n % 4], ""), status=some(n, 7, 200 + 50 * (n % 6), None),
             tech=some(n, 5, software("PHP 8.1", "PHP 8.2", f"T{n % 3}"), []), categories=some(n, 4, ["web", "language"], []),
             labels=some(n, 3, ["Login", "login", f"L{n % 2}"], []), tags=some(n, 3, ["Berlin"], []),
-            cname=some(n, 6, ["x.cdn.test", f"Y{n % 2}.cdn.test"], []), tls_issuer=some(n, 4, ("CA", "ca", "Other")[n % 3], None),
+            cname=some(n, 6, ["x.cdn.test", f"Y{n % 2}.cdn.test"], []), cloud=some(n, 4, "missing", None),
+            mine=some(n, 5, ("confirmed", "unsure")[n % 2], ""), url=some(n, 3, f"https://h{n}.corp.test/", ""), tls_issuer=some(n, 4, ("CA", "ca", "Other")[n % 3], None),
         ) for n in range(40)), *(row(
             f"none{n}.corp.test", 443, title=word, tags=[word], tech=software(word), labels=[word], cname=[word],
             categories=[word], network=word, tls_issuer=word, domain=word) for n, word in enumerate(("none", "None"))))
@@ -475,7 +505,8 @@ class Finding(Case):
         self.assertEqual(set(services.FILTERS), set(
             "q priority status tech category label tag domain host port network issuer cname title ip cert cloud mine web new "
             "gone seen_since first_since changed_since".split()))
-        self.assertEqual(set(services.GROUPS), set("tech label category domain host ip network port status issuer cname title".split()))
+        self.assertEqual(set(services.GROUPS), set(
+            "tech label category tag domain host ip network port status issuer cname title priority cloud mine web".split()))
 
     def test_one_service(self):
         kept = row("2001:db8::7", 443, title="Shop")
@@ -494,7 +525,7 @@ class Finding(Case):
             self.assertEqual(services.groups(c, t, "corp", {}, "port"), [{"value": "443", "count": total, "score": 0}])
             self.assertEqual(services.one(c, t, "corp", "a.corp.test", 443)["title"], title)
         # Row level security holds even when the query names somebody else, and OR in a filter doesn't get around the tenant.
-        self.assertEqual(services.search(self.conn, other, "corp", {}), {"rows": [], "total": 0})
+        self.assertEqual(services.search(self.conn, other, "corp", {}), {"rows": [], "total": 0, "hosts": 0})
         self.assertIsNone(services.one(self.conn, other, "corp", "a.corp.test", 443))
         self.assertEqual(services.groups(self.conn, other, "corp", {}, "port"), [])
         self.admin.execute("SET search_path=easm,public")  # nothing hides rows from this one

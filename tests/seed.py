@@ -372,7 +372,9 @@ def records(conn):
                               "issues": [issue("assigned"), issue("never-found")], "milestones": [], "version": 1}},
         "watches": {"rules": {"one": {"id": "one", "kind": "coverage", "value": "", "channel": "app",
                                       "frequency": "daily"}}, "inbox": []},
-        "workspace": {str(fixed("analyst")): {"views": {"Urgent": {"severity": "HIGH"}}}},
+        "workspace": {str(fixed("analyst")): {"views": {
+            "Urgent": {"severity": "HIGH"},
+            "Old servers": {"q": ["-tag:berlin"], "tech": ["nginx", "php"], "title": [""]}}}},
         "feed": {"splunk-000000000000": ["00000000000000000000"]},
     }
     for kind, body in bodies.items():

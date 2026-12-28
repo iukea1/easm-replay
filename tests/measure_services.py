@@ -4,6 +4,7 @@
 
 It uses the shared server of the tests, and its database is gone when it ends.
 """
+import json
 import os
 import time
 
@@ -12,7 +13,9 @@ import server
 os.environ["EASM_TEST_DATABASE_URL"] = os.getenv("EASM_TEST_DATABASE_URL") or server.ensure() or ""
 import support  # noqa: E402  it reads the address when it is imported
 
-from easm import db, services, targets  # noqa: E402
+import psycopg  # noqa: E402
+
+from easm import db, services, state, targets  # noqa: E402
 from easm.recon import exports  # noqa: E402
 
 SOFTWARE = ("nginx", "PHP", "WordPress", "jQuery", "Apache", "Bootstrap", "OpenSSH", "Grafana")
@@ -48,6 +51,27 @@ def timed(what, work):
     return result
 
 
+def scanned(t, rows):
+    """A finished scan with a snapshot of about the usual size, for `last_scan`."""
+    hosts = {r["host"]: {"ips": r["ips"], "sites": r["sites"], "tech": r["tech"], "path": []} for r in rows}
+    body = json.dumps({"snapshot": {"finished": True, "hosts": hosts}})
+    with psycopg.connect(support.database()["admin"], autocommit=True) as admin:
+        admin.execute("SET search_path=easm,public")
+        admin.execute("DELETE FROM run_snapshots WHERE tenant=%s", (t,))
+        if not admin.execute("SELECT active_projection FROM tenants WHERE id=%s", (t,)).fetchone()[0]:
+            admin.execute("INSERT INTO pipeline_versions(id, configuration) VALUES('measure', '{}') ON CONFLICT DO NOTHING")
+            projection, = admin.execute("INSERT INTO projections(tenant, pipeline, status) VALUES(%s, 'measure', 'active') "
+                                        "RETURNING id", (t,)).fetchone()
+            admin.execute("UPDATE tenants SET active_projection=%s WHERE id=%s", (projection, t))
+            evidence, = admin.execute(
+                "INSERT INTO evidence_objects(tenant, run, path, object_key, sha256, record_count) "
+                "VALUES(%s, 'run', 'x', %s, 'x', 0) RETURNING id", (t, f"tenants/{t}/x")).fetchone()
+            admin.execute("INSERT INTO scan_runs(tenant, id, target, purpose, at, manifest, last_evidence) "
+                          "VALUES(%s, 'run', 'corp', 'scan', now(), '{}', %s)", (t, evidence))
+        admin.execute("INSERT INTO run_snapshots(tenant, projection, run, target, at, body) "
+                      "SELECT id, active_projection, 'run', 'corp', now(), %s FROM tenants WHERE id=%s", (body, t))
+
+
 def measure(conn, t, count):
     print(f"{count:,} services")
     rows = [row(n) for n in range(count)]
@@ -57,6 +81,10 @@ def measure(conn, t, count):
     assert timed("save with 1% changed", lambda: services.save(conn, t, "corp", rows)) == len(rows[::100])
     for sort in services.SORTS:
         timed(f"list by {sort}", lambda: services.search(conn, t, "corp", {}, sort=sort))
+    timed("total and number of hosts alone", lambda: services.search(conn, t, "corp", {}, limit=0))
+    timed("what there is to filter by", lambda: services.known(conn, t, "corp"))
+    scanned(t, rows)
+    assert timed("when it was scanned", lambda: state.last_scan(conn, t, "corp"))
     timed("list, last page", lambda: services.search(conn, t, "corp", {}, offset=count - 50))
     for by in services.GROUPS:
         timed(f"groups by {by}", lambda: services.groups(conn, t, "corp", {}, by))

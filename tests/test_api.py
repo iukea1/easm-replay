@@ -282,6 +282,13 @@ class Services(ApiCase):
         self.assertEqual([g["value"] for g in within], [None])
         self.assertEqual(self.rows("q="), self.rows())
 
+    def test_what_there_is_to_filter_by(self):
+        found = self.get(self.real + "/services/known")
+        self.assertEqual(found["total"], self.get(self.real + "/services")["total"])
+        for by in services.GROUPS:
+            values = [g["value"] for g in self.get(f"{self.real}/services/groups?by={by}")["groups"]]
+            self.assertEqual(by in found["groups"], values != [None], by)
+
     def test_what_is_not_known_is_refused(self):
         for path, part in (("/services?colour=red", "a filter must be one of"), ("/services?tenant=x", "a filter"),
                            ("/services?by=tech", "a filter"), ("/services?sort=body", "sort must be one of"),
@@ -300,21 +307,22 @@ class Services(ApiCase):
                 self.assertRefused(self.owner.get(f"{self.real}/services{path}"), 422, "invalid")
         for path in ("/services/www.example.test/443", "/services/%00/443", "/services/%ff/443"):
             self.assertRefused(self.owner.get(self.real + path), 404, "not_found")
-        for path in ("/services", "/services/groups?by=tech", "/services.csv", "/services/a.test/443"):
+        for path in ("/services", "/services/groups?by=tech", "/services/known", "/services.csv", "/services/a.test/443"):
             self.assertRefused(self.owner.get(f"{self.base}/targets/nope{path}"), 404, "not_found")
         self.assertEqual(self.rows("q=%00&title=%ff"), [])
 
     def test_a_target_that_was_never_scanned(self):
         self.post(self.base + "/targets", {"id": "empty"}, 201)  # and has no permission
         path = self.base + "/targets/empty"
-        self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "scanned": None})
+        self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "hosts": 0, "scanned": None})
         self.assertEqual(self.get(path + "/services/groups?by=host"), {"groups": []})
+        self.assertEqual(self.get(path + "/services/known"), {"total": 0, "groups": []})
         self.assertEqual(self.csv(path=path)[1], [])
 
     def test_only_a_finished_scan_counts_as_scanned(self):
         path = self.scanned("cut")
         first = view.iso(seed.at(-1))
-        self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "scanned": first})
+        self.assertEqual(self.get(path + "/services"), {"rows": [], "total": 0, "hosts": 0, "scanned": first})
         self.scan("cut", seed.at(hours=1), **{"output.json": json.dumps(seed.host("www.cut.example"))})
         self.scan("cut", seed.at(hours=2), profile=f"{runs.VERIFY}standard")
         self.assertEqual(self.get(path + "/services")["scanned"], first)
@@ -356,7 +364,7 @@ class Services(ApiCase):
                          (ip, ip, f"https://[{ip}]:8443/", "'=1+1"))
 
     def test_nothing_slow_holds_a_connection(self):
-        for path in ("/services", "/services/groups?by=tech", "/services.csv"):
+        for path in ("/services", "/services/groups?by=tech", "/services/known", "/services.csv"):
             self.admin.execute("DELETE FROM easm.target_states WHERE tenant=%s", (self.tenant,))
             with self.idle(view, "body") as build:
                 self.assertEqual(self.owner.get(self.real + path).status_code, 200)
@@ -399,6 +407,27 @@ class Services(ApiCase):
         self.assertEqual(self.post(path, {"name": "Shops", "filters": filters})["views"]["Shops"], filters)
         self.refused(path, {"name": "Odd", "filters": {"colour": "red"}}, "unknown filter")
         self.assertLessEqual(max(map(len, services.FILTERS)), 20)  # what Preference takes
+
+    def test_a_view_can_keep_all_that_the_page_can_filter(self):
+        path = self.real + "/preferences"
+        filters = {"q": ["x" * services.LONGEST], "tech": ["nginx", "php"], "title": [""], "tag": ["Berlin", "PCI"]}
+        self.addCleanup(self.post, path, {"name": "Long"})
+        self.assertEqual(self.post(path, {"name": "Long", "filters": filters})["views"]["Long"], filters)
+        self.assertEqual(self.get(self.real + "/state")["preferences"]["views"]["Long"], filters)
+        for bad in ({"q": ["x" * (services.LONGEST + 1)]}, {"tech": [["nginx"]]}, {"tech": [1]}, {"tech": None}):
+            self.assertRefused(self.owner.post(path, json={"name": "Odd", "filters": bad}), 422, "invalid")
+        self.refused(path, {"name": "Odd", "filters": {"title": ["é" * 990] * 11}}, "too long")
+        self.refused(path, {"name": "Odd", "filters": {"title": [""] * 10_001}}, "too long")
+        self.assertNotIn("Odd", self.get(self.real + "/state")["preferences"]["views"])
+
+    def test_a_view_of_one_page_does_not_replace_one_of_another(self):
+        path, exposures, shown = self.real + "/preferences", {"owner": "+Web", "filter": "open"}, {"tech": ["nginx"]}
+        for name, first, second in (("One", exposures, shown), ("Two", shown, exposures)):
+            self.addCleanup(self.post, path, {"name": name})
+            self.post(path, {"name": name, "filters": first})
+            self.refused(path, {"name": name, "filters": second}, "another page")
+            self.assertEqual(self.post(path, {"name": name, "filters": {**first, "tag": first.get("tech", "x")}})["views"][name]["tag"],
+                             first.get("tech", "x"))
 
 
 class Pictures(ApiCase):
