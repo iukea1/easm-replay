@@ -522,7 +522,7 @@ def service_table(conn):
         body = {"host": host, "port": port, "domain": "everything.example", "ips": list(ips), "network": None, "url": "",
                 "title": "", "status": None, "src": "", "sites": [], "tech": list(tech), "host_tech": [],
                 "issues": list(issues), "score": max((i["score"] for i in issues), default=0), "mine": "unsure",
-                "tags": [], "cloud": None, "first_seen": at(first).isoformat(), "last_seen": at(last).isoformat(),
+                "tags": [], "tracked": False, "cloud": None, "first_seen": at(first).isoformat(), "last_seen": at(last).isoformat(),
                 "new": False, **dict(body)}
         words = [host, body["url"], body["title"], *ips, *(f"{t['name']} {t['version']}" for t in tech), *body["tags"],
                  *(i["title"] for i in issues)]
@@ -543,7 +543,7 @@ def service_table(conn):
         tech=[{"name": "Nginx", "version": "1.2.3"}],
         issues=[{"id": issue("assigned"), "title": "Assigned", "severity": "CRITICAL", "score": 80}],
         body={**site, "sites": [site], "network": {"provider": "aws", "region": "eu-central-1", "shared": False},
-              "mine": "confirmed", "tags": ["Berlin"], "cloud": "yours"},
+              "mine": "confirmed", "tags": ["Berlin"], "tracked": True, "cloud": "yours"},
         cname=["edge.everything.example"], categories=["web-server"], labels=["login"], changed_at=at(-10),
         tls_not_after=at(80), tls_issuer="Seed CA", tls_sha256="a" * 64, tls_self_signed=True)
     row("cdn.everything.example", 443, "read", -10, -1, ips=["2001:db8:c::1"],

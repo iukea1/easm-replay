@@ -1,5 +1,5 @@
 // Results belong to one target. Fix deadlines apply to every target of the current customer.
-import { showOnly } from "./search.js";
+import { showSection } from "./search.js";
 import { assetSheet, needsReview } from "./views.js";
 import { get, post } from "./api.js";
 import { T, X, can, link } from "./place.js";
@@ -251,7 +251,7 @@ export function inboxView(s, { openIssue, refresh }) {
     unread(s) ? button("Mark all read", mark) : null, can("analyst") ? button("New watch", () => watchSheet(s, refresh), "btn main") : null),
   pending.length ? h("section", { class: "stack" },
     h("div", { class: "tools" }, h("h2", { class: "grow" }, plural(pending.length, "asset"), " awaiting ownership review"),
-      h("a", { class: "link", href: link(target, "assets"), onclick: () => showOnly({ mine: ["unsure"] }) }, "Review in Assets")),
+      h("a", { class: "link", href: link(target, "assets"), onclick: () => showSection("review") }, "Review in Assets")),
     h("p", { class: "soft" }, "These assets scored below 70/100. Check the evidence and tell us whether each belongs to your organization."),
     h("div", { class: "rows" }, pending.slice(0, 5).map((a) => h("button", { class: "row", onclick: () => assetSheet(s, a.host, { openIssue, refresh }) },
       h("span", { class: "host grow" }, a.host), h("span", { class: "soft" }, `${a.mine.score}/100`), h("span", { class: "link" }, "Review")))),

@@ -24,7 +24,7 @@ export function filterMenu(target, button, { own, only, offered }) {
   const valuesOf = async (name) => {
     const stop = latest("values"), values = h("div", { class: "values" }, h("p", { class: "soft" }, "Reading the values")), finder = h("div");
     fill(pane, h("div", { class: "back" }, h("button", { onclick: allFields }, icon("chevron"), "All filters"), h("b", null, nameOf(name))), finder, values,
-      h("div", { class: "foot" }, left, h("button", { class: "link", onclick: () => own(name).length && (only(name, []), valuesOf(name)) }, "Clear"), h("button", { class: "btn small main", "data-done": "" }, "Done")));
+      h("div", { class: "foot" }, left, h("button", { class: "link", onclick: () => own(name).length && (only(name, []), valuesOf(name)) }, "Clear"), h("button", { class: "btn small main", "data-done": "", onclick: () => button.focus() }, "Done")));
     first();
     let groups;
     try {

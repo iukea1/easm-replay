@@ -2,20 +2,22 @@
 // one page at a time, because a target can have thousands of them.
 
 import { get, post } from "./api.js";
+import { back, hostSections, tabs } from "./assets.js";
 import { cloudSheet } from "./cloud.js";
 import { filterMenu } from "./filters.js";
 import { X, can, link } from "./place.js";
-import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, id, keep, latest, like, load, nameOf, ofServices, query, runsAt, say, status, words } from "./search.js";
+import { ALL, DAY, FIELDS, GROUPS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, id, keep, latest, like, load, nameOf, named, ofServices, query, runsAt, say, status, words } from "./search.js";
 import { selection, shown } from "./selection.js";
-import { dialog, field, fill, form, h, icon, keyed, menu, plural, scoreMark, tip, toast } from "./ui.js";
-import { STRAY, assetForm, assetSheet, shot } from "./views.js";
+import { serviceSheet } from "./service.js";
+import { dialog, field, fill, form, h, icon, keyed, keyedAt, menu, plural, scoreMark, tip, toast } from "./ui.js";
+import { STRAY, assetForm, shot } from "./views.js";
 
 // ---- words ----
 
 const QUICK = [
   ["Exposed", "priority", ["critical", "high", "medium", "low"]],
   ["New", "new", ["yes"]],
-  ["To confirm", "mine", ["unsure"]],
+  ["To confirm", "mine", ["unsure", "vendor"]],
   ["Not in your cloud", "cloud", STRAY],
   ["Not a website", "web", ["no"]],
 ];
@@ -50,7 +52,7 @@ function line(row, scanned, { open, pick, group = "" }) {
   const tech = row.tech.map((t) => `${t.name} ${t.version || ""}`.trim());
   const late = scanned && new Date(scanned) - new Date(row.last_seen) > 2 * DAY;
   return h("tr", { onclick: () => open(row, group) },
-    pick ? h("td", { class: "c-tick", onclick: (e) => e.stopPropagation() }, h("label", { class: "tick" }, h("input", { type: "checkbox", "data-pick": id(row), "data-key": `tick ${group} ${id(row)}`, "aria-label": `Select ${at}:${row.port}`, onchange: (e) => pick([row], e.target.checked) }))) : null,
+    pick ? h("td", { class: "c-tick", onclick: (e) => e.stopPropagation() }, h("label", { class: "tick" }, h("input", { type: "checkbox", "data-pick": id(row), "data-key": `tick ${group} ${id(row)}`, "aria-label": `Select ${named(row)}`, onchange: (e) => pick([row], e.target.checked) }))) : null,
     h("td", { class: "c-score" }, row.score ? scoreMark(row.score) : h("span", { class: "nothing", role: "img", "aria-label": "Nothing open" })),
     h("td", { class: "c-shot" }, row.src ? h("div", { class: "shot" }, shot(row.src)) : row.url ? h("span", { class: "soft" }, "No picture") : null),
     h("td", { class: "c-name" },
@@ -74,8 +76,7 @@ function stay() {
   const { key } = was.dataset, at = key === "search" && [was.selectionStart, was.selectionEnd], inside = !!was.closest("tbody, .empty");
   const all = [...document.querySelectorAll(".services tbody [data-key]")], above = all.slice(0, Math.max(0, all.indexOf(was))).filter((el) => el.matches("[data-row]")).length;
   queueMicrotask(() => {
-    const find = (wanted) => [...document.querySelectorAll(".services [data-key]")].find((el) => el.dataset.key === wanted);
-    const now = find(key) || (inside && (buttons()[above] || buttons().at(-1) || find("search")));
+    const now = keyedAt(key) || (inside && (buttons()[above] || buttons().at(-1))) || keyedAt("search");
     now?.focus({ preventScroll: true });
     if (at) now?.setSelectionRange(...at);
   });
@@ -122,16 +123,12 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const body = h("tbody"), picks = selection(s, body, { refresh, back: () => (buttons()[0] || input).focus({ preventScroll: true }) }), { bar, pick } = picks;
   const table = h("table", null, h("thead", null, h("tr", null, may ? h("th", { class: "c-tick" }, h("label", { class: "tick" }, picks.every)) : null, heads.map((head) => head.cell))), body);
   const further = keyed("further", "", () => showMore(ALL));
-  const empty = h("div", { class: "empty" }), list = h("div", { class: "stack" }, table, empty, h("div", null, further));
+  const empty = h("div", { class: "empty" }), list = h("div", { class: "stack" }, picks.all, table, empty, h("div", null, further));
 
   const order = (sort) => ask({ sort, way: keep.sort === sort ? other(keep.way) : SORTS[sort][2] });
   const clearAll = () => { input.value = ""; ask({ q: "", filters: {} }); };
-  const open = (row, group) => {
-    if (!s.assets.some((a) => a.host === row.host)) return toast(`Nothing more is known about ${row.host}`);
-    assetSheet(s, row.host, { openIssue, refresh, onclose: () => {
-      if (document.activeElement === document.body) buttons().find((b) => b.dataset.key === `row ${group} ${id(row)}`)?.focus({ preventScroll: true });
-    } });
-  };
+  const open = (row, group) => serviceSheet(s, row.host, row.port, { openIssue, refresh, onclose: back(`row ${group} ${id(row)}`) });
+  const below = hostSections(s, { openIssue, refresh });
 
   const filter = filterMenu(target, adder, { own, only, offered });
 
@@ -275,7 +272,8 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     busy = true;
     list.setAttribute("aria-busy", "true");
     const stop = latest("list");
-    let answer = keep.answer, kept = fresh || answer.groups ? 0 : answer.parts.get(ALL).rows.length;
+    // A copy, so that nothing counts as shown before it is drawn
+    let answer = keep.answer && { ...keep.answer, parts: new Map(keep.answer.parts) }, kept = fresh || answer.groups ? 0 : answer.parts.get(ALL).rows.length;
     try {
       if (fresh) {
         answer = { asked: asked(), fits: fits(), some: filtered(), parts: new Map() };
@@ -302,10 +300,11 @@ export function servicesView(s, { openIssue, refresh, scan }) {
         const rows = keep.answer.parts.get(key)?.rows.length;
         rows === undefined ? keep.want.delete(key) : keep.want.set(key, Math.max(PAGE, Math.min(most, rows)));
       }
-      if (fresh) kept = keep.answer.groups ? 0 : keep.answer.parts.get(ALL).rows.length;
+      kept = keep.answer.groups ? 0 : keep.answer.parts.get(ALL).rows.length;
     }
     paintTools();
     paintRows(kept);
+    if (keep.goal) below.arrive();
     idle();
   };
   const idle = () => {
@@ -317,6 +316,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     stayInList();
     fill(body);
     table.hidden = further.hidden = true;
+    tools.hidden = false; // perhaps it was the filters
     empty.hidden = false;
     fill(empty, h("p", null, keep.failure), keyed("again", "Try again", () => read()));
     picks.paint();
@@ -362,6 +362,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     if (anew || what.by !== undefined) keep.want.clear();
     else keep.want.delete(ALL);
     change(what);
+    below.paint();
     paintTools();
     picks.paint();
     read();
@@ -412,11 +413,10 @@ export function servicesView(s, { openIssue, refresh, scan }) {
 
   return h("div", { class: "wrap services", onkeydown: walk },
     h("div", { class: "stack" },
-      h("div", { class: "tools" }, title, h("nav", { class: "parts", "aria-label": "Assets" },
-        h("a", { href: link(target, "assets"), "data-key": "tab assets", "aria-current": "page" }, "Inventory"), h("a", { href: link(target, "companies"), "data-key": "tab companies" }, "Companies"), h("a", { href: link(target, "coverage"), "data-key": "tab coverage" }, "Coverage"))),
+      h("div", { class: "tools" }, title, tabs(target, "Inventory")),
       h("div", { class: "search" }, h("label", null, icon("search"), input),
         filter.box, menu(viewer, viewItems), save,
         may && !supplier ? h("button", { class: "btn", "data-key": "cloud", tip: "Compare with what your cloud accounts say you own", onclick: () => cloudSheet(s, refresh) }, "Cloud match") : null,
         may ? keyed("add", "Add asset", () => assetForm(s, refresh)) : null),
-      tools, list, bar));
+      tools, list, bar), below.box);
 }

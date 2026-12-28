@@ -11,7 +11,9 @@ export const shown = () => [...(keep.answer?.parts.values() || [])].flatMap((par
 // `body` holds the rows. `back` takes the focus when the bar with its buttons goes away.
 export function selection(s, body, { refresh, back }) {
   const target = s.target.name, supplier = s.target.kind === "supplier";
-  const every = h("input", { type: "checkbox", "data-key": "every", "aria-label": "Select all shown", onchange: () => pick(shown(), every.checked) });
+  // One in the head of the table, and one for where the head is hidden: in groups, and on a phone
+  const [every, below] = ["every", "every below"].map((key) => h("input", { type: "checkbox", "data-key": key, "aria-label": "Select all shown", onchange: (e) => pick(shown(), e.target.checked) }));
+  const all = h("label", { class: "tick every" }, below, "Select all shown");
   const chosenRows = () => [...keep.picked.values()];
   const pick = (rows, on) => {
     for (const row of rows) on ? keep.picked.set(id(row), row) : keep.picked.delete(id(row));
@@ -78,11 +80,14 @@ export function selection(s, body, { refresh, back }) {
       box.checked = keep.picked.has(box.dataset.pick);
       box.closest("tr").classList.toggle("picked", box.checked);
     }
-    every.checked = !!here.size && [...here].every((key) => keep.picked.has(key));
-    every.indeterminate = !every.checked && rows.length > away;
+    for (const box of [every, below]) {
+      box.checked = !!here.size && [...here].every((key) => keep.picked.has(key));
+      box.indeterminate = !box.checked && rows.length > away;
+    }
+    all.hidden = !here.size || !can("analyst");
     bar.hidden = !rows.length || !can("analyst");
     picks.textContent = `${hostsOf(rows).text}${away ? `, ${away} not shown` : ""}`;
     dropper.disabled = !rows.some((row) => row.tags.length);
   };
-  return { every, bar, pick, paint };
+  return { every, all, bar, pick, paint };
 }

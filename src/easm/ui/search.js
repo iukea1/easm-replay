@@ -15,8 +15,10 @@ export const DAY = 864e5;
 
 // want: how many rows people want to see of an open group, or of the plain list, whose key is ALL.
 // answer: { asked, fits, some, total, hosts, scanned, by, groups, parts: {key: { rows, total }} }
+// pictures: { asked, rows, total }. opened: how many entries people want to see of the open sections below the list.
+// goal: the section that a link leads to.
 export const ALL = undefined;
-const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, failure: "", counts: {}, known: null, want: new Map(), picked: new Map() });
+const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, failure: "", counts: {}, known: null, want: new Map(), picked: new Map(), pictures: null, opened: new Map(), goal: "" });
 export const keep = start();
 
 // The newest request of each kind. It drops the one before.
@@ -33,6 +35,7 @@ onLeave(() => reset());
 
 // For links that lead here: {name: [values]}. No target yet, because the link may lead to another one.
 export const showOnly = (filters) => reset({ filters });
+export const showSection = (name) => reset({ opened: new Map([[name, PAGE]]), goal: name });
 
 // The app opens this target. What was asked about another one is over.
 export function arrived(target) {
@@ -76,7 +79,20 @@ export function hostsOf(rows) {
 // Saved views of services hold lists, those of exposures single texts.
 export const ofServices = (view) => Object.values(view).some(Array.isArray);
 
+// Whether a host fits the search box, in the way the service reads it: every word has to be there, and a minus means
+// "without". For what the service has no row of. `port:443` and the like fit none of these hosts.
+const OF_HOSTS = ["host", "domain", "ip", "tag", "label", "tech", "technology", "title"];
+export const matches = (text, q) => [...q.matchAll(/(-?)(?:([a-z]+):)?("[^"]*"?|\S+)/gi)].every(([, minus, key, value]) => {
+  const word = `${!key || OF_HOSTS.includes(key.toLowerCase()) ? "" : `${key}:`}${value.replaceAll('"', "")}`;
+  return text.toLowerCase().includes(word.toLowerCase()) !== !!minus;
+});
+
 // ---- words ----
+
+const UNRESOLVED = ["open", "unseen"]; // "unseen" was not seen lately, but nothing shows that it was fixed
+export const unresolved = (issue) => UNRESOLVED.includes(issue.status);
+export const named = ({ host, port }) => `${host.includes(":") ? `[${host}]` : host}:${port}`;
+
 
 const NETWORKS = { aws: "AWS", google: "Google Cloud", azure: "Azure", cloudflare: "Cloudflare" };
 const ANSWERS = { 200: "OK", 201: "Created", 204: "No content", 301: "Moved", 302: "Found", 303: "See other", 307: "Moved for now", 308: "Moved", 400: "Bad request", 401: "Sign-in needed", 403: "Forbidden", 404: "Not found", 405: "Method not allowed", 410: "Gone", 429: "Too many requests", 500: "Server error", 501: "Not supported", 502: "Bad gateway", 503: "Unavailable", 504: "Gateway timeout" };
@@ -99,6 +115,7 @@ export const FIELDS = {
   issuer: { name: "Certificate issuer", many: "issuers", none: "No certificate" },
   cloud: { name: "In your cloud", none: "Not compared", values: { yours: "In your cloud", missing: "Not in your cloud", dangling: "DNS record to check", shared: "Behind shared addresses", unknown: "Can't tell" } },
   mine: { name: "Yours or to confirm", none: "Not known", values: { verified: "Yours, verified", confirmed: "Yours, a person said so", unsure: "To confirm", vendor: "Run by a vendor" } },
+  tracked: { name: "Tracked by you", none: "No", values: { yes: "Yes" } },
   web: { name: "Website or not", values: { yes: "Website", no: "Not a website" } },
   title: { name: "Page title", many: "page titles", none: "No page title" },
 };
@@ -112,7 +129,7 @@ export function say(name, values) {
 }
 
 export const runsAt = ({ network }) => (network ? NETWORKS[network.provider] || network.provider : "Network unknown");
-export const status = ({ url, status: code }) => (code ? `${code} ${ANSWERS[code] || CLASSES[String(code)[0]] || ""}`.trim() : url ? "Status not known" : "No website");
+export const status = ({ url, status: code }) => (code ? `${code} ${ANSWERS[code] || CLASSES[String(code)[0]] || ""}`.trim() : url ? "Status not known" : "No website seen");
 export const filtered = () => !!keep.q.trim() || Object.values(keep.filters).some((values) => values?.length);
 export const fits = () => query({ q: keep.q, filters: keep.filters }).toString();
 export const asked = () => `${keep.by} ${query(keep)}`;

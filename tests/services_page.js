@@ -48,7 +48,7 @@ const go = async () => {
 
 // ---- what a person sees and does ----
 
-const main = document.getElementById("main"), state = { target: { name: "corp", kind: "owned", targets: ["corp.test"] }, assets: [], cloud: null, preferences: {} };
+const main = document.getElementById("main"), state = { target: { name: "corp", kind: "owned", targets: ["corp.test"] }, assets: [], issues: [], retire: [], cloud: null, preferences: {} };
 let refreshed = 0;
 const draw = async () => {
   main.replaceChildren(servicesView(state, { openIssue() {}, scan() {}, refresh: () => refreshed++ }));
@@ -197,6 +197,35 @@ assert.equal(rows().length, 50);
 assert.ok(document.activeElement === main.querySelector("[data-row]"));
 await press("Clear all");
 
+// Rows that came but were never shown don't count, or "Show 50 more" would go on behind them
+await draw();
+waiting = [];
+find("button", "Show 50 more").click();
+find("button", "Show 50 more").click();
+waiting.shift()();
+await settle();
+assert.equal(waiting.length, 1); // the next 50
+type("");
+await new Promise((run) => setTimeout(run, 220));
+broken = true;
+await go();
+broken = false;
+assert.equal(rows().length, 50);
+await press("Show 50 more");
+assert.deepEqual(rows(), ALL.slice(0, 100).map((r) => `${r.host}:${r.port}`));
+
+// After a failed first load one can still change the filters, before a refresh and after it
+enter("acme", "analyst");
+broken = true;
+for (const time of ["first load", "refresh"]) {
+  await draw();
+  assert.ok(find("button", "Try again") && seen(find("button", "Exposed")), time);
+}
+broken = false;
+await press("Try again");
+assert.equal(rows().length, 50);
+await draw(); // which asks again what there is to group by
+
 // Groups: only those that hold something, and the services of one when it is opened. A refresh keeps it open.
 assert.deepEqual(["Technology", "Label", "Domain", "Host"].map((text) => !find('.by button', text)?.hidden), [true, false, false, true]);
 await press("Technology");
@@ -210,12 +239,23 @@ await draw();
 assert.equal(rows().length, 62);
 await press("No technology seen");
 assert.equal(lists().at(-1).p.get("tech"), "");
+// Groups have no head with a box in it, and neither has a phone
+const all = main.querySelector(".every input");
+all.click();
+assert.equal(keep.picked.size, 110);
+assert.ok(all.checked && ticks().every((box) => box.checked));
+all.click();
+assert.equal(keep.picked.size, 0);
 await press("Services");
 assert.equal(rows().length, 50);
 
 // The menu: values with counts from /groups, without the filter's own values
 await press("Add filter");
 assert.deepEqual(main.querySelectorAll(".fields button").map((b) => b.textContent), ["Tag", "Technology", "Port", "Host", "Website or not"]);
+await press("Technology", ".fields button");
+await press("Done");
+assert.ok(document.activeElement === find("button", "Add filter"));
+await press("Add filter");
 await press("Technology", ".fields button");
 assert.deepEqual(main.querySelectorAll(".values label").map((b) => b.textContent), ["nginx60", "No technology seen180"]);
 main.querySelectorAll(".values input")[1].click();

@@ -34,8 +34,8 @@ class Rows(unittest.TestCase):
         found = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test"), port("www.corp.test", 22)))
         self.assertEqual(set(found), {("www.corp.test", 443), ("www.corp.test", 22)})
         web, ssh = found["www.corp.test", 443], found["www.corp.test", 22]
-        self.assertEqual((web["title"], web["status"], web["domain"], web["ips"]),
-                         ("Hello", 200, "corp.test", ["192.0.2.1"]))
+        self.assertEqual((web["title"], web["status"], web["domain"], web["ips"], web["tracked"]),
+                         ("Hello", 200, "corp.test", ["192.0.2.1"], False))
         self.assertEqual((ssh["title"], ssh["status"], ssh["url"]), ("", None, ""))
 
     def test_software_belongs_to_its_port(self):
@@ -106,7 +106,7 @@ class Rows(unittest.TestCase):
         edge = ranges.Ranges({"cloudflare": ranges.table([("192.0.2.0/24", "", True)])})
         row = rows(scan("20260101-000000", host("www.corp.test"), site("www.corp.test")),
                    records=record, ranges=edge)["www.corp.test", 443]
-        self.assertEqual((row["mine"], row["tags"], row["cloud"]), ("confirmed", ["shop"], None))
+        self.assertEqual((row["mine"], row["tags"], row["tracked"], row["cloud"]), ("confirmed", ["shop"], True, None))
         self.assertEqual(row["network"], {"provider": "cloudflare", "region": "", "shared": True})
 
     def test_a_rejected_host_has_no_row(self):

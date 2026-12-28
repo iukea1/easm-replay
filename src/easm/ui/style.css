@@ -530,6 +530,13 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .services .group { cursor: default; } .services .group td { height: auto; padding: 0; } .services .group p { padding: 12px 8px; } .services .group .btn { margin: 10px 0 10px 34px; }
 .services .group [data-row] { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 8px; } .group [data-row] .icon { rotate: -90deg; color: var(--soft); transition: rotate .3s var(--ease); } .group [aria-expanded="true"] .icon { rotate: 0deg; } .group .nothing { width: 38px; } .group .name { font-size: 16px; font-weight: 640; }
 .picks { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--ink); }
+.every { display: none; align-items: center; gap: 12px; padding: 0 0 0 10px; min-height: 38px; cursor: pointer; } .services :has(> .grouped) > .every { display: flex; } .every input { margin: 0; }
+/* the hosts below the list */
+.below { margin-top: 34px; } .below details { border-top: 1px solid var(--line); } .below details[open] { padding-bottom: 26px; } .below summary { padding: 13px 0; color: var(--ink); scroll-margin: 12px; } .below summary b { margin-right: 9px; font-size: 16px; font-weight: 640; } .below .row .nothing { width: 38px; flex: none; } .below .host { overflow-wrap: anywhere; }
+.thumb { width: 74px; flex: none; margin: 0; }
+/* the drawer of a service, and the pictures */
+.service .contents > .shot { margin: 0; } .service .stack { gap: 8px; } .service .host { overflow-wrap: anywhere; } .service .row .nothing { width: 38px; flex: none; }
+.asset { display: block; } .asset:hover .host { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; } .asset .host { font-size: 16px; font-weight: 640; } .asset .soft { font-size: 14px; }
 /* the filter menu keeps its place while its content changes */
 .choose { width: 420px; max-width: 100%; padding: 6px; } .pop:has(.choose) { max-width: min(436px, calc(100vw - 16px)); overflow: hidden; } .pop p { padding: 11px 14px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; } .choose .back { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; } .choose .back button { width: auto; padding: 8px 10px; } .choose .back .icon { rotate: 90deg; }
@@ -546,6 +553,7 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
   .services td.c-tick { grid-area: 1 / 1; padding: 0; } .c-tick .tick { min-height: 26px; } .services tbody tr:has(.c-tick) { grid-template-columns: 26px minmax(0, 1fr) auto; } .services tbody tr:has(.c-tick) td.c-name { grid-area: 1 / 2; } .services tbody tr:has(.c-tick) td.c-score { grid-area: 1 / 3; } .services tbody tr:has(.c-tick) td[data-label] { grid-column: 2 / -1; }
   .services tbody tr.group { display: block; padding: 0; } .services tr.picked { box-shadow: -8px 0 var(--raised), -11px 0 var(--route); }
   .picks { gap: 8px; } .picks > span { flex: 1 0 70%; order: -2; } .picks .link { order: -1; } .picks .btn { flex: 1 0 auto; padding: 0 8px; }
+  .every { display: flex; padding: 0; min-height: 44px; }
   .services :is(table, tbody) { display: block; } .services thead { display: none; } .services tbody { border-top: 1px solid var(--ink); }
   .services tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); scroll-margin: 8px 0; }
   .services td { display: block; width: auto; height: auto; padding: 0; border: 0; } .services td.c-shot { display: none; } .services td.c-score { grid-area: 1 / 2; } .services td.c-name { grid-area: 1 / 1; } .sub { flex-wrap: wrap; gap: 0 8px; } .sub .cut { white-space: normal; }

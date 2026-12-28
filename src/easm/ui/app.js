@@ -12,6 +12,7 @@ import { ExposureMap } from "./map.js";
 import { calm, land, refuse, underline } from "./motion.js";
 import { T, X, can, enter, link, onLeave, setRole } from "./place.js";
 import { active, liveSheet, scanDialog, stopSheet } from "./scan.js";
+import { screenshotsView } from "./assets.js";
 import { arrived } from "./search.js";
 import { servicesView } from "./services.js";
 import { ROLES, SECTIONS, settingsView } from "./settings.js";
@@ -89,7 +90,8 @@ async function route() {
   const known = S.targets.find((t) => t.name === name);
   if (!known) return S.targets.length ? location.replace(link(S.targets[0].name, "map")) : welcome();
 
-  const changed = S.name !== name || S.view !== (view || "map") || S.section;
+  const changed = S.name !== name || S.view !== (view || "map") || S.section
+    || (view === "assets" && S.open !== (issue || null)); // the pictures have an address of their own
   const before = S.section === ALL ? -1 : VIEWS.findIndex(([v]) => v === S.view);
   S.section = null;
   S.view = VIEWS.some(([v]) => v === view) ? view : "map";
@@ -151,7 +153,7 @@ function render(quiet) {
   }
   if (S.view === "map") home();
   else {
-    const view = { timeline: timelineView, durability: durabilityView, assets: servicesView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
+    const view = { timeline: timelineView, durability: durabilityView, assets: S.open === "screenshots" ? screenshotsView : servicesView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
     const at = quiet === true ? main.firstChild?.scrollTop : 0;
     fill(main, h("div", { class: `page${quiet === true ? " still" : ""}` }, view(S.state, { openIssue, scan, refresh })));
     main.firstChild.scrollTop = at || 0;

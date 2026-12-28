@@ -25,7 +25,7 @@ class Text extends Node {
 class Element extends Node {
   constructor(tag) {
     super();
-    Object.assign(this, { tagName: tag.toUpperCase(), attributes: new Map(), listeners: {}, hidden: false, disabled: false, checked: false, indeterminate: false, style: { setProperty() {} } });
+    Object.assign(this, { tagName: tag.toUpperCase(), attributes: new Map(), listeners: {}, disabled: false, checked: false, indeterminate: false, style: { setProperty() {} } });
     this.dataset = new Proxy({}, {
       get: (_, key) => this.getAttribute(`data-${key}`) ?? undefined,
       set: (_, key, value) => (this.setAttribute(`data-${key}`, value), true),
@@ -42,6 +42,10 @@ class Element extends Node {
   get firstChild() { return this.childNodes[0] || null; }
   get value() { return this.typed ?? this.getAttribute("value") ?? ""; }
   set value(text) { this.typed = String(text); }
+  get hidden() { return this.hasAttribute("hidden"); }
+  set hidden(on) { on ? this.setAttribute("hidden", "") : this.removeAttribute("hidden"); }
+  get open() { return this.hasAttribute("open"); }
+  set open(on) { on ? this.setAttribute("open", "") : this.removeAttribute("open"); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   removeAttribute(name) { this.attributes.delete(name); }

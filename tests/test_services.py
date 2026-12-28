@@ -345,9 +345,14 @@ class Finding(Case):
             self.check("cert", (value, [f"{name}.corp.test:443" for name in wanted]))
 
     def test_yes_and_no(self):
-        self.three({"url": "https://a.corp.test/", "new": True, "present": False}, {}, {})
-        for name in ("web", "new", "gone"):
+        self.three({"url": "https://a.corp.test/", "src": "/a.jpeg", "new": True, "present": False}, {}, {})
+        for name in ("web", "picture", "new", "gone"):
             self.check(name, ("yes", [A]), ("no", [B, C]), (["yes", "no"], [A, B, C]), ("maybe", []))
+
+    def test_what_people_have_touched(self):
+        self.three({"tracked": True}, {"tracked": False}, {})
+        self.check("tracked", ("yes", [A]), ("", [B, C]), (["yes", ""], [A, B, C]))
+        self.assertEqual(self.groups("tracked"), [(None, 2, 0), ("yes", 1, 0)])
 
     def test_dates(self):
         self.three({"first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-02-01T12:00:00Z"},
@@ -479,7 +484,7 @@ class Finding(Case):
             return value if n % every else empty
 
         self.keep(*(row(
-            f"h{n % 13}.corp.test", 400 + n, score=n, domain=some(n, 5, ("corp.test", "Corp.test", "b.test")[n % 3], ""),
+            f"h{n % 13}.corp.test", 400 + n, score=n, tracked=n % 3 == 0, domain=some(n, 5, ("corp.test", "Corp.test", "b.test")[n % 3], ""),
             ips=some(n, 4, ["192.0.2.%d" % (n % 3), "2001:db8::%d" % (n % 2)], []), network=some(n, 3, runs_at("aws"), None),
             title=some(n, 6, ("Shop", "SHOP", "100% İ", "it's")[n % 4], ""), status=some(n, 7, 200 + 50 * (n % 6), None),
             tech=some(n, 5, software("PHP 8.1", "PHP 8.2", f"T{n % 3}"), []), categories=some(n, 4, ["web", "language"], []),
@@ -516,10 +521,10 @@ class Finding(Case):
 
     def test_the_names_of_the_design(self):
         self.assertEqual(set(services.FILTERS), set(
-            "q priority status tech category label tag domain host port network issuer cname title ip cert cloud mine web new "
+            "q priority status tech category label tag domain host port network issuer cname title ip cert cloud mine web picture tracked new "
             "gone seen_since first_since changed_since".split()))
         self.assertEqual(set(services.GROUPS), set(
-            "tech label category tag domain host ip network port status issuer cname title priority cloud mine web".split()))
+            "tech label category tag domain host ip network port status issuer cname title priority cloud mine tracked web".split()))
 
     def test_one_service(self):
         kept = row("2001:db8::7", 443, title="Shop")

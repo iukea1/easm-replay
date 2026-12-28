@@ -158,7 +158,13 @@ for (const [row, text, tone] of said) assert.deepEqual(ends(row, now), {text, to
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_page_of_services_as_a_person_uses_it(self):
         done = subprocess.run(['node', str(Path(__file__).with_name('services_page.js')), UI.as_uri()],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_one_service_the_pictures_and_the_hosts_without_a_port(self):
+        done = subprocess.run(['node', str(Path(__file__).with_name('assets_page.js')), UI.as_uri()],
+                              capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_scan_text_can_never_become_html(self):

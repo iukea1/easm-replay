@@ -203,6 +203,8 @@ FILTERS = {
                     self="tls_self_signed", plain="tls_state = 'none'", none="tls_state = 'none'",
                     unread="tls_state IN ('silent', 'unknown')"),
     "web": _choice(yes="body->>'url' <> ''", no="coalesce(body->>'url', '') = ''"),
+    "picture": _choice(yes="body->>'src' <> ''", no="coalesce(body->>'src', '') = ''"),
+    "tracked": _choice(yes="body->>'tracked' = 'true'", none="body->>'tracked' IS DISTINCT FROM 'true'"),
     "new": _choice(yes="is_new", no="NOT is_new"),
     "gone": _choice(yes="NOT present", no="present"),
     "seen_since": _since("last_seen"), "first_since": _since("first_seen"), "changed_since": _since("changed_at"),
@@ -231,6 +233,7 @@ GROUPS = {
     "ip": "SELECT DISTINCT host(x) FROM unnest(ips) x",
     "priority": "SELECT CASE WHEN score >= 80 THEN 'critical' WHEN score >= 60 THEN 'high' WHEN score >= 35 THEN 'medium' "
                 "WHEN score > 0 THEN 'low' END",
+    "tracked": "SELECT CASE WHEN body->>'tracked' = 'true' THEN 'yes' END",
     "web": "SELECT CASE WHEN body->>'url' <> '' THEN 'yes' ELSE 'no' END",
 }
 

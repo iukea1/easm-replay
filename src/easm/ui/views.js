@@ -4,6 +4,7 @@ import { trail } from "./issue.js";
 import { get, post } from "./api.js";
 import { land, refuse } from "./motion.js";
 import { X, can } from "./place.js";
+import { unresolved } from "./search.js";
 import { additionSheet } from "./targets.js";
 import { ago, choice, counter, day, dialog, download, field, fill, form, h, plural, scoreMark, sheetHead, svg, tip, toast } from "./ui.js";
 
@@ -15,14 +16,15 @@ export const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Def
 export const STRAY = ["missing", "dangling"];
 
 export const needsReview = (a) => a.mine.review;
-const mark = (s, hosts, body) => post(`${X(s.target.name)}/assets`, { hosts, ...body });
+export const mark = (s, hosts, body) => post(`${X(s.target.name)}/assets`, { hosts, ...body });
 
-export function onlyInCloud(unseen, text = "") {
-  const rows = unseen.filter((u) => `${u.name} ${u.kind} ${u.where}`.toLowerCase().includes(text));
-  return h("div", { class: "rows" }, rows.length ? rows.map((u) => h("div", { class: "row" },
-    h("span", { class: "grow cut" }, h("span", { class: "host" }, u.name), h("span", { class: "soft host" }, u.where)),
-    u.in_scope ? null : h("span", { class: "soft", tabindex: 0, tip: "Your permission doesn't cover it, so scans never look at it" }, "Out of scope"),
-    h("span", { class: "soft" }, u.kind === "address" ? "Address" : u.kind))) : h("div", { class: "empty" }, "No match"));
+// What stands out about a host, apart from its issues
+export function remarks(s, a) {
+  const old = s.retire.find((r) => r.host === a.host);
+  return [
+    old ? h("div", { class: "state warn" }, old.reason) : null,
+    a.cloud ? h("div", { class: STRAY.includes(a.cloud.verdict) ? "state warn" : "soft" }, a.cloud.text) : null,
+  ];
 }
 
 const SURE = { confirmed: "Confirmed as yours", verified: "Verified as yours", vendor: "Your name, a vendor's server", rejected: "Not yours", unsure: "Is this yours?" };
@@ -38,7 +40,7 @@ export function ownership(s, a, refresh) {
       a.mine = (await mark(s, [a.host], body))[a.host] || a.mine;
       paint();
       land(box.firstChild, 2);
-      if ("mine" in body) refresh();
+      refresh();
     } catch (e) {
       refuse(box);
       toast(e.message, "bad");
@@ -90,14 +92,13 @@ export function assetForm(s, refresh) {
 export function assetSheet(s, host, { openIssue, refresh, onclose }) {
   const a = s.assets.find((x) => x.host === host);
   if (!a) return;
-  const site = a.sites.find((x) => x.screenshot), old = s.retire.find((r) => r.host === host);
-  const issues = s.issues.filter((i) => i.host === host && (i.status === "open" || i.status === "unseen"));
+  const site = a.sites.find((x) => x.screenshot);
+  const issues = s.issues.filter((i) => i.host === host && unresolved(i));
   const box = dialog("side", h("div", { class: "sheet" },
     sheetHead(a.host, () => box.dismiss(), "host"),
     site?.screenshot ? h("div", { class: "shot" }, shot(site.screenshot, `Screenshot of ${site.url}`)) : null,
     ownership(s, a, refresh),
-    old ? h("div", { class: "state warn" }, old.reason) : null,
-    a.cloud ? h("div", { class: STRAY.includes(a.cloud.verdict) ? "state warn" : "soft" }, a.cloud.text) : null,
+    remarks(s, a),
     issues.length ? h("div", { class: "rows" }, issues.map((i) => h("button", { class: "row", onclick: () => box.dismiss().then(() => openIssue(i.id)) }, scoreMark(i.score.value), h("span", { class: "grow cut" }, i.playbook?.title || i.name)))) : null,
     h("div", { class: "stack" }, h("h3", null, "Found through"), trail(a.path, s.target.targets)),
     a.tech.length ? h("div", { class: "stack" }, h("h3", null, "Runs"), h("p", null, a.tech.map((t) => `${t.name} ${t.version || ""}`.trim()).join(", "))) : null,
