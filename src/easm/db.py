@@ -59,10 +59,10 @@ def scope(source, *, tenant=None, user=None, invitation=None):
     values = {'tenant': tenant_id(tenant) if tenant is not None else '',
               'user': str(user) if user is not None else '', 'invitation': invitation.hex() if invitation else ''}
     with source.connection() as conn, conn.transaction():
-        for name in SETTINGS:
-            conn.execute('SELECT set_config(%s,%s,true)', (f'easm.{name}', values[name]))
-        for name, value in TIMEOUTS.items():
-            conn.execute('SELECT set_config(%s,%s,true)', (name, value))
+        # All in one round trip, because every piece of work starts with this. Every one of them, also the empty ones.
+        settings = [*((f'easm.{name}', values[name]) for name in SETTINGS), *TIMEOUTS.items()]
+        conn.execute('SELECT ' + ', '.join(['set_config(%s,%s,true)'] * len(settings)),
+                     [part for setting in settings for part in setting])
         yield conn
 
 
