@@ -25,7 +25,7 @@ One PostgreSQL container, `easm-test-db-1`, serves all worktrees of a computer. 
 ```text
 easm-test-db-1
 ├── easm_tpl_schema_<hash>      all migrations applied             0.15 s to make, once for each set of migrations
-├── easm_tpl_seed_<hash>        and three customers in it          seconds to make, once for each state of src/easm and day
+├── easm_tpl_seed_<hash>        and five customers in it           seconds to make, once for each state of src/easm and day
 ├── easm_run_<worktree>_<id>    a copy for one test process        about 0.02 s
 ├── easm_run_<worktree>_<id>    a copy for one test class
 └── easm_dev_<worktree>_<hash>  what `make up` made in a worktree, see below
