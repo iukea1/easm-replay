@@ -75,6 +75,25 @@ class TestServer(unittest.TestCase):
         self.assertFalse({"volumes", "networks"} & set(throwaway) | {"volumes", "networks"} & set(tests))
         self.assertIn("fsync=off", throwaway["command"])
         self.assertNotIn("fsync", str(ours))
+        self.assertIn("mem_limit", throwaway)
+
+    def test_a_worktree_has_no_server_of_its_own(self):
+        text = FILE.with_name("compose.worktree.yaml").read_text()
+        self.assertIn("  postgres: !reset null\n", text)
+        self.assertIn("  pgdata: !reset null\n", text)
+        plain = yaml.safe_load(text.replace("!reset ", ""))
+        ours = yaml.safe_load(FILE.read_text())["services"]
+        for name, about in ours.items():
+            if name == "postgres":
+                continue
+            with self.subTest(name):
+                there = plain["services"][name]
+                self.assertTrue(there["image"].startswith("${COMPOSE_PROJECT_NAME}:"))
+                # Every address of a database is replaced, or the worktree would use that of the main checkout
+                for key, value in about.get("environment", {}).items():
+                    if "host=postgres" in str(value):
+                        self.assertIn("host=db dbname=${EASM_WORKTREE_DB", there["environment"][key])
+        self.assertNotIn("networks", plain["services"]["scanner"])  # it stays away from every database
 
 
 @unittest.skipUnless(FILE.with_name("collector").is_dir(), "no sources here")

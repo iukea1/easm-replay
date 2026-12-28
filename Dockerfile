@@ -46,6 +46,6 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.c
     uv sync --locked --inexact --no-dev --extra test --no-editable
 USER easm
 COPY --chown=easm:easm tests ./tests
-COPY compose.yaml compose.test.yaml ./
+COPY compose.yaml compose.test.yaml compose.worktree.yaml ./
 ENTRYPOINT ["python", "-m", "pytest", "-p", "no:cacheprovider", "-n", "auto"]
 CMD []

@@ -20,5 +20,6 @@ config/blacklist.txt
 # real hosts and answers about them (docs/first-real-scan.md). This repository is public
 /private/
 
-# worktrees of coding agents
+# reports of audits, and worktrees of coding agents
+/.claude/audits/
 /.claude/worktrees/

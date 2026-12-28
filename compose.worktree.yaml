@@ -1,0 +1,62 @@
+# On top of compose.yaml in a linked git worktree: containers, volumes, images and a port of its own, and a database of
+# its own on the server that all worktrees share (compose.test.yaml). So nobody starts another PostgreSQL, and a new
+# migration of one branch doesn't reach the others.
+#
+# scripts/worktree.py writes a .env that makes `docker compose` read this file. Nothing in here is for real data: that
+# server forgets everything when it stops.
+x-label: &label { easm.worktree: "${EASM_WORKTREE:?run make up}" }
+x-dsn: # the passwords belong to that server, so they are fixed
+  owner: &owner "host=db dbname=${EASM_WORKTREE_DB:?run make up} user=easm password=local-dev-only"
+  app: &app "host=db dbname=${EASM_WORKTREE_DB} user=easm_app password=app-local-dev-only"
+  auth: &auth "host=db dbname=${EASM_WORKTREE_DB} user=easm_auth password=auth-local-dev-only"
+  worker: &worker "host=db dbname=${EASM_WORKTREE_DB} user=easm_worker password=worker-local-dev-only"
+x-ours: &ours
+  image: "${COMPOSE_PROJECT_NAME}:app"
+  build: { labels: *label }
+  labels: *label
+  networks: [default, server]
+
+services:
+  postgres: !reset null
+  migrate:
+    <<: *ours
+    depends_on: !reset null
+    environment:
+      EASM_ADMIN_DATABASE_URL: *owner
+      EASM_APP_PASSWORD: app-local-dev-only
+      EASM_AUTH_PASSWORD: auth-local-dev-only
+      EASM_WORKER_PASSWORD: worker-local-dev-only
+  web:
+    <<: *ours
+    environment: { DATABASE_URL: *app, EASM_AUTH_DATABASE_URL: *auth }
+  worker:
+    <<: *ours
+    environment: { EASM_WORKER_DATABASE_URL: *worker }
+  scanner: # it stays away from every database
+    image: "${COMPOSE_PROJECT_NAME}:scanner"
+    build: { labels: *label }
+    labels: *label
+  admin:
+    <<: *ours
+    environment: { EASM_ADMIN_DATABASE_URL: *owner }
+  easm:
+    <<: *ours
+    environment: { DATABASE_URL: *app }
+  demo:
+    <<: *ours
+    environment: { DATABASE_URL: *app, EASM_ADMIN_DATABASE_URL: *owner }
+  collector:
+    <<: *ours
+    image: "${COMPOSE_PROJECT_NAME}:collector"
+    environment: { DATABASE_URL: *app }
+
+volumes:
+  pgdata: !reset null
+  evidence: { labels: *label }
+  scans: { labels: *label }
+  spool: { labels: *label }
+
+networks:
+  server:
+    external: true
+    name: easm-test_default
