@@ -18,7 +18,7 @@ const DAY = 864e5;
 // want: how many rows people want to see of an open group, or of the plain list, whose key is ALL.
 // answer: { asked, fits, some, total, hosts, scanned, by, groups, parts: {key: { rows, total }} }
 const ALL = undefined;
-const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, counts: {}, known: null, want: new Map(), picked: new Map() });
+const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, failure: "", counts: {}, known: null, want: new Map(), picked: new Map() });
 export const keep = start();
 
 // The newest request of each kind. It drops the one before.
@@ -191,14 +191,16 @@ function line(row, scanned, { open, pick, group = "" }) {
 const buttons = () => [...document.querySelectorAll(".services [data-row]")];
 
 // The page and its rows are drawn again after a refresh. Whoever is typing, or on one of the controls or rows, goes on
-// where they were. If their row is gone, they go on with the one that took its place.
+// where they were. If their row is gone, they go on with the one that took its place. What stood in for the rows gives
+// way to the first of them, or to the search if there are none.
 function stay() {
   const active = document.activeElement, was = active?.closest("[data-key]") || active?.closest(".menu")?.querySelector("[data-key]");
   if (!was?.closest(".services")) return;
-  const { key } = was.dataset, at = key === "search" && [was.selectionStart, was.selectionEnd], inside = !!was.closest("tbody");
-  const all = [...document.querySelectorAll(".services tbody [data-key]")], above = all.slice(0, all.indexOf(was)).filter((el) => el.matches("[data-row]")).length;
+  const { key } = was.dataset, at = key === "search" && [was.selectionStart, was.selectionEnd], inside = !!was.closest("tbody, .empty");
+  const all = [...document.querySelectorAll(".services tbody [data-key]")], above = all.slice(0, Math.max(0, all.indexOf(was))).filter((el) => el.matches("[data-row]")).length;
   queueMicrotask(() => {
-    const now = [...document.querySelectorAll(".services [data-key]")].find((el) => el.dataset.key === key) || (inside && (buttons()[above] || buttons().at(-1)));
+    const find = (wanted) => [...document.querySelectorAll(".services [data-key]")].find((el) => el.dataset.key === wanted);
+    const now = find(key) || (inside && (buttons()[above] || buttons().at(-1) || find("search")));
     now?.focus({ preventScroll: true });
     if (at) now?.setSelectionRange(...at);
   });
@@ -343,7 +345,8 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     for (const row of rows) on ? keep.picked.set(id(row), row) : keep.picked.delete(id(row));
     paintPicks();
   };
-  const mark = (what) => post(`${X(target)}/assets`, { hosts: hostsOf(chosenRows()).hosts, ...what });
+  // `hosts` are those from when the button was pressed: the selection can change before this is sent.
+  const mark = (hosts, what) => post(`${X(target)}/assets`, { hosts, ...what });
   const marked = (said) => {
     toast(said, "good");
     keep.picked.clear();
@@ -352,13 +355,13 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     refresh();
   };
   const tagSheet = (add) => {
-    const rows = chosenRows(), on = plural(hostsOf(rows).hosts.length, "host"), tags = (list) => [...new Set(list.flat())].sort();
+    const rows = chosenRows(), { hosts, text } = hostsOf(rows), on = plural(hosts.length, "host"), tags = (list) => [...new Set(list.flat())].sort();
     const box = dialog("ask", form("sheet entry", async ({ tag }) => {
       if (!tag.trim()) throw new Error("Enter a tag.");
-      await mark(add ? { add: [tag] } : { drop: [tag] });
+      await mark(hosts, add ? { add: [tag] } : { drop: [tag] });
       await box.dismiss();
       marked(`“${tag.trim()}” ${add ? "added to" : "removed from"} ${on}`);
-    }, h("h2", null, add ? "Add tag" : "Remove tag"), h("p", null, `${hostsOf(rows).text} selected. A tag is for all ports of the host.`),
+    }, h("h2", null, add ? "Add tag" : "Remove tag"), h("p", null, `${text} selected. A tag is for all ports of the host.`),
     add ? [field("Tag", "tag", { maxlength: 40, required: true, list: "known-tags" }), h("datalist", { id: "known-tags" }, tags(s.assets.map((a) => a.mine.tags)).map((tag) => h("option", { value: tag })))]
       : choice("Tag", "tag", tags(rows.map((row) => row.tags)).map((tag) => [tag, tag])),
     h("div", { class: "acts" }, h("button", { class: "btn main" }, add ? "Add tag" : "Remove tag"), h("button", { type: "button", class: "btn", onclick: () => box.dismiss() }, "Cancel"))));
@@ -376,8 +379,8 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     asking = false;
   };
   const confirmHosts = answering(async () => {
-    const on = plural(hostsOf(chosenRows()).hosts.length, "host");
-    await mark({ mine: "yes" });
+    const { hosts } = hostsOf(chosenRows()), on = plural(hosts.length, "host");
+    await mark(hosts, { mine: "yes" });
     marked(`${on} confirmed as yours`);
   });
   const rejectHosts = answering(async () => {
@@ -391,7 +394,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     sure({ title: `Mark ${on} as not yours?`, button: "Not ours", text: [
       `You selected ${text}. The answer is for whole hosts, so it covers ${others ? plural(others, "more service", "more services") : "no further services"} there. `,
       "Names below them go too, unless your permission lists them or somebody confirmed them. All of them leave this list, the reports and future scans. Undo brings them back."] },
-    () => mark({ mine: "no" }), () => marked(`${on} marked as not yours`));
+    () => mark(hosts, { mine: "no" }), () => marked(`${on} marked as not yours`));
   });
   const picks = h("span", { class: "strong grow", "aria-live": "polite" }), dropper = button("drop", "Remove tag", () => tagSheet(false));
   const bar = h("div", { class: "picks", role: "group", "aria-label": "Selected services" }, picks, button("tag", "Add tag", () => tagSheet(true)), dropper,
@@ -464,11 +467,12 @@ export function servicesView(s, { openIssue, refresh, scan }) {
       on && rest > 0 ? h("tr", { class: "group" }, wide(button(`more ${group}`, `Show ${Math.min(PAGE, rest)} more`, () => showMore(value)))) : null,
     ].flat().filter(Boolean);
   };
+  const stayInList = () => (body.contains(document.activeElement) || empty.contains(document.activeElement)) && stay();
   // The first `kept` rows of the plain list stay as they are.
   const paintRows = (kept = 0) => {
     const { groups, parts, total, scanned } = keep.answer, plain = parts.get(ALL), focused = document.activeElement === further;
     if (!kept) {
-      if (body.contains(document.activeElement)) stay();
+      stayInList();
       fill(body);
     }
     for (const row of shown()) if (keep.picked.has(id(row))) keep.picked.set(id(row), row); // with the tags it has now
@@ -487,10 +491,10 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const nothing = (scanned) => {
     const say = (what, ...about) => [h("h2", null, what), ...about];
     if (!scanned && !s.target.targets.length) return say("Nobody has given permission yet", h("p", null, "Without it, nothing is scanned."),
-      can("admin") ? h("a", { class: "btn main", href: link("~settings", "targets", target) }, "Give permission") : null);
+      can("admin") ? h("a", { class: "btn main", "data-key": "permit", href: link("~settings", "targets", target) }, "Give permission") : null);
     if (!scanned) return say("No scan yet", h("p", null, can("admin") ? "Run a first scan to see your services." : "An admin can start one."),
-      can("admin") ? h("button", { class: "btn main", onclick: () => scan() }, "Scan") : null);
-    if (filtered()) return say("No match", h("p", null, "No service fits all of this."), h("button", { class: "btn", onclick: () => { clearAll(); input.focus(); } }, "Clear filters"));
+      can("admin") ? button("scan", "Scan", () => scan(), "btn main") : null);
+    if (filtered()) return say("No match", h("p", null, "No service fits all of this."), button("unfilter", "Clear filters", () => { clearAll(); input.focus(); }));
     return say("No service seen yet", h("p", null, "The scans so far saw no open port and no website."));
   };
 
@@ -535,7 +539,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
         if (!answer.groups) Object.assign(answer, { total, hosts, scanned });
       }
       if (keep.answer?.fits !== answer.fits) keep.picked.clear(); // also what was ticked while the old rows were still there
-      keep.answer = answer;
+      Object.assign(keep, { answer, failure: "" });
     } catch (e) {
       if (fresh && keep.answer?.asked !== asked()) return failed(e);
       toast(e.message, "bad"); // what is there still fits
@@ -554,15 +558,19 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     list.removeAttribute("aria-busy");
     if (recount) count();
   };
-  const failed = (e) => {
-    keep.answer = null;
-    keep.picked.clear();
-    paintTools();
-    paintPicks();
+  const paintFailure = () => {
+    stayInList();
     fill(body);
     table.hidden = further.hidden = true;
     empty.hidden = false;
-    fill(empty, h("p", null, e.message), h("button", { class: "btn", onclick: () => read() }, "Try again"));
+    fill(empty, h("p", null, keep.failure), button("again", "Try again", () => read()));
+    paintPicks();
+  };
+  const failed = (e) => {
+    Object.assign(keep, { answer: null, failure: e.message });
+    keep.picked.clear();
+    paintTools();
+    paintFailure();
     busy = false;
     list.removeAttribute("aria-busy");
   };
@@ -638,6 +646,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   };
 
   if (keep.answer) paintRows();
+  else if (keep.failure) paintFailure(); // until the next answer, so that "Try again" stays under the finger
   else {
     table.hidden = further.hidden = tools.hidden = bar.hidden = true;
     fill(empty, h("span", { class: "late" }, h("span", { class: "pulse" }), " Reading the services"));
@@ -649,7 +658,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   return h("div", { class: "wrap services", onkeydown: walk },
     h("div", { class: "stack" },
       h("div", { class: "tools" }, title, h("nav", { class: "parts", "aria-label": "Assets" },
-        h("a", { href: link(target, "assets"), "aria-current": "page" }, "Inventory"), h("a", { href: link(target, "companies") }, "Companies"), h("a", { href: link(target, "coverage") }, "Coverage"))),
+        h("a", { href: link(target, "assets"), "data-key": "tab assets", "aria-current": "page" }, "Inventory"), h("a", { href: link(target, "companies"), "data-key": "tab companies" }, "Companies"), h("a", { href: link(target, "coverage"), "data-key": "tab coverage" }, "Coverage"))),
       h("div", { class: "search" }, h("label", null, icon("search"), input),
         menu(adder, () => {
           chosen ? valuesOf(chosen) : allFields();

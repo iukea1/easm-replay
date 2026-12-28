@@ -15,11 +15,12 @@ const ALL = Array.from({ length: 240 }, (_, n) => ({
   src: "", tech: n % 4 === 1 ? [{ name: "nginx", version: "" }] : [], tags: n < 2 ? ["Berlin"] : [], score: 0, new: false, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z",
 }));
 const sent = [];
-let waiting = null, broken = false;
+let waiting = null, broken = false, never = false;
 const fits = (p) => ALL.filter((r) => (!p.has("web") || p.getAll("web").includes(r.url ? "yes" : "no")) && (!p.has("tech") || p.getAll("tech").some((v) => (v ? r.tech[0]?.name === v : !r.tech.length)))
   && (!p.has("q") || r.host.includes(p.get("q"))) && (!p.has("host") || p.getAll("host").includes(r.host)));
 function reply(path, p) {
   const rows = fits(p), from = Number(p.get("offset") || 0);
+  if (never) return { rows: [], total: 0, hosts: 0, groups: [], scanned: null };
   if (path.endsWith("/known")) return { total: ALL.length, groups: ["tech", "host", "web", "port", "tag"] };
   if (path.endsWith("/groups")) {
     const some = rows.filter((r) => r.tech.length).length;
@@ -133,18 +134,48 @@ assert.deepEqual(lists().map((it) => it.signal.aborted), [true, false]);
 await go();
 await press("Clear all");
 
-// A refresh keeps the focus, whichever control has it
-for (const [selector, text] of [["button", "Sort"], ["button", "Not a website"], ["th button", "Seen"], ["button", "Add filter"], ["button", "Any time"], ["button", "Technology"], ["button", "h1."], ["button", "Show 50 more"], ["a", "Export"]]) {
-  const was = find(selector, text);
-  assert.ok(was, text);
-  was.focus();
-  await draw();
-  assert.ok(document.activeElement !== was && document.activeElement.textContent.startsWith(text), `${text}: ${document.activeElement.textContent.slice(0, 40)}`);
-}
-ticks()[3].focus();
-const at = ticks()[3].dataset.pick;
+// A refresh keeps the focus, whichever control has it. `there` says what must be among them.
+const seen = (el) => !el || (!el.hidden && seen(el.parentNode));
+const controls = () => main.querySelectorAll("button, a, input").filter((el) => seen(el) && !el.disabled);
+const keepsFocus = async (...there) => {
+  const names = controls().map((el) => el.textContent || el.getAttribute("aria-label"));
+  for (const text of there) assert.ok(names.some((name) => name.startsWith(text)), `"${text}" is not among ${names}`);
+  for (const [n, name] of names.entries()) {
+    const was = controls()[n];
+    was.focus();
+    await draw();
+    assert.ok(document.activeElement !== was && document.activeElement === controls()[n], `a refresh takes the focus from "${name}"`);
+  }
+};
+await press("Technology");
+await press("nginx");
+await keepsFocus("Inventory", "Companies", "Coverage", "Search services", "Services", "nginx", "Show 10 more");
+await press("Services");
+type("h1");
+await new Promise((run) => setTimeout(run, 220));
+await settle();
+keep.filters = { tech: ["nginx"], first_since: ["7"] };
 await draw();
-assert.equal(document.activeElement.dataset.pick, at);
+ticks()[0].click();
+await keepsFocus("Export", "First seen in 7 days", "Technology: nginx", "Remove filter Technology", "Clear all", "Sort", "Select all shown", "Seen", "Select h", "Add tag", "Yes, ours", "Not ours", "Clear");
+await press("Clear all");
+type("nowhere");
+await new Promise((run) => setTimeout(run, 220));
+await settle();
+await keepsFocus("Clear filters");
+await press("Clear filters");
+await keepsFocus("Show 50 more");
+never = true;
+enter("acme", "admin"); // only they are offered a scan or a permission
+await draw();
+await keepsFocus("Scan");
+state.target.targets = [];
+await draw();
+await keepsFocus("Give permission");
+state.target.targets = ["corp.test"];
+never = false;
+enter("acme", "analyst");
+await draw();
 
 // A refresh that fails keeps the rows and says so. After another filter they would be the wrong ones.
 broken = true;
@@ -154,9 +185,14 @@ assert.ok(toasts().includes("The service is busy."));
 await press("Not a website");
 assert.equal(rows().length, 0);
 assert.ok(main.querySelector(".empty").textContent.includes("Try again"));
+await keepsFocus("Try again");
+find("button", "Try again").focus();
+await press("Try again");
+assert.equal(document.activeElement.textContent, "Try again");
 broken = false;
 await press("Try again");
 assert.equal(rows().length, 50);
+assert.ok(document.activeElement === main.querySelector("[data-row]"));
 await press("Clear all");
 
 // Groups: only those that hold something, and the services of one when it is opened. A refresh keeps it open.
@@ -211,6 +247,73 @@ box.querySelector("form").fire("submit");
 await settle();
 assert.deepEqual(sent.find((it) => it.method === "POST").body, { hosts: ["h0.corp.test"], mine: "no" });
 assert.deepEqual([keep.picked.size, refreshed], [0, 1]);
+
+// Question, request and message are about the hosts that were selected when the button was pressed
+const dialog = () => document.querySelector("dialog");
+const submit = async () => {
+  dialog().querySelector("form").fire("submit");
+  await settle();
+};
+const posted = () => sent.filter((it) => it.method === "POST" && it.path === "/assets").map((it) => it.body);
+const afresh = () => {
+  sent.length = refreshed = 0;
+  document.getElementById("toasts").replaceChildren();
+};
+afresh();
+ticks()[0].click();
+waiting = [];
+find(".picks button", "Not ours").click();
+ticks()[2].click();
+await go();
+assert.ok(dialog().textContent.includes("Mark 1 host as not yours?"));
+await submit();
+assert.deepEqual([posted(), toasts()], [[{ hosts: ["h0.corp.test"], mine: "no" }], "1 host marked as not yours"]);
+
+// The new list arrives while the dialog is open, and nothing is selected any more
+afresh();
+waiting = [];
+find("button", "Not a website").click();
+ticks()[0].click();
+ticks()[2].click();
+find(".picks button", "Add tag").click();
+await go();
+assert.equal(keep.picked.size, 0);
+assert.ok(dialog().textContent.includes("2 services on 2 hosts"));
+dialog().querySelector("input").value = " PCI ";
+await submit();
+assert.deepEqual([posted(), toasts(), refreshed], [[{ hosts: ["h0.corp.test", "h1.corp.test"], add: [" PCI "] }], "“PCI” added to 2 hosts", 1]);
+await press("Clear all");
+
+afresh();
+ticks()[0].click();
+await press("Remove tag");
+assert.deepEqual(dialog().querySelectorAll("option").map((el) => el.textContent), ["Berlin"]);
+dialog().querySelector("select").value = "Berlin";
+await submit();
+assert.deepEqual([posted(), toasts(), refreshed, dialog()], [[{ hosts: ["h0.corp.test"], drop: ["Berlin"] }], "“Berlin” removed from 1 host", 1, null]);
+
+afresh();
+ticks()[0].click();
+ticks()[1].click();
+await press("Yes, ours");
+assert.deepEqual([posted(), toasts(), refreshed, keep.picked.size], [[{ hosts: ["h0.corp.test"], mine: "yes" }], "1 host confirmed as yours", 1, 0]);
+
+// A marking that fails says so, and what was selected stays selected
+afresh();
+ticks()[0].click();
+broken = true;
+await press("Yes, ours");
+assert.deepEqual([toasts(), refreshed, keep.picked.size], ["The service is busy.", 0, 1]);
+await press("Not ours"); // it can't even count, so it doesn't ask
+assert.deepEqual([posted().length, dialog()], [1, null]);
+await press("Add tag");
+dialog().querySelector("input").value = "PCI";
+await submit();
+assert.ok(dialog().textContent.includes("The service is busy."));
+assert.deepEqual([refreshed, keep.picked.size], [0, 1]);
+broken = false;
+await submit();
+assert.deepEqual([dialog(), refreshed, keep.picked.size], [null, 1, 0]);
 
 // A viewer can't mark anything, and a supplier's hosts are never ours
 enter("acme", "viewer");
