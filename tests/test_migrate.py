@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import support
-from easm import migrate
+from easm import inventory, migrate
 
 ALL = [path.name for path in sorted(migrate.DIRECTORY.glob("*.sql"))]
 
@@ -75,6 +75,26 @@ class Migrate(unittest.TestCase):
             "SELECT p.proname, r.rolname FROM pg_proc p CROSS JOIN pg_roles r WHERE p.prosecdef AND "
             "p.pronamespace='easm'::regnamespace AND r.rolname IN ('easm_app','easm_auth') "
             "AND has_function_privilege(r.oid, p.oid, 'EXECUTE')").fetchall(), [])
+
+    def test_foreign_key_checks_use_the_primary_key_without_statistics(self):
+        """Otherwise each one reads the whole projection, and the first large scan of a new installation never ends."""
+        migrate.migrate(self.conn)
+        self.conn.execute("SET search_path=easm,public")
+        self.conn.execute("SET enable_seqscan=off")
+
+        def plan(query):
+            return "\n".join(row[0] for row in self.conn.execute(f"EXPLAIN {query}"))
+
+        for table, key in (("assets", "id"), ("observations", "id"), ("asset_edges", "src relation dst")):
+            columns = " AND ".join(f"{name}='x'" for name in key.split())
+            with self.subTest(table=table):  # what PostgreSQL itself asks
+                shown = plan(f"SELECT 1 FROM ONLY {table} x WHERE tenant='t' AND projection=1 AND {columns} FOR KEY SHARE")
+                self.assertIn(f"using {table}_pkey", shown)
+        # The lists still find their own indexes.
+        for index, query in (("assets_key", "assets a WHERE a.{} AND a.projection=1 ORDER BY a.kind, a.canonical_key"),
+                             ("edge_reverse", "asset_edges e WHERE e.{} AND e.projection=1 AND e.dst='x'")):
+            with self.subTest(index=index):
+                self.assertIn(f"using {index}", plan("SELECT 1 FROM " + query.format(inventory.BY_KEY.replace("%s", "'t'"))))
 
     def test_running_again_changes_nothing(self):
         migrate.migrate(self.conn)

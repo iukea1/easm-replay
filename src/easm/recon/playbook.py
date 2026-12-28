@@ -3,9 +3,7 @@ import functools
 import re
 from pathlib import Path
 
-import yaml
-
-from . import rules
+from . import bundled, rules
 
 FILE = Path(__file__).with_name('playbooks.yml')
 TEMPLATE = re.compile(r"^template: \[([^\]]*)\]")
@@ -13,7 +11,7 @@ TEMPLATE = re.compile(r"^template: \[([^\]]*)\]")
 
 @functools.cache
 def _book():
-    return yaml.safe_load(FILE.read_text(encoding='utf-8'))
+    return bundled.read(FILE)
 
 
 @functools.cache
@@ -22,12 +20,12 @@ def _regex(pattern):
 
 
 def _matches(rule, issue):
-    module, name, text = (str(issue.get(key) or '') for key in ('module', 'name', 'description'))
-    wanted = rule['module']
+    module, wanted = str(issue.get('module') or ''), rule['module']
     if module != wanted and not (wanted.endswith('*') and module.startswith(wanted[:-1])):
         return False
     if rule.get('cve') and not issue.get('cves'):
         return False
+    name, text = str(issue.get('name') or ''), str(issue.get('description') or '')
     template = TEMPLATE.match(text)  # nuclei's template ID often says more than its name
     name += f' {template[1]}' if template else ''
     return all(_regex(rule[key]).search(value) for key, value in (('name', name), ('text', text)) if key in rule)

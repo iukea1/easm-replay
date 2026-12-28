@@ -203,9 +203,12 @@ def body(ws):
             domain.update(certainty="yours", why=["You confirmed it", *domain["why"]])
     who = owners.assign(records.get("owners") or {}, rated, assets)
     paths = kinds.paths(unresolved, assets, allowed.targets)
-    opened = records.get("tickets") or {}
+    opened, on = records.get("tickets") or {}, {}
+    for path in paths:
+        for issue in {path["start"], *path["others"]}:
+            on.setdefault(issue, []).append(path["id"])
     for issue in rated:
-        issue["paths"] = [path["id"] for path in paths if issue["id"] in (path["start"], *path["others"])]
+        issue["paths"] = on.get(issue["id"], [])
         issue["ticket"] = tickets.about(opened.get(issue["id"]), issue)
     scans = sorted(issues["scans"], key=lambda s: s["at"], reverse=True)
     health = scans[0]["health"] if scans else {"ok": True, "failed": {}, "skipped": {}, "blind": []}

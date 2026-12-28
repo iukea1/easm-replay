@@ -1,5 +1,6 @@
 """What a scan says (model), how two scans differ (diff) and what a scan could not see (health)."""
 import json
+import random
 import unittest
 from pathlib import Path
 
@@ -181,6 +182,31 @@ class Secrets(unittest.TestCase):
     def test_visible_text_stays_as_it_is(self):
         for text in ('Grüße\n\tzwei Zeilen\r\ndrei', 'שלום عربي 日本語 🔥', 'My secrets: [a, b, c]', 'NoSecret: [abc]'):
             self.assertEqual(model.mask(text), text)
+
+    def test_only_these_characters_make_a_text_harmless(self):
+        """Whoever adds a pattern that matches without one of [ ( @ = J has to change HARMLESS as well."""
+        harmless = {c for c in map(chr, range(0x110000)) if model.HARMLESS.fullmatch(c)}
+        self.assertEqual(harmless, set(map(chr, range(0x20, 0x7f))) - set('[(@=J'))
+
+    def test_the_short_cuts_hide_exactly_as_much(self):
+        def slowly(text):
+            """What `mask` says when it holds every text against every pattern."""
+            text = model._labelled(text)
+            for _, pattern, hint in model.TOKENS:
+                text = pattern.sub(hint, text)
+            return text
+
+        pieces = ['eyJ', 'eyJhbGciOiJI', '.', 'eyJzdWIiOiIx', '-', '://', 'https://', 'user:', 'pw', '@', 'a.example',
+                  '?', '&', ';', '#', 'token=', 'Api-Key=', 'KEY=', 'X-Amz-Signature=', 'sig=', '=', 'Raw result: [',
+                  'Secret: [', 'secret (FINDING): ', 'Extracted  Data:[', ']', ')', '(', '[', '…', SECRET, '1.2.3', '\n',
+                  '\r', '\t', ' ', '\x0b', '\x1b[31m', '\u200b', '\x7f', '\u017fecret: [', '\u212aey=', 'J', 'é', '\ud800']
+        chance, hidden = random.Random(1), 0
+        for _ in range(20_000):
+            text = ''.join(chance.choices(pieces, k=chance.randrange(12)))
+            shown = model.mask(text)
+            self.assertEqual(shown, slowly(text), ascii(text))
+            hidden += '…' in shown and '…' not in text
+        self.assertGreater(hidden, 1000)
 
 
 class Findings(unittest.TestCase):

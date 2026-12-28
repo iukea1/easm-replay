@@ -7,6 +7,8 @@ gives None instead of an error.
 """
 
 import re
+import sys
+from array import array
 
 MAX_BYTES = 6_000_000
 MAX_BLOCKS = 400_000  # a 1440x900 screenshot has about 31,000; this is a few seconds of work
@@ -83,6 +85,17 @@ def _frame(body):
     return width, height, parts
 
 
+def _words(data):
+    """The 32 bits that start at every byte. Looking them up is quicker than putting bytes together for every code."""
+    found = array("I", bytes(4 * (len(data) - 3)))
+    for start in range(4):
+        part = array("I", data[start : start + (len(data) - start) // 4 * 4])
+        if sys.byteorder == "little":
+            part.byteswap()
+        found[start::4] = part
+    return found
+
+
 def _decode(data, start, frame, quantizers, tables, restart):
     width, height, parts = frame
     size = int.from_bytes(data[start : start + 2], "big")
@@ -107,44 +120,47 @@ def _decode(data, start, frame, quantizers, tables, restart):
     start += size
     end = SEGMENT_END.search(data, start)
     _need(end)
-    pieces = RESTART.split(data[start : end.start()])
+    pieces = [piece.replace(b"\xff\x00", b"\xff") for piece in RESTART.split(data[start : end.start()])]
     each = restart or groups
     _need(len(pieces) == -(-groups // each))
 
+    # One table for all pieces, because there can be as many as groups. Who reads past the end of a piece only gets
+    # further away from it, and `limit` refuses that after the group.
+    words, limit = _words(b"".join(pieces) + PADDING), 0
     averages = []  # brightness blocks in the order they are stored
     for index, piece in enumerate(pieces):
-        bits = piece.replace(b"\xff\x00", b"\xff")
-        limit, bits, at = 8 * len(bits), bits + PADDING, 0
+        at = limit
+        limit += 8 * len(piece)
         last = [0] * len(parts)
         for _ in range(min(each, groups - index * each)):
             for number, dc, ac in plan:
-                i = at >> 3
-                window = int.from_bytes(bits[i : i + 5], "big") << (at & 7) & 0xFFFFFFFFFF
-                code = dc[window >> 24]
-                _need(code)
-                length, size = code & 255, code >> 8
-                if size:
-                    value = window >> (40 - length - size) & (1 << size) - 1
+                code = dc[words[at >> 3] >> (16 - (at & 7)) & 0xFFFF]
+                if not code:
+                    raise _Unsupported
+                at += code & 255
+                if size := code >> 8:
+                    value = words[at >> 3] >> (32 - (at & 7) - size) & (1 << size) - 1
                     last[number] += value if value >> (size - 1) else value - (1 << size) + 1
-                at += length + size
+                    at += size
                 if not number:
                     averages.append(last[0])
                 k = 1
                 while k < 64:
-                    i = at >> 3
-                    code = ac[(bits[i] << 16 | bits[i + 1] << 8 | bits[i + 2]) >> (8 - (at & 7)) & 0xFFFF]
+                    code = ac[words[at >> 3] >> (16 - (at & 7)) & 0xFFFF]
                     if not code:
                         raise _Unsupported
                     at += code & 255
                     k += code >> 8
-                _need(k == 64 or k > END_OF_BLOCK)
+                if not (k == 64 or k > END_OF_BLOCK):
+                    raise _Unsupported
             _need(at <= limit)
     return _picture(averages, quantizers[slot], columns, across, down, -(-width // 8), -(-height // 8))
 
 
 def _picture(averages, scale, columns, across, down, wide, high):
     """Put the blocks in reading order and turn them into brightness 0-255."""
-    grey = [min(255, max(0, (value * scale >> 3) + 128)) for value in averages]
+    shades = {value: min(255, max(0, (value * scale >> 3) + 128)) for value in set(averages)}
+    grey = [shades[value] for value in averages]
     rows, group = [], across * down
     for y in range(high):
         first = (y // down) * columns * group + (y % down) * across

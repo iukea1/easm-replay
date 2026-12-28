@@ -129,7 +129,7 @@ def compare(before, after):
 
 class JpegTest(unittest.TestCase):
     def test_a_picture_survives(self):
-        for colour, restart in ((False, 0), (False, 7), (True, 0), (True, 3)):
+        for colour, restart in ((False, 0), (False, 1), (False, 7), (True, 0), (True, 3)):
             with self.subTest(colour=colour, restart=restart):
                 wide, high, grey = jpeg.thumbnail(picture(shop, colour, restart))
                 self.assertEqual((wide, high), (WIDE, HIGH))
@@ -149,6 +149,15 @@ class JpegTest(unittest.TestCase):
         for data in (b'', b'\xff\xd8', b'\x89PNG\r\n\x1a\n' + bytes(99), good[:-300], huge,
                      good + bytes(jpeg.MAX_BYTES)):
             self.assertIsNone(jpeg.thumbnail(data))
+
+    def test_many_small_pieces_take_no_longer(self):
+        whole, pieces = (picture(shop, restart=restart, wide=400, high=400) for restart in (0, 1))
+        spent = []
+        for data in (whole, pieces):
+            started = time.process_time()
+            self.assertIsNotNone(jpeg.thumbnail(data))
+            spent.append(time.process_time() - started)
+        self.assertLess(spent[1], 10 * spent[0] + 0.5)
 
     def test_damaged_files_never_raise_or_hang(self):
         chance = random.Random(1)
