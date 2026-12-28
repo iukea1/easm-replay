@@ -2,43 +2,55 @@
 
 Like view.py, this module only arranges what it is given.
 """
-from . import cloud, health, labels, model, technology, view
+from . import cloud, health, labels, service_history, technology, view
 from .scope import registrable
+
+NO_SCAN = {"first_seen": None, "last_seen": None, "seen": service_history.UNSEEN, "seen_why": "No scan at hand shows it",
+           "changes": [], "changed_at": None}  # only the register remembers it
 
 
 def rows(ws, body):
     """The rows, sorted by host and port. `body` is view.body(ws)."""
     scans = view._finished(ws.runs)[::-1]  # newest first
-    newest = {}
+    newest, addresses = {}, cloud.with_own(ws.records.get("cloud") or {}, ws.ranges)
     for snap in scans:
         newest.setdefault(snap.profile, snap)
+    past = service_history.history(ws.runs, lambda ip: (addresses.owner(ip) or {}).get("shared", False))
+    lost = {}  # scan -> the services that later ones didn't show, so that their last details are here
+    for key, known in past.items():
+        if known["seen"] != service_history.HERE and known["scan"]:
+            lost.setdefault(known["scan"], set()).add(key)
     logins = _logins(ws.runs, scans)
-    sites, asks, software, networks, protocols, keys = {}, {}, {}, {}, {}, set()
-    for snap in newest.values():  # newest first, so newer details win
-        keys.update((seen["host"], seen["port"]) for seen in snap.ports.values())
+    sites, asks, software, last_ips, networks, protocols = {}, {}, {}, {}, {}, {}
+    for snap in scans:  # newest first, so newer details win
+        whole, only = newest[snap.profile] is snap, lost.get(snap.name, ())
+        if not whole and not only:
+            continue
+        for host, port in only:
+            last_ips[host, port] = snap.hosts.get(host, {}).get("ips", ())
         for origin, site in snap.sites.items():
-            found = sites.setdefault((site["host"], site["port"]), {})
-            shown = {key: site[key] for key in ("url", "title", "status", "redirect", "server")}
-            old = found.setdefault(origin, {**shown, "src": ""})
-            asks.setdefault(site["url"], logins.get(origin, False))
-            old["src"] = old["src"] or view.shot(ws.tenant, ws.target, snap.name, site["screenshot"])
+            key = (site["host"], site["port"])
+            if whole or key in only:
+                found = sites.setdefault(key, {})
+                shown = {name: site[name] for name in ("url", "title", "status", "redirect", "server")}
+                old = found.setdefault(origin, {**shown, "src": ""})
+                asks.setdefault(site["url"], logins.get(origin, False))
+                old["src"] = old["src"] or view.shot(ws.tenant, ws.target, snap.name, site["screenshot"])
         # Only the newest scan that saw software on a service counts, or a patched server would keep its old version.
-        for key, names in _software(snap).items():
-            software.setdefault(key, names)
-        networks = snap.networks | networks
-        protocols = snap.protocols | protocols
+        for key, names in service_history.software(snap).items():
+            if whole or key in only:
+                software.setdefault(key, names)
+        places = {f"{host}:{port}" for host, port in only}
+        ips = {ip for key in only for ip in (key[0], *last_ips[key])}
+        networks = {ip: about for ip, about in snap.networks.items() if whole or ip in ips} | networks
+        protocols = {place: about for place, about in snap.protocols.items() if whole or place in places} | protocols
     issues = {}
     for issue in body["issues"]:  # worst first
         if issue["status"] in view.UNRESOLVED:
             issues.setdefault((issue["host"], issue["port"]), []).append(issue)
-    keys |= sites.keys() | software.keys() | issues.keys()
-
-    first, last, aliases = {}, {}, {}
-    for snap in scans:
-        aliases = snap.aliases | aliases  # a scan without an entry says nothing, so an older one stays
-        for key in _seen(snap):
-            first[key] = snap.at
-            last.setdefault(key, snap.at)
+    # What only a finding names is a service as long as the issue is open.
+    keys = {key for key, known in past.items() if known["scan"]} | issues.keys()
+    aliases, last_aliases = _aliases(scans, lost)
     there = {}  # like `issues`, with the accepted ones: they tell what a service is, too
     for issue in body["issues"]:
         if issue["status"] not in ("fixed", "closed"):
@@ -46,19 +58,20 @@ def rows(ws, body):
     marks = ws.records.get("assets") or {}
     several = len(scans) > 1
     assets = {asset["host"]: asset for asset in body["assets"]}
-    addresses = cloud.with_own(ws.records.get("cloud") or {}, ws.ranges)
-    certificates = _certificates(keys, sites, scans, {run.snapshot.name: run.health for run in ws.runs})
+    until = {key: known["last_seen"] for key, known in past.items() if known["seen"] != service_history.HERE}
+    certificates = _certificates(keys, sites, scans, {run.snapshot.name: run.health for run in ws.runs}, until)
 
     done = []
     # A port of None is software of the whole address, or an issue without a place to connect to.
     for host, port in sorted(key for key in keys if key[0] and key[1] and 0 < key[1] < 65536):
         key, asset = (host, port), assets.get(host, {})
         mine, found = asset.get("mine", {}), issues.get((host, port), [])
+        known = past.get(key) or NO_SCAN
         # The other names are aliases. A host that is an address has no DNS answer: it is its own address.
-        ips = sorted({ip for ip in (host, *asset.get("ips", ())) if cloud._is_ip(ip)})
+        ips = sorted({ip for ip in (host, *(last_ips.get(key) or asset.get("ips", ()))) if cloud._is_ip(ip)})
         shown = sorted(sites.get(key, {}).values(), key=_preference)
         site = shown[0] if shown else {"url": "", "title": "", "status": None, "redirect": "", "server": "", "src": ""}
-        since = first.get(key) or min(issue["first_seen"] for issue in found)  # only an issue knows of it
+        since = known["first_seen"] or min(issue["first_seen"] for issue in found)  # only an issue knows of it
         tech = _named(software.get(key, ()))
         done.append(
             {
@@ -67,7 +80,8 @@ def rows(ws, body):
                 "domain": registrable(host),
                 "ips": ips,
                 "network": next(filter(None, map(addresses.owner, ips)), None) or _network(ips, networks),
-                "cname": aliases.get(host, []),  # in order. None: there are some, but nobody knows their order
+                # In order. None: there are some, but nobody knows their order. What only a finding names has no last look.
+                "cname": last_aliases.get(key, []) if key in until and known["scan"] else aliases.get(host, []),
                 **site,
                 "sites": shown,
                 "tls": certificates[key],
@@ -91,12 +105,28 @@ def rows(ws, body):
                 "tracked": bool(mine.get("tracked")),  # a person added, answered or tagged it
                 "cloud": (asset.get("cloud") or {}).get("verdict"),
                 "first_seen": since,
-                "last_seen": last.get(key) or max(issue["last_seen"] for issue in found),
+                "last_seen": known["last_seen"] or max(issue["last_seen"] for issue in found),
                 "new": several and since == scans[0].at,
+                **{name: known[name] for name in ("seen", "seen_why", "changes", "changed_at")},
             }
         )
         done[-1] |= _labels(done[-1], asks.get(site["url"]), there.get(key, ()), marks.get(host, {}).get("hidden", ()))
     return done
+
+
+def _aliases(scans, lost):
+    """({host: its aliases}, {service: those of its host when it was last seen}), for scans with the newest first.
+
+    A scan without an entry says nothing, so an older one stays. lost: {scan: the services it was the last to show}
+    """
+    found, last, open_ = {}, {}, set()
+    for snap in scans:
+        found = snap.aliases | found
+        open_ |= lost.get(snap.name, set())
+        for key in [key for key in open_ if key[0] in snap.aliases]:
+            last[key] = snap.aliases[key[0]]
+            open_.remove(key)
+    return found, last
 
 
 def _logins(runs, scans):
@@ -123,15 +153,16 @@ def _labels(row, login, findings, hidden):
             "hidden_labels": [label for label in found if label["id"] in hidden]}
 
 
-def _certificates(keys, sites, scans, reports):
+def _certificates(keys, sites, scans, reports, until):
     """{(host, port): {state, why, at, and the facts of its certificate}}, for scans with the newest first.
 
     The newest scan decides whose certificate check looked at the place. `state` is one of read, silent (the check got
     no certificate, or did not come to this place), none (only websites without encryption) and unknown, with a code in
     `why` for those without facts. `before` of a silent place is what an older scan read there.
+    until: {service: when it was last seen} for those that later scans didn't show. These say nothing about it.
     """
     found, waiting, silent, encrypted, unsure = {}, {key for key in keys if key[1]}, set(), {}, {}
-    sound = broken = None
+    worked, gave_up = [], []  # when a check for certificates did, the newest first
     for snap in scans:
         if not waiting and not silent:
             break
@@ -143,7 +174,7 @@ def _certificates(keys, sites, scans, reports):
         # It counts as run, but not all places had their turn
         failed = checked and health.broke(reports[snap.name], "certificate")
         if checked:
-            sound, broken = (sound, broken or snap.at) if failed else (sound or snap.at, broken)
+            (gave_up if failed else worked).append(snap.at)
         web = {(site["host"], site["port"]) for site in snap.sites.values()}
         https = {(site["host"], site["port"]) for site in snap.sites.values() if site["url"].startswith("https:")}
         opened = {(row["host"], row["port"]) for row in snap.ports.values() if row["port"] == 443}
@@ -174,6 +205,7 @@ def _certificates(keys, sites, scans, reports):
             found[key] = about
             waiting.remove(key)
     for key in waiting:
+        sound, broken = (next((at for at in ats if key not in until or at <= until[key]), None) for ats in (worked, gave_up))
         if key in encrypted and sound and encrypted[key]["at"] > sound:
             found[key] = encrypted[key]
             continue
@@ -189,20 +221,10 @@ def _network(ips, networks):
     return known and {"provider": known["name"], "region": "", "shared": known["kind"] != "cloud"}
 
 
-def _software(snap):
-    """{(host, port or None): {(name, version, cpe)}} of one scan."""
-    found = {}
-    for tech in snap.tech:
-        # The address of the page says the port. Not urlsplit again: an origin with IPv6 has no brackets.
-        port = int(model.origin(tech["url"]).rpartition(":")[2]) if tech["url"] else tech["port"]
-        found.setdefault((tech["host"], port), set()).add((tech["name"], tech["version"], tech["cpe"]))
-    return found
-
-
 def _seen(snap):
     """The services one scan saw."""
     places = [*snap.ports.values(), *snap.sites.values(), *snap.findings]
-    return {(row["host"], row["port"]) for row in places} | _software(snap).keys()
+    return {(row["host"], row["port"]) for row in places} | service_history.software(snap).keys()
 
 
 def _preference(site):

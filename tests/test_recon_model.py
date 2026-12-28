@@ -196,6 +196,21 @@ class NewFacts(unittest.TestCase):
         self.assertEqual(model.read(NAME, events, {'tools': {'names': names}}).aliases,
                          {'www.acme.test': ['edge.acme.test', 'pop.test'], 'edge.acme.test': ['pop.test']})
 
+    def test_which_names_have_an_address(self):
+        """Nothing is known of a name that nobody asked for, and older scans don't say which ones they did."""
+        names = {'www.acme.test': {'a': ['2001:db8::1'], 'cname': []}, 'edge.acme.test': {'a': [], 'cname': ['x9.test']},
+                 'odd.acme.test': {'cname': []}, 'x' * 300: {'a': []}}
+        snap = model.read(NAME, [], {'tools': {'names': names, 'unanswered': ['old.acme.test', 5, 'x' * 300, 'www.acme.test']}})
+        self.assertEqual(snap.lookups, {'www.acme.test': True, 'edge.acme.test': False, 'old.acme.test': False})
+        self.assertEqual(model.Snapshot.from_json(json.loads(json.dumps(snap.to_json()))), snap)
+        body = snap.to_json()
+        del body['lookups']
+        self.assertEqual(model.Snapshot.from_json(body).lookups, {})
+        for bad in (None, 5, 'text', {'x': 1}):
+            self.assertEqual(model.read(NAME, [], {'tools': {'names': bad, 'unanswered': bad}}).lookups, {})
+        many = {'unanswered': [f'n{n}.test' for n in range(model.MAX_LOOKUPS + 1)]}
+        self.assertEqual(len(model.read(NAME, [], {'tools': many}).lookups), model.MAX_LOOKUPS)
+
     def test_a_long_chain_of_aliases_has_no_order(self):
         for length, known in ((model.MAX_ALIASES, True), (model.MAX_ALIASES + 1, False), (1500, False)):
             with self.subTest(length):

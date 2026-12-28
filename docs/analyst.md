@@ -27,6 +27,8 @@ Open a row to see its picture, all websites on the port, where they send visitor
 
 Each technology in the drawer says which type it has and what it does, if we know it. **Login pages** filters by the label *Sign-in*. Under **More** you can group by technology type.
 
+**Any time** narrows the list to services first seen, changed or last seen in the last 7, 30 or 90 days.
+
 **Screenshots** shows the pictures of the services that fit the search and filters of the inventory.
 
 Below the list are the hosts that have no row in it or need a look as a whole. The search box looks in these too, the filters don't:
@@ -36,6 +38,13 @@ Below the list are the hosts that have no row in it or need a look as a whole. T
 - **Not yours** holds the hosts somebody rejected, with **Undo**.
 - **Only in your cloud** are entries of your cloud accounts that no scan has seen.
 - **Could be shut down** are hosts that look unused, each with the reason.
+
+### What is gone, and what changed
+
+- **Gone** means that a later scan of the same profile looked for the service with everything that had found it before, and didn't see it, or that its name has no address any more. For that, BBOT and dnsx both have to say so, and dnsx has to get answers for other names. The service stays gone until a scan sees it again, and its drawer says which kind of scan noticed, how and when. The list leaves these out. A line above it says how many there are, on how many hosts, and how many of them have open issues. **Show them** lists them. **Export** then saves them, and its column `seen` says here, not seen or gone. An issue there stays open until something proves it fixed.
+- **Not seen** means that the newest scan couldn't tell, for example because a module failed, or because DNS gave no answer. The row stays in the list with the reason.
+
+**Assets → History** lists what changed on the services, the newest first, also on those that are gone: whether they went or came back, status, page title, addresses, software and certificate. It goes by the search and filters of the inventory. A service shows its own changes in its drawer. Only scans of the same profile are compared, and the last 20 changes of each service are kept. A change of software counts once the next scan of the same profile that can tell shows it too. **Seen once** marks one where that has not happened, and **Changed in 7 days** doesn't count it. Scans of other profiles don't confirm it.
 
 ## Make a personal queue
 

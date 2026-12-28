@@ -71,7 +71,7 @@ globalThis.addEventListener = () => {};
 globalThis.document = {addEventListener, getElementById: () => ({replaceChildren() {}})};
 globalThis.ResizeObserver = class {};
 const {enter} = await import(process.argv[3]);
-const {arrived, change, ends, hostsOf, keep, load, ofServices, query, showOnly} = await import(process.argv[2]);
+const {arrived, change, ends, hostsOf, keep, load, ofServices, query, say, showOnly} = await import(process.argv[2]);
 const text = (state) => query(state).toString();
 
 // Nobody chose the first two. An empty value is chosen, and means "has none".
@@ -85,6 +85,11 @@ assert.equal(text({filters: {}, offset: 50, limit: 50}), 'offset=50&limit=50');
 const day = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
 assert.equal(text({filters: {first_since: ['7']}}), `first_since=${day}`);
 assert.equal(text({filters: {first_since: ['2026-01-31']}}), 'first_since=2026-01-31');
+assert.equal(text({filters: {changed_since: ['7'], seen_since: ['7']}}), `changed_since=${day}&seen_since=${day}`);
+assert.deepEqual([say('first_since', ['7']), say('changed_since', ['30']), say('seen_since', ['90']), say('seen_since', ['2026-01-31'])],
+                 ['First seen in 7 days', 'Changed in 30 days', 'Last seen in 90 days', 'Last seen since 2026-01-31']);
+assert.deepEqual([say('gone', ['yes']), say('gone', ['no']), say('gone', ['yes', 'no'])],
+                 ['Only gone services', 'Without gone services', 'With gone services']);
 
 // A marking is for hosts, though services are selected
 const three = [{host: 'a.test', port: 80}, {host: 'b.test', port: 443}, {host: 'a.test', port: 443}];

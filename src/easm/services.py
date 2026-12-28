@@ -37,7 +37,7 @@ def columns(row):
         "ownership": row["mine"],
         "issues": len(row["issues"]),
         "is_new": row["new"],
-        "present": row.get("present", True),
+        "present": row.get("seen") != "gone",  # one that a scan could not see may well be there
         "cname": cname,
         "categories": row.get("categories", []),
         "labels": labels,
@@ -286,6 +286,8 @@ def _plain(text):
 def where(t, target, filters):
     """(SQL, parameters) for {name: [values]}: one of the values of each name. The only place that makes SQL of them."""
     parts, params = ["tenant=%s", "target=%s"], [t, target]
+    if not filters.get("gone"):
+        parts.append("present")  # who wants to see those that are gone says so
     for name, values in filters.items():
         make = _pick(FILTERS, name, "a filter")
         if len(values) > MOST_VALUES:
@@ -352,6 +354,17 @@ def known(conn, t, target):
     total, *has = conn.execute(f"SELECT (SELECT count(*) FROM services WHERE {sql}), {some}",
                                params * (1 + len(GROUPS))).fetchone()
     return {"total": total, "groups": [name for name, found in zip(GROUPS, has, strict=True) if found]}
+
+
+def changes(conn, t, target, filters, offset=0, limit=50):
+    """One page of what changed on the services that fit, the newest first, and how many changes there are."""
+    sql, params = where(t, target, filters)
+    told = f"FROM services, jsonb_array_elements(body->'changes') WITH ORDINALITY c(change, nth) WHERE {sql}"
+    total, = conn.execute(f"SELECT count(*) {told}", params).fetchone()
+    rows = conn.execute("SELECT jsonb_build_object('host', host, 'port', port, 'title', title, 'seen', body->'seen') || change "
+                        f"{told} ORDER BY (change->>'at')::timestamptz DESC, host, port, nth OFFSET %s LIMIT %s",
+                        [*params, min(max(offset, 0), total), min(max(limit, 0), MOST_ROWS)]).fetchall()
+    return {"rows": [row for row, in rows], "total": total}
 
 
 def one(conn, t, target, host, port):

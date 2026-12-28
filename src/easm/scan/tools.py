@@ -283,6 +283,8 @@ class _Work:
             if host in self.hosts:  # it may have moved since BBOT asked, to a place that is off limits
                 self.hosts[host].update(about[host]["a"], aliases)
         self.facts["names"] = about
+        # dnsx says nothing about these: they don't exist, or their server is broken. `fresh` ones may be of a wildcard.
+        self.facts["unanswered"] = sorted(set(known) - about.keys())
         count = away = 0
         for host in sorted(fresh & about.keys()):
             leads = {*about[host]["a"], *about[host]["cname"]}

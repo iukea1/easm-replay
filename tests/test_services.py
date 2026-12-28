@@ -27,7 +27,7 @@ def row(name, port, **changes):
         "host": name, "port": port, "domain": "corp.test", "ips": [], "network": None, "url": "", "title": "",
         "status": None, "src": "", "sites": [], "tech": [], "host_tech": [], "issues": [], "score": 0,
         "mine": "unsure", "tags": [], "cloud": None, "first_seen": "2026-01-11T00:00:00Z",
-        "last_seen": "2026-01-12T00:00:00Z", "new": False, "cname": [], "redirect": "", "server": "",
+        "last_seen": "2026-01-12T00:00:00Z", "new": False, "seen": "here", "cname": [], "redirect": "", "server": "",
         "tls": {"state": "unknown", "why": "no_scan", "at": None}, "protocols": None, **changes,
     }  # fmt: skip
 
@@ -78,6 +78,11 @@ class Columns(unittest.TestCase):
                                              .removeprefix("\ufeff")))
         self.assertEqual(found["network"], "aws")
 
+    def test_a_table_for_people_says_which_are_gone(self):
+        rows = [row("a.corp.test", 22, seen=seen) for seen in ("here", "unseen", "gone")]
+        found = csv.DictReader(io.StringIO(exports.services_csv(rows).removeprefix("\ufeff")))
+        self.assertEqual([r["seen"] for r in found], ["here", "not seen", "gone"])
+
     def test_a_table_for_people_names_the_labels(self):
         text = exports.services_csv([row("a.corp.test", 22, labels=labeled("Sign-in", "API"), hidden_labels=labeled("Mail"))])
         [found] = csv.DictReader(io.StringIO(text.removeprefix("\ufeff")))
@@ -87,7 +92,9 @@ class Columns(unittest.TestCase):
         found = services.columns(row("a.corp.test", 22))
         self.assertEqual((found["present"], found["tls_state"], found["cname"], found["labels"], found["changed_at"]),
                          (True, "unknown", [], [], None))
-        self.assertFalse(services.columns(row("a.corp.test", 22, present=False))["present"])
+        gone = services.columns(row("a.corp.test", 22, seen="gone", cname=["b.test"], **read()))
+        self.assertEqual((gone["present"], gone["tls_state"], gone["cname"]), (False, "read", ["b.test"]))
+        self.assertTrue(services.columns(row("a.corp.test", 22, seen="unseen"))["present"])
 
     def test_aliases_and_issuers_are_found_by_plain_words(self):
         found = services.columns(row("a.corp.test", 443, cname=["Shop.cdn.test", "edge.cdn.test"], **read(issuer="Example CA", sha256="b" * 64)))
@@ -433,9 +440,51 @@ class Finding(Case):
         self.check("sha256", ("a" * 64, [A, C]), ("a" * 63, []))
 
     def test_yes_and_no(self):
-        self.three({"url": "https://a.corp.test/", "src": "/a.jpeg", "new": True, "present": False}, {}, {})
-        for name in ("web", "picture", "new", "gone"):
+        self.three({"url": "https://a.corp.test/", "src": "/a.jpeg", "new": True}, {}, {})
+        for name in ("web", "picture", "new"):
             self.check(name, ("yes", [A]), ("no", [B, C]), (["yes", "no"], [A, B, C]), ("maybe", []))
+
+    def test_gone_ones_are_left_out_until_somebody_asks(self):
+        self.three({"seen": "gone", "title": "Shop", "tags": ["x"]}, {"seen": "unseen"}, {"seen": "here"})
+        self.check("gone", ("yes", [A]), ("no", [B, C]), (["yes", "no"], [A, B, C]), ("maybe", []), ([], [B, C]))
+        self.check("title", ("Shop", []))
+        self.check("q", ("shop", []))
+        found = services.search(self.conn, self.t, "corp", {})
+        self.assertEqual((len(found["rows"]), found["total"], found["hosts"]), (2, 2, 2))
+        self.assertEqual(self.groups("host"), [("b.corp.test", 1, 0), ("c.corp.test", 1, 0)])
+        self.assertEqual(self.groups("tag", gone=["yes"]), [("x", 1, 0)])
+        known = services.known(self.conn, self.t, "corp")
+        self.assertEqual((known["total"], {"tag", "title"} & set(known["groups"])), (2, set()))
+        with self.conn.transaction():
+            self.assertEqual([r["host"] for r in services.every(self.conn, self.t, "corp", {}, sort="name")],
+                             ["b.corp.test", "c.corp.test"])
+            self.assertEqual(len(list(services.every(self.conn, self.t, "corp", {"gone": ["yes", "no"]}))), 3)
+        self.assertEqual(services.one(self.conn, self.t, "corp", "a.corp.test", 443)["seen"], "gone")
+
+    def test_a_gone_certificate_ends_nowhere_in_the_list(self):
+        self.three({"seen": "gone", **read(10)}, {"seen": "unseen", **read(10)}, read(80))
+        self.check("cert", ("soon", [B]))
+        self.assertEqual(self.hosts(cert="soon", gone="yes"), [A])
+        self.assertEqual(self.groups("cert"), [("later", 1, 0), ("soon", 1, 0)])
+
+    def test_changes_of_all_services_newest_first(self):
+        def change(day, what="title", **more):
+            return {"at": f"2026-01-{day}T00:00:00Z", "what": what, "before": "a", "after": "b", "sure": True, **more}
+        self.three({"seen": "gone", "title": "Shop", "changes": [change("12", "service"), change("10")]},
+                   {"changes": [change("12", "status"), change("12"), change("11", sure=False)]}, {})
+
+        def told(offset=0, limit=50, **filters):
+            found = services.changes(self.conn, self.t, "corp", filters, offset, limit)
+            return [(r["host"][0], r["at"][8:10], r["what"], r["sure"]) for r in found["rows"]], found["total"]
+        every = [("a", "12", "service", True), ("b", "12", "status", True), ("b", "12", "title", True),
+                 ("b", "11", "title", False), ("a", "10", "title", True)]
+        self.assertEqual(told(gone=["yes", "no"]), (every, 5))
+        self.assertEqual(told(gone=["yes", "no"], offset=2, limit=2), (every[2:4], 5))
+        self.assertEqual(told(gone=["yes", "no"], offset=9), ([], 5))
+        self.assertEqual(told(), (every[1:4], 3))  # as the list, which leaves gone ones out
+        self.assertEqual(told(q=["shop"], gone=["yes"]), ([every[0], every[4]], 2))
+        found = services.changes(self.conn, self.t, "corp", {"gone": ["yes"]})["rows"][0]
+        self.assertEqual(found, {"host": "a.corp.test", "port": 443, "title": "Shop", "seen": "gone", **change("12", "service")})
 
     def test_what_people_have_touched(self):
         self.three({"tracked": True}, {"tracked": False}, {})

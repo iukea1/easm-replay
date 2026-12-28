@@ -313,25 +313,33 @@ class NameGuessing(Case):
 class SilentWeb(Case):
     """In a real scan the network gave way at the start. It ended well, with seven web servers and no website."""
 
-    def blind(self, *events, profile="standard"):
+    def blind(self, *events, profile="standard", failed={}):
         self.plan(events=events)
+        ran = [tool for tool in tools.PROFILES[profile] if tool == "httpx"]
+        self.patch(tools, "run", lambda *a, **k: {"events": [], "facts": {}, "ran": ran, "failed": failed})
         job = self.scan(profile, interactive=True)
         return health.report(scanner._logs(job), self.kit(job)["failed"])
 
     def test_web_ports_without_any_website_are_a_blind_spot(self):
         ports = [{**PORT, "port": port, "data": f"dev.example.com:{port}"} for port in (80, 443, 22)]
         report = self.blind(*ports)
-        self.assertEqual(report["failed"]["http"], "none of 2 web servers answered, so the network may have failed")
+        for module in ("http", "httpx"):  # both look for websites
+            self.assertEqual(report["failed"][module], "none of 2 web servers answered, so the network may have failed")
         self.assertIn("Websites may be missing", report["blind"])
+
+    def test_what_httpx_says_itself_counts_more(self):
+        web = {**PORT, "port": 80, "data": "dev.example.com:80"}
+        failed = self.blind(web, failed={"httpx": "exit code 2"})["failed"]
+        self.assertEqual((failed["httpx"], "http" in failed), ("exit code 2", True))
 
     def test_one_website_is_enough(self):
         web = {**PORT, "port": 80, "data": "dev.example.com:80"}
-        self.assertNotIn("http", self.blind(web, SITE)["failed"])
+        self.assertFalse({"http", "httpx"} & self.blind(web, SITE)["failed"].keys())
 
     def test_nothing_to_visit_and_nobody_visiting_is_no_gap(self):
-        self.assertNotIn("http", self.blind({**PORT, "port": 22, "data": "dev.example.com:22"})["failed"])
+        self.assertFalse({"http", "httpx"} & self.blind({**PORT, "port": 22, "data": "dev.example.com:22"})["failed"].keys())
         web = {**PORT, "port": 80, "data": "dev.example.com:80"}
-        self.assertNotIn("http", self.blind(web, profile="passive")["failed"])
+        self.assertFalse({"http", "httpx"} & self.blind(web, profile="passive")["failed"].keys())
 
 
 class PortProbes(Case):

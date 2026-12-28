@@ -15,10 +15,10 @@ export const DAY = 864e5;
 
 // want: how many rows people want to see of an open group, or of the plain list, whose key is ALL.
 // answer: { asked, fits, some, total, hosts, scanned, by, groups, parts: {key: { rows, total }} }
-// pictures: { asked, rows, total }. opened: how many entries people want to see of the open sections below the list.
+// gone: { fits, total, hosts, open }, the services that fit but are gone. Without a total it couldn't be read. pictures, history: { asked, rows, total }. opened: how many entries people want to see of the open sections below the list.
 // goal: the section that a link leads to.
 export const ALL = undefined;
-const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, failure: "", counts: {}, known: null, want: new Map(), picked: new Map(), pictures: null, opened: new Map(), goal: "" });
+const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, failure: "", counts: {}, gone: null, known: null, want: new Map(), picked: new Map(), pictures: null, history: null, opened: new Map(), goal: "" });
 export const keep = start();
 
 // The newest request of each kind. It drops the one before.
@@ -46,7 +46,7 @@ export function arrived(target) {
 export const change = (what) => Object.assign(keep, what);
 
 // "7" is a week back from today, so that a saved view stays true
-const sent = (name, value) => (name === "first_since" && /^\d+$/.test(value) ? new Date(Date.now() - value * DAY).toISOString().slice(0, 10) : value);
+const sent = (name, value) => (TIMES[name] && /^\d+$/.test(value) ? new Date(Date.now() - value * DAY).toISOString().slice(0, 10) : value);
 
 // A filter without values was not chosen. An empty value was, and means "has none".
 export function query({ q, filters = {}, sort, way, offset, limit }) {
@@ -57,16 +57,17 @@ export function query({ q, filters = {}, sort, way, offset, limit }) {
   return asked;
 }
 
-// The rows from `from` on. Never comes back if something newer was asked meanwhile.
-export async function load(target, { from = 0, most = PAGE, filters = keep.filters, stop = latest("list") } = {}) {
-  const what = { ...keep, filters }, rows = [];
+// The rows from `from` on. Never comes back if something newer was asked meanwhile. With `changes` they are what
+// changed on the services that fit, the newest first.
+export async function load(target, { from = 0, most = PAGE, filters = keep.filters, changes = false, stop = latest("list") } = {}) {
+  const what = changes ? { q: keep.q, filters } : { ...keep, filters }, rows = [];
   let page;
   do {
     const asked = query({ ...what, offset: from + rows.length, limit: Math.min(MOST, most - rows.length) });
-    page = await get(`${X(target)}/services?${asked}`, stop);
+    page = await (changes ? get(`${X(target)}/services/changes?${asked}`, stop) : get(`${X(target)}/services?${asked}`, stop));
     rows.push(...page.rows);
   } while (page.rows.length && rows.length < most && from + rows.length < page.total);
-  if (from && from >= page.total) return load(target, { most, filters, stop }); // the list became shorter
+  if (from && from >= page.total) return load(target, { most, filters, changes, stop }); // the list became shorter
   return { from, rows, total: page.total, hosts: page.hosts, scanned: page.scanned };
 }
 
@@ -134,12 +135,16 @@ export const FIELDS = {
   web: { name: "Website or not", values: { yes: "Website", no: "Not a website" } },
   title: { name: "Page title", many: "page titles", none: "No page title" },
 };
-export const TIMES = { 7: "First seen in 7 days", 30: "First seen in 30 days", 90: "First seen in 90 days" };
+// The filters with a date, and how many days back the menu goes
+export const TIMES = { first_since: "First seen", changed_since: "Changed", seen_since: "Last seen" };
+export const SPANS = ["7", "30", "90"];
+export const ALL_SERVICES = ["yes", "no"]; // of the filter `gone`, which leaves gone ones out as long as nobody asks
 
-export const words = (name, value) => (value ? FIELDS[name]?.values?.[value] || (name === "first_since" && TIMES[value]) || value : FIELDS[name]?.none || "None");
+export const words = (name, value) => (TIMES[name] ? `${TIMES[name]} ${/^\d+$/.test(value) ? `in ${value} days` : `since ${value}`}` : value ? FIELDS[name]?.values?.[value] || value : FIELDS[name]?.none || "None");
 export const nameOf = (name) => FIELDS[name]?.name || name;
 export function say(name, values) {
-  if (name === "first_since") return words(name, values[0]);
+  if (TIMES[name]) return words(name, values[0]);
+  if (name === "gone") return values.length > 1 ? "With gone services" : values[0] === "yes" ? "Only gone services" : "Without gone services";
   return `${nameOf(name)}: ${values.slice(0, 2).map((v) => words(name, v)).join(" or ")}${values.length > 2 ? ` or ${values.length - 2} more` : ""}`;
 }
 
@@ -164,7 +169,7 @@ export function date(iso) {
 const UNREAD = {
   no_certificate: ["", "The last scan that looked here got no certificate."], // perhaps it didn't come to this place
   not_since: ["Not looked since", "A newer scan saw an encrypted website here, but didn't read certificates."],
-  no_scan: ["No scan yet", "No scan that reads certificates has run yet."],
+  no_scan: ["No scan yet", "No scan that reads certificates has looked here."],
   failed: ["The check failed", "The check for certificates failed, so nothing is known about this place."],
   old_scan: ["Older scan", "The last scan that looked here is from before certificates were kept."],
   no_website: ["No website seen", "Certificates are read on encrypted websites and on port 443, and the scan that reads them saw neither here."],
