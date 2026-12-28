@@ -3,80 +3,12 @@
 
 import { get, post } from "./api.js";
 import { cloudSheet } from "./cloud.js";
-import { X, can, link, onLeave } from "./place.js";
-import { choice, dialog, field, fill, form, h, icon, menu, plural, scoreMark, sure, tip, toast } from "./ui.js";
+import { filterMenu } from "./filters.js";
+import { X, can, link } from "./place.js";
+import { ALL, DAY, FIELDS, GROUPS, NETWORKS, PAGE, TIMES, arrived, asked, change, date, filtered, fits, id, keep, latest, like, load, nameOf, ofServices, query, say, status, words } from "./search.js";
+import { selection, shown } from "./selection.js";
+import { dialog, field, fill, form, h, icon, keyed, menu, plural, scoreMark, tip, toast } from "./ui.js";
 import { STRAY, assetForm, assetSheet, shot } from "./views.js";
-
-const PAGE = 50; // rows at first, and with each "Show more"
-const MOST = 200; // rows the service gives at once
-const GROUPS = 500; // values and groups the service names at most
-const HOSTS = 100; // in one address, which must not get too long
-const DAY = 864e5;
-
-// ---- what was asked for, and the last answer. Both outlive a refresh of the page, but not the target ----
-
-// want: how many rows people want to see of an open group, or of the plain list, whose key is ALL.
-// answer: { asked, fits, some, total, hosts, scanned, by, groups, parts: {key: { rows, total }} }
-const ALL = undefined;
-const start = () => ({ target: null, q: "", filters: {}, sort: "priority", way: "down", by: "", answer: null, failure: "", counts: {}, known: null, want: new Map(), picked: new Map() });
-export const keep = start();
-
-// The newest request of each kind. It drops the one before.
-const running = {};
-function latest(kind) {
-  running[kind]?.abort();
-  return (running[kind] = new AbortController()).signal;
-}
-const reset = (more) => {
-  for (const one of Object.values(running)) one.abort();
-  Object.assign(keep, start(), more);
-};
-onLeave(() => reset());
-
-// For links that lead here: {name: [values]}. No target yet, because the link may lead to another one.
-export const showOnly = (filters) => reset({ filters });
-
-// The app opens this target. What was asked about another one is over.
-export function arrived(target) {
-  if (keep.target && keep.target !== target) reset();
-  keep.target = target;
-}
-
-export const change = (what) => Object.assign(keep, what);
-
-// "7" is a week back from today, so that a saved view stays true
-const sent = (name, value) => (name === "first_since" && /^\d+$/.test(value) ? new Date(Date.now() - value * DAY).toISOString().slice(0, 10) : value);
-
-// A filter without values was not chosen. An empty value was, and means "has none".
-export function query({ q, filters = {}, sort, way, offset, limit }) {
-  const asked = new URLSearchParams();
-  if (q?.trim()) asked.set("q", q.trim());
-  for (const [name, values] of Object.entries(filters)) for (const value of values || []) asked.append(name, sent(name, value));
-  for (const [name, value] of Object.entries({ sort, way, offset, limit })) if (value) asked.set(name, value);
-  return asked;
-}
-
-// The rows from `from` on. Never comes back if something newer was asked meanwhile.
-export async function load(target, { from = 0, most = PAGE, filters = keep.filters, stop = latest("list") } = {}) {
-  const what = { ...keep, filters }, rows = [];
-  let page;
-  do {
-    const asked = query({ ...what, offset: from + rows.length, limit: Math.min(MOST, most - rows.length) });
-    page = await get(`${X(target)}/services?${asked}`, stop);
-    rows.push(...page.rows);
-  } while (page.rows.length && rows.length < most && from + rows.length < page.total);
-  if (from && from >= page.total) return load(target, { most, filters, stop }); // the list became shorter
-  return { from, rows, total: page.total, hosts: page.hosts, scanned: page.scanned };
-}
-
-// The hosts of some services, because tags and answers are for hosts
-export function hostsOf(rows) {
-  const hosts = [...new Set(rows.map((row) => row.host))];
-  return { hosts, text: `${plural(rows.length, "service")} on ${plural(hosts.length, "host")}` };
-}
-
-// Saved views of services hold lists, those of exposures single texts.
-export const ofServices = (view) => Object.values(view).some(Array.isArray);
 
 // ---- words ----
 
@@ -96,68 +28,11 @@ const SORTS = {
   last: ["Last seen", "time", "down"],
 };
 const COLUMNS = [["Priority", "c-score", "priority"], ["Picture", "c-shot"], ["Service", "c-name", "name"], ["Runs on", "c-net", "ip"], ["Technologies", "c-tech"], ["Seen", "c-seen", "last"]];
-const NETWORKS = { aws: "AWS", google: "Google Cloud", azure: "Azure", cloudflare: "Cloudflare" };
-const ANSWERS = { 200: "OK", 201: "Created", 204: "No content", 301: "Moved", 302: "Found", 303: "See other", 307: "Moved for now", 308: "Moved", 400: "Bad request", 401: "Sign-in needed", 403: "Forbidden", 404: "Not found", 405: "Method not allowed", 410: "Gone", 429: "Too many requests", 500: "Server error", 501: "Not supported", 502: "Bad gateway", 503: "Unavailable", 504: "Gateway timeout" };
-const CLASSES = { 2: "OK", 3: "Moved", 4: "Refused", 5: "Server error" };
-
-// What one can filter by, in the order of the menu. `values` are those with words of their own, in their order.
-const FIELDS = {
-  priority: { name: "Priority", none: "Nothing open", values: { critical: "Critical, 80 and up", high: "High, 60 to 79", medium: "Medium, 35 to 59", low: "Low, below 35" } },
-  status: { name: "Status", many: "kinds of answer", none: "No status", values: { "2xx": "2xx, works", "3xx": "3xx, sends you on", "4xx": "4xx, refused or not found", "5xx": "5xx, server error" } },
-  label: { name: "Label", many: "labels", none: "No label", each: true },
-  tag: { name: "Tag", none: "No tag", each: true },
-  tech: { name: "Technology", many: "technologies", none: "No technology seen", each: true },
-  category: { name: "Technology type", none: "No type known", each: true },
-  port: { name: "Port", many: "ports" },
-  domain: { name: "Domain", many: "domains", none: "No domain" },
-  host: { name: "Host", many: "hosts" },
-  ip: { name: "IP address", many: "addresses", none: "No address", each: true },
-  network: { name: "Network", many: "networks", none: "Network unknown", values: NETWORKS },
-  cname: { name: "CNAME target", many: "CNAME targets", none: "No CNAME", each: true },
-  issuer: { name: "Certificate issuer", many: "issuers", none: "No certificate" },
-  cloud: { name: "In your cloud", none: "Not compared", values: { yours: "In your cloud", missing: "Not in your cloud", dangling: "DNS record to check", shared: "Behind shared addresses", unknown: "Can't tell" } },
-  mine: { name: "Yours or to confirm", none: "Not known", values: { verified: "Yours, verified", confirmed: "Yours, a person said so", unsure: "To confirm", vendor: "Run by a vendor" } },
-  web: { name: "Website or not", values: { yes: "Website", no: "Not a website" } },
-  title: { name: "Page title", many: "page titles", none: "No page title" },
-};
 const BY = ["tech", "label", "domain", "host"], MORE = ["ip", "network", "port", "status", "issuer", "cname", "title"];
-const TIMES = { 7: "First seen in 7 days", 30: "First seen in 30 days", 90: "First seen in 90 days" };
 
-const words = (name, value) => (value ? FIELDS[name]?.values?.[value] || (name === "first_since" && TIMES[value]) || value : FIELDS[name]?.none || "None");
-const nameOf = (name) => FIELDS[name]?.name || name;
-function say(name, values) {
-  if (name === "first_since") return words(name, values[0]);
-  return `${nameOf(name)}: ${values.slice(0, 2).map((v) => words(name, v)).join(" or ")}${values.length > 2 ? ` or ${values.length - 2} more` : ""}`;
-}
-
-const status = ({ url, status: code }) => (code ? `${code} ${ANSWERS[code] || CLASSES[String(code)[0]] || ""}`.trim() : url ? "Status not known" : "No website");
 const same = (a, b) => a?.length === b.length && b.every((x) => a.includes(x));
-const filtered = () => !!keep.q.trim() || Object.values(keep.filters).some((values) => values?.length);
-const fits = () => query({ q: keep.q, filters: keep.filters }).toString();
-const asked = () => `${keep.by} ${query(keep)}`;
-const like = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase(); // as the service compares values
 const other = (way) => (way === "up" ? "down" : "up");
 const arrow = () => (keep.way === "up" ? " ↑" : " ↓");
-const id = (row) => `${row.host} ${row.port}`;
-
-const midnight = (at) => new Date(at.getFullYear(), at.getMonth(), at.getDate());
-const daysTo = (at, now) => Math.round((midnight(at) - midnight(now)) / DAY); // by the calendar, also when the clocks change
-
-function date(iso) {
-  const at = new Date(iso), now = new Date();
-  if (daysTo(at, now) === 0) return "Today";
-  return at.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
-}
-
-// The end of a service's certificate. "Not read" is not the same as having none.
-export function ends(row, now) {
-  if (row.tls_state === "none") return { text: "Not encrypted", tone: "soft" };
-  if (row.tls_state !== "read") return { text: "Not read", tone: "soft" };
-  if (!row.tls_not_after) return { text: "End not known", tone: "soft" };
-  const end = new Date(row.tls_not_after), days = daysTo(end, now);
-  if (end < now) return { text: days === 0 ? "Ended today" : days === -1 ? "Ended yesterday" : `Ended ${-days} days ago`, tone: "hot" };
-  return { text: days === 0 ? "Ends today" : `${plural(days, "day")} left`, tone: end - now <= 30 * DAY ? "warn" : "" };
-}
 
 // ---- one row ----
 
@@ -213,7 +88,6 @@ export function servicesView(s, { openIssue, refresh, scan }) {
   const offered = (name) => !!keep.known?.groups.includes(name) && !(supplier && name === "mine"); // whether something of a supplier is yours isn't a question
   const own = (name) => keep.filters[name] || [];
   const only = (name, values) => ask({ filters: { ...keep.filters, [name]: values } });
-  const button = (key, label, onclick, cls = "btn") => h("button", { class: cls, "data-key": key, onclick }, label);
   const choose = (label, on, run, back) => h("button", { "aria-current": on ? "true" : null, onclick: () => { run(); back.focus(); } }, label);
 
   // ---- the controls ----
@@ -224,7 +98,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     const count = h("span", { class: "num" });
     return { label, name, values, count, button: h("button", { "data-key": `quick ${label}`, onclick: () => only(name, same(own(name), values) ? [] : values) }, label, count) };
   });
-  const chips = h("div", { class: "chips" }), clear = button("clear", "Clear all", () => { clearAll(); input.focus(); }, "link");
+  const chips = h("div", { class: "chips" }), clear = keyed("clear", "Clear all", () => { clearAll(); input.focus(); }, "link");
   const pop = (key, cls, ...label) => h("button", { class: cls, "data-key": key, "aria-haspopup": "true" }, ...label);
   const sorted = h("span"), sorter = pop("sort", "btn small", h("span", { class: "soft" }, "Sort"), sorted, icon("chevron"));
   const time = h("span"), timer = pop("time", "btn small", time, icon("chevron"));
@@ -244,10 +118,10 @@ export function servicesView(s, { openIssue, refresh, scan }) {
         Object.entries(SORTS).map(([sort, [label]]) => choose(label, keep.sort === sort, () => ask({ sort, way: SORTS[sort][2] }), sorter)),
       ], true)));
 
-  const every = h("input", { type: "checkbox", "data-key": "every", "aria-label": "Select all shown", onchange: () => pick(shown(), every.checked) });
   const heads = COLUMNS.map(([label, cls, sort]) => ({ label, sort, cell: h("th", { class: cls, scope: "col" }, sort ? h("button", { "data-key": `head ${sort}`, onclick: () => order(sort) }, label) : label) }));
-  const body = h("tbody"), table = h("table", null, h("thead", null, h("tr", null, may ? h("th", { class: "c-tick" }, h("label", { class: "tick" }, every)) : null, heads.map((head) => head.cell))), body);
-  const further = button("further", "", () => showMore(ALL));
+  const body = h("tbody"), picks = selection(s, body, { refresh, back: () => (buttons()[0] || input).focus({ preventScroll: true }) }), { bar, pick } = picks;
+  const table = h("table", null, h("thead", null, h("tr", null, may ? h("th", { class: "c-tick" }, h("label", { class: "tick" }, picks.every)) : null, heads.map((head) => head.cell))), body);
+  const further = keyed("further", "", () => showMore(ALL));
   const empty = h("div", { class: "empty" }), list = h("div", { class: "stack" }, table, empty, h("div", null, further));
 
   const order = (sort) => ask({ sort, way: keep.sort === sort ? other(keep.way) : SORTS[sort][2] });
@@ -259,51 +133,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     } });
   };
 
-  // ---- the filter menu: first the filters, then the values of one, with how many services each would leave ----
-
-  const pane = h("div", { class: "choose", onclick: (e) => e.target.closest("[data-done]") || e.stopPropagation() }), left = h("span", { class: "soft grow num" });
-  let chosen = null; // the filter to begin with
-  const editFilter = (name) => {
-    chosen = name;
-    adder.click();
-  };
-  const first = () => queueMicrotask(() => pane.querySelector("button, input")?.focus({ preventScroll: true }));
-  const allFields = () => {
-    latest("values");
-    const names = Object.keys(FIELDS).filter((name) => offered(name) || own(name).length);
-    fill(pane, names.length ? h("div", { class: "fields" }, names.map((name) => h("button", { onclick: () => valuesOf(name) }, h("span", { class: "grow" }, nameOf(name)), own(name).length ? h("span", { class: "mark num" }, own(name).length) : null)))
-      : h("p", { class: "soft" }, "There is nothing to filter by yet."));
-    first();
-  };
-  const valuesOf = async (name) => {
-    const stop = latest("values"), values = h("div", { class: "values" }, h("p", { class: "soft" }, "Reading the values")), finder = h("div");
-    fill(pane, h("div", { class: "back" }, h("button", { onclick: allFields }, icon("chevron"), "All filters"), h("b", null, nameOf(name))), finder, values,
-      h("div", { class: "foot" }, left, h("button", { class: "link", onclick: () => own(name).length && (only(name, []), valuesOf(name)) }, "Clear"), h("button", { class: "btn small main", "data-done": "" }, "Done")));
-    first();
-    let groups;
-    try {
-      const asked = query({ q: keep.q, filters: { ...keep.filters, [name]: [] } });
-      ({ groups } = await get(`${X(target)}/services/groups?by=${name}&${asked}`, stop));
-    } catch (e) {
-      return fill(values, h("p", { class: "soft" }, e.message));
-    }
-    const found = groups.map(({ value, count }) => [value || "", count]), fixed = Object.keys(FIELDS[name].values || {}), at = ([value]) => (value ? (fixed.indexOf(value) + 1 || fixed.length + 1) : Infinity);
-    for (const value of own(name)) if (!found.some(([v]) => like(v, value))) found.push([value, 0]);
-    found.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
-    const paint = (text = "") => {
-      const fit = found.filter(([value]) => words(name, value).toLowerCase().includes(text.trim().toLowerCase()));
-      fill(values, fit.map(([value, count]) => h("label", { class: "tick" },
-        h("input", { type: "checkbox", checked: own(name).some((v) => like(v, value)), onchange: (e) => only(name, [...own(name).filter((v) => !like(v, value)), ...(e.target.checked ? [value] : [])]) }),
-        h("span", { class: "grow" }, words(name, value)), h("span", { class: "soft num" }, count))),
-      fit.length ? null : h("p", { class: "soft" }, text ? "No match" : "Nothing to choose here."),
-      groups.length < GROUPS ? null : h("p", { class: "soft" }, `These are the ${GROUPS} most frequent. The search finds the others too.`));
-    };
-    if (found.length > 8) {
-      const label = `Find in ${nameOf(name).toLowerCase()}`;
-      fill(finder, h("input", { type: "search", placeholder: label, "aria-label": label, autocomplete: "off", oninput: (e) => paint(e.target.value) }));
-    }
-    paint();
-  };
+  const filter = filterMenu(target, adder, { own, only, offered });
 
   // ---- saved views, which are this person's own ----
 
@@ -337,90 +167,15 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     ];
   };
 
-  // ---- what is selected. It is services, but tags and answers are for their hosts ----
-
-  const chosenRows = () => [...keep.picked.values()];
-  const shown = () => [...(keep.answer?.parts.values() || [])].flatMap((part) => part.rows);
-  const pick = (rows, on) => {
-    for (const row of rows) on ? keep.picked.set(id(row), row) : keep.picked.delete(id(row));
-    paintPicks();
-  };
-  // `hosts` are those from when the button was pressed: the selection can change before this is sent.
-  const mark = (hosts, what) => post(`${X(target)}/assets`, { hosts, ...what });
-  const marked = (said) => {
-    toast(said, "good");
-    keep.picked.clear();
-    paintPicks();
-    (buttons()[0] || input).focus({ preventScroll: true }); // the bar is gone, and the focus with it
-    refresh();
-  };
-  const tagSheet = (add) => {
-    const rows = chosenRows(), { hosts, text } = hostsOf(rows), on = plural(hosts.length, "host"), tags = (list) => [...new Set(list.flat())].sort();
-    const box = dialog("ask", form("sheet entry", async ({ tag }) => {
-      if (!tag.trim()) throw new Error("Enter a tag.");
-      await mark(hosts, add ? { add: [tag] } : { drop: [tag] });
-      await box.dismiss();
-      marked(`“${tag.trim()}” ${add ? "added to" : "removed from"} ${on}`);
-    }, h("h2", null, add ? "Add tag" : "Remove tag"), h("p", null, `${text} selected. A tag is for all ports of the host.`),
-    add ? [field("Tag", "tag", { maxlength: 40, required: true, list: "known-tags" }), h("datalist", { id: "known-tags" }, tags(s.assets.map((a) => a.mine.tags)).map((tag) => h("option", { value: tag })))]
-      : choice("Tag", "tag", tags(rows.map((row) => row.tags)).map((tag) => [tag, tag])),
-    h("div", { class: "acts" }, h("button", { class: "btn main" }, add ? "Add tag" : "Remove tag"), h("button", { type: "button", class: "btn", onclick: () => box.dismiss() }, "Cancel"))));
-    box.querySelector("input, select").focus();
-  };
-  let asking = false; // one answer at a time
-  const answering = (run) => async () => {
-    if (asking) return;
-    asking = true;
-    try {
-      await run();
-    } catch (e) {
-      toast(e.message, "bad");
-    }
-    asking = false;
-  };
-  const confirmHosts = answering(async () => {
-    const { hosts } = hostsOf(chosenRows()), on = plural(hosts.length, "host");
-    await mark(hosts, { mine: "yes" });
-    marked(`${on} confirmed as yours`);
-  });
-  const rejectHosts = answering(async () => {
-    const rows = chosenRows(), { hosts, text } = hostsOf(rows), on = plural(hosts.length, "host");
-    let all = 0;
-    for (let n = 0; n < hosts.length; n += HOSTS) {
-      const asked = query({ filters: { host: hosts.slice(n, n + HOSTS) }, limit: 1 });
-      all += (await get(`${X(target)}/services?${asked}`)).total;
-    }
-    const others = Math.max(0, all - rows.length);
-    sure({ title: `Mark ${on} as not yours?`, button: "Not ours", text: [
-      `You selected ${text}. The answer is for whole hosts, so it covers ${others ? plural(others, "more service", "more services") : "no further services"} there. `,
-      "Names below them go too, unless your permission lists them or somebody confirmed them. All of them leave this list, the reports and future scans. Undo brings them back."] },
-    () => mark(hosts, { mine: "no" }), () => marked(`${on} marked as not yours`));
-  });
-  const picks = h("span", { class: "strong grow", "aria-live": "polite" }), dropper = button("drop", "Remove tag", () => tagSheet(false));
-  const bar = h("div", { class: "picks", role: "group", "aria-label": "Selected services" }, picks, button("tag", "Add tag", () => tagSheet(true)), dropper,
-    supplier ? null : [button("ours", "Yes, ours", confirmHosts), button("theirs", "Not ours", rejectHosts)], button("unpick", "Clear", () => { keep.picked.clear(); paintPicks(); (buttons()[0] || input).focus({ preventScroll: true }); }, "link"));
-
   // ---- drawing ----
 
-  const paintPicks = () => {
-    const rows = chosenRows(), here = new Set(shown().map(id)), away = rows.filter((row) => !here.has(id(row))).length;
-    for (const box of body.querySelectorAll("[data-pick]")) {
-      box.checked = keep.picked.has(box.dataset.pick);
-      box.closest("tr").classList.toggle("picked", box.checked);
-    }
-    every.checked = !!here.size && [...here].every((key) => keep.picked.has(key));
-    every.indeterminate = !every.checked && rows.length > away;
-    bar.hidden = !rows.length || !may;
-    picks.textContent = `${hostsOf(rows).text}${away ? `, ${away} not shown` : ""}`;
-    dropper.disabled = !rows.some((row) => row.tags.length);
-  };
   let chipped = "";
   const paintTools = () => {
     const { answer, counts, known } = keep;
     // About the rows that are shown, which may still be those from before a filter changed
     title.textContent = !answer ? "Services" : answer.some ? (known?.total === undefined ? plural(answer.total, "service") : `${answer.total} of ${plural(known.total, "service")}`)
       : answer.total ? `${plural(answer.total, "service")} on ${plural(answer.hosts, "host")}` : "No services";
-    left.textContent = answer ? plural(answer.total, "service") : "";
+    filter.count(answer?.total);
     for (const { label, name, values, count, button } of quick) {
       button.setAttribute("aria-pressed", String(same(own(name), values)));
       count.textContent = counts[label] ?? "";
@@ -431,7 +186,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     if (chipped !== JSON.stringify(on)) { // not each time, or the focus would be lost
       chipped = JSON.stringify(on);
       fill(chips, on.map(([name, values]) => h("span", { class: "chip" },
-        h("button", { "data-key": `chip ${name}`, disabled: !FIELDS[name] && name !== "first_since", onclick: () => (name === "first_since" ? timer.click() : editFilter(name)) }, say(name, values)),
+        h("button", { "data-key": `chip ${name}`, disabled: !FIELDS[name] && name !== "first_since", onclick: () => (name === "first_since" ? timer.click() : filter.edit(name)) }, say(name, values)),
         h("button", { "data-key": `unchip ${name}`, "aria-label": `Remove filter ${say(name, values)}`, onclick: () => { only(name, []); adder.focus(); } }, icon("close")))));
     }
     clear.hidden = !filtered();
@@ -464,7 +219,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
         icon("chevron"), score ? scoreMark(score) : h("span", { class: "nothing", role: "img", "aria-label": "Nothing open" }), h("span", { class: `grow name${["host", "domain", "ip", "cname"].includes(by) ? " host" : ""}` }, words(by, value)), h("span", { class: "num" }, plural(count, "service"))))),
       on && part ? part.rows.map((row) => line(row, scanned, { open, pick: may && pick, group })) : null,
       on && !part ? h("tr", { class: "group" }, wide(h("p", { class: "soft late" }, "Reading the services"))) : null,
-      on && rest > 0 ? h("tr", { class: "group" }, wide(button(`more ${group}`, `Show ${Math.min(PAGE, rest)} more`, () => showMore(value)))) : null,
+      on && rest > 0 ? h("tr", { class: "group" }, wide(keyed(`more ${group}`, `Show ${Math.min(PAGE, rest)} more`, () => showMore(value)))) : null,
     ].flat().filter(Boolean);
   };
   const stayInList = () => (body.contains(document.activeElement) || empty.contains(document.activeElement)) && stay();
@@ -486,15 +241,15 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     further.hidden = rest <= 0;
     further.textContent = `Show ${Math.min(PAGE, rest)} more`;
     if (kept && focused && further.hidden) buttons()[kept]?.focus();
-    paintPicks();
+    picks.paint();
   };
   const nothing = (scanned) => {
     const say = (what, ...about) => [h("h2", null, what), ...about];
     if (!scanned && !s.target.targets.length) return say("Nobody has given permission yet", h("p", null, "Without it, nothing is scanned."),
       can("admin") ? h("a", { class: "btn main", "data-key": "permit", href: link("~settings", "targets", target) }, "Give permission") : null);
     if (!scanned) return say("No scan yet", h("p", null, can("admin") ? "Run a first scan to see your services." : "An admin can start one."),
-      can("admin") ? button("scan", "Scan", () => scan(), "btn main") : null);
-    if (filtered()) return say("No match", h("p", null, "No service fits all of this."), button("unfilter", "Clear filters", () => { clearAll(); input.focus(); }));
+      can("admin") ? keyed("scan", "Scan", () => scan(), "btn main") : null);
+    if (filtered()) return say("No match", h("p", null, "No service fits all of this."), keyed("unfilter", "Clear filters", () => { clearAll(); input.focus(); }));
     return say("No service seen yet", h("p", null, "The scans so far saw no open port and no website."));
   };
 
@@ -563,8 +318,8 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     fill(body);
     table.hidden = further.hidden = true;
     empty.hidden = false;
-    fill(empty, h("p", null, keep.failure), button("again", "Try again", () => read()));
-    paintPicks();
+    fill(empty, h("p", null, keep.failure), keyed("again", "Try again", () => read()));
+    picks.paint();
   };
   const failed = (e) => {
     Object.assign(keep, { answer: null, failure: e.message });
@@ -608,7 +363,7 @@ export function servicesView(s, { openIssue, refresh, scan }) {
     else keep.want.delete(ALL);
     change(what);
     paintTools();
-    paintPicks();
+    picks.paint();
     read();
   };
   const showMore = (key) => {
@@ -660,12 +415,8 @@ export function servicesView(s, { openIssue, refresh, scan }) {
       h("div", { class: "tools" }, title, h("nav", { class: "parts", "aria-label": "Assets" },
         h("a", { href: link(target, "assets"), "data-key": "tab assets", "aria-current": "page" }, "Inventory"), h("a", { href: link(target, "companies"), "data-key": "tab companies" }, "Companies"), h("a", { href: link(target, "coverage"), "data-key": "tab coverage" }, "Coverage"))),
       h("div", { class: "search" }, h("label", null, icon("search"), input),
-        menu(adder, () => {
-          chosen ? valuesOf(chosen) : allFields();
-          chosen = null;
-          return pane;
-        }), menu(viewer, viewItems), save,
+        filter.box, menu(viewer, viewItems), save,
         may && !supplier ? h("button", { class: "btn", "data-key": "cloud", tip: "Compare with what your cloud accounts say you own", onclick: () => cloudSheet(s, refresh) }, "Cloud match") : null,
-        may ? button("add", "Add asset", () => assetForm(s, refresh)) : null),
+        may ? keyed("add", "Add asset", () => assetForm(s, refresh)) : null),
       tools, list, bar));
 }

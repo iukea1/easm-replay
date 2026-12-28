@@ -6,7 +6,8 @@ import { document } from "./fake_dom.js";
 
 const ui = process.argv[2];
 const { enter } = await import(`${ui}/place.js`);
-const { keep, servicesView } = await import(`${ui}/services.js`);
+const { keep } = await import(`${ui}/search.js`);
+const { servicesView } = await import(`${ui}/services.js`);
 
 // ---- a service with 240 services on 120 hosts. Every second one is a website ----
 

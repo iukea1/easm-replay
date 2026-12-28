@@ -1,7 +1,7 @@
 import { post } from "./api.js";
 import { X } from "./place.js";
 import { FILTERS, defaults } from "./queue.js";
-import { ofServices } from "./services.js";
+import { ofServices } from "./search.js";
 import { choice, dialog, field, fill, form, h, plural, sheetHead, toast } from "./ui.js";
 
 const unique = (values) => [...new Set(values.filter(Boolean))].sort();

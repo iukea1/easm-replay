@@ -5,7 +5,7 @@ import { RECENT, SOON, audits, ending, median, moment, read, routes, seenBy, ser
 import { calm, foldAway, unfold } from "./motion.js";
 import { X, can, link, onLeave } from "./place.js";
 import { copy, counter, fill, h, level, plural, scoreMark, svg, tip } from "./ui.js";
-import { showOnly } from "./services.js";
+import { showOnly } from "./search.js";
 
 const SHORT = 8; // rows of a list before "Show all"
 const QUESTIONS = { verdict: "Are we exposed right now?", needs: "What needs a decision from me?", course: "Are we getting better or worse?", paths: "What could hurt us most?", work: "What do we fix first, and who does it?", estate: "Do we know everything we own?", audit: "Where do the audit controls stand?", trust: "How far can we trust this?" };

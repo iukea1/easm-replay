@@ -1,5 +1,5 @@
 // Results belong to one target. Fix deadlines apply to every target of the current customer.
-import { showOnly } from "./services.js";
+import { showOnly } from "./search.js";
 import { assetSheet, needsReview } from "./views.js";
 import { get, post } from "./api.js";
 import { T, X, can, link } from "./place.js";

@@ -57,6 +57,9 @@ export function fill(el, ...children) {
   add(el, children);
 }
 
+// A button that a refresh of the page finds again by its key, to give it the focus back.
+export const keyed = (key, label, onclick, cls = "btn") => h("button", { class: cls, "data-key": key, onclick }, label);
+
 // ---- tooltips: hover or keyboard focus, content is a string or a function returning a node ----
 
 onLeave(() => {

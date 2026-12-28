@@ -151,7 +151,7 @@ const said = [
 ];
 for (const [row, text, tone] of said) assert.deepEqual(ends(row, now), {text, tone});
 """
-        done = subprocess.run(['node', '--input-type=module', '-', (UI / 'services.js').as_uri(),
+        done = subprocess.run(['node', '--input-type=module', '-', (UI / 'search.js').as_uri(),
                                (UI / 'place.js').as_uri()], input=script, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
