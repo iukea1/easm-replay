@@ -1,15 +1,26 @@
 """What a scan says (model), how two scans differ (diff) and what a scan could not see (health)."""
+import datetime as dt
 import json
 import random
 import unittest
 from pathlib import Path
 
-from easm.recon import KitError, diff, health, model
+from easm.recon import KitError, diff, health, model, register, view
 
 LAB = Path(__file__).with_name('fixtures') / 'lab.lab.20261223-064637.jsonl'
 NAME = 'acme.standard.20260101-000000'
 SECRET = 'sk_live_51Hx]zQ 9vTT8aabbccddeeff'
 FINISHED = {'type': 'SCAN', 'data_json': {'status': 'FINISHED'}}
+
+
+CERTIFICATE = {'host': 'www.acme.test', 'port': 443, 'issuer': 'Test CA', 'subject': 'www.acme.test',
+               'names': ['www.acme.test'], 'not_before': '2025-12-01T00:00:00Z', 'not_after': '2026-03-01T00:00:00Z',
+               'self_signed': False, 'sha256': 'a' * 64}
+
+
+def leads(name, *aliases, **more):
+    """The answer of the DNS about one name, as BBOT writes it."""
+    return {'type': 'DNS_NAME', 'data': name, 'host': name, 'dns_children': {'CNAME': list(aliases)}, **more}
 
 
 def lab():
@@ -98,6 +109,220 @@ class Reading(unittest.TestCase):
         before = [{'type': 'DNS_NAME', 'value': 'example', 'module': 'crt', 'text': 'crt found it', 'more': 1}]
         path = model.read(NAME, [seed], None, {'a.example': before}).hosts['a.example']['path']
         self.assertEqual(path, [{'type': 'DNS_NAME', 'value': 'example', 'module': 'crt', 'text': 'crt found it'}])
+
+    def test_only_a_version_is_split_from_the_name_of_software(self):
+        for text, name, version in (
+                ('nginx:1.24.0', 'nginx', '1.24.0'), ('go:v1.2', 'go', 'v1.2'), ('re:guest', 're:guest', ''),
+                ('re:view', 're:view', ''), ('re:guest:2.1', 're:guest', '2.1'), ('jquery', 'jquery', ''),
+                ('cpe:/a:apache:http_server:2.4.49', 'http_server', '2.4.49'),
+                ('cpe:2.3:a:f5:nginx:1.25:*:*', 'nginx', '1.25'), ('cpe:/a:f5:nginx', 'nginx', '')):
+            with self.subTest(text):
+                event = {'type': 'TECHNOLOGY', 'data_json': {'technology': text}, 'host': 'a.test'}
+                row, = model.read(NAME, [event]).tech
+                self.assertEqual((row['name'], row['version']), (name, version))
+
+
+class NewFacts(unittest.TestCase):
+    """What scans keep since the tools of ProjectDiscovery came: certificates, aliases, redirects, networks."""
+
+    def tls(self, *rows):
+        return model.read(NAME, [FINISHED], {'tls': list(rows)}).tls
+
+    def test_the_facts_of_a_certificate(self):
+        self.assertEqual(self.tls(CERTIFICATE), {'www.acme.test:443': CERTIFICATE})
+        self.assertEqual(self.tls({**CERTIFICATE, 'more_names': 7})['www.acme.test:443']['more_names'], 7)
+
+    def test_whether_a_scan_kept_them(self):
+        for extra, kept in ((None, False), ({}, False), ({'tls': []}, True), ({'tls': [CERTIFICATE]}, True)):
+            with self.subTest(extra=extra):
+                self.assertIs(model.read(NAME, [FINISHED], extra).tls_read, kept)
+
+    def test_at_most_a_thousand(self):
+        found = self.tls(*({**CERTIFICATE, 'host': f'h{n}.acme.test'} for n in range(1001)))
+        self.assertEqual((len(found), 'h999.acme.test:443' in found, 'h1000.acme.test:443' in found), (1000, True, False))
+
+    def test_unknown_keys_are_dropped(self):
+        self.assertEqual(self.tls({**CERTIFICATE, 'html': '<b>'}), {'www.acme.test:443': CERTIFICATE})
+
+    def test_a_certificate_without_an_end_costs_only_itself(self):
+        other = {**CERTIFICATE, 'host': 'b.acme.test'}
+        for end in ('soon', '', None, 5, '2026-03-01T00:00:00', '9999-12-31T23:59:59-14:00', '0001-01-01T00:00:00+14:00'):
+            with self.subTest(end=end):
+                snap = model.read(NAME, [FINISHED], {'tls': [{**CERTIFICATE, 'not_after': end}, other]})
+                self.assertEqual((list(snap.tls), snap.finished, snap.tls_read), (['b.acme.test:443'], True, True))
+        self.assertEqual(list(self.tls({**CERTIFICATE, 'port': 0}, {**CERTIFICATE, 'host': None}, other)), ['b.acme.test:443'])
+
+    def test_dates_are_written_in_one_way(self):
+        row = {**CERTIFICATE, 'not_before': 'once', 'not_after': '2026-03-01T02:00:00+02:00'}
+        found = self.tls(row)['www.acme.test:443']
+        self.assertEqual((found['not_before'], found['not_after']), ('', '2026-03-01T00:00:00Z'))
+        for text in ('0900-01-01T00:00:00Z', '0001-01-01T00:00:00Z'):  # strftime writes such years without the zeros
+            end = self.tls({**CERTIFICATE, 'not_after': text})['www.acme.test:443']['not_after']
+            self.assertEqual((end, dt.datetime.fromisoformat(end).year), (text, int(text[:4])))
+        never = self.tls({**CERTIFICATE, 'not_after': '9999-12-31T23:59:59Z'})
+        self.assertEqual(never['www.acme.test:443']['not_after'], '9999-12-31T23:59:59Z')
+
+    def test_a_secret_in_a_certificate_is_masked(self):
+        name = 'https://ann:hunter2hunter2@www.acme.test'
+        found = self.tls({**CERTIFICATE, 'names': [name], 'subject': name})
+        self.assertNotIn('hunter2', json.dumps(found))
+        self.assertIn('ann', json.dumps(found))
+
+    def test_aliases_come_in_order(self):
+        # BBOT keeps the names in a set, and those of others are out of scope.
+        away = {'scope_distance': 1}
+        www = leads('www.acme.test', 'pop.test', 'edge.acme.test', 'x9.test')
+        edge, x9, pop = leads('edge.acme.test', 'pop.test', 'x9.test'), leads('x9.test', 'pop.test', **away), leads('pop.test', **away)
+        ordered = ['edge.acme.test', 'x9.test', 'pop.test']
+        for events in ([www, edge, x9, pop], [pop, x9, edge, www], [www, edge, x9]):
+            snap = model.read(NAME, events)
+            self.assertEqual(snap.aliases, {'www.acme.test': ordered, 'edge.acme.test': ordered[1:]})
+        self.assertEqual(model.read(NAME, [www, edge, pop]).aliases, {'www.acme.test': None, 'edge.acme.test': None})
+        steps = [leads('www.acme.test', 'edge.acme.test'), leads('edge.acme.test', 'x9.test'), x9]  # one at a time
+        self.assertEqual(model.read(NAME, steps).aliases['www.acme.test'], ordered)
+
+    def test_aliases_that_make_no_sense(self):
+        ring = [leads('a.test', 'b.test'), leads('b.test', 'a.test')]
+        self.assertEqual(model.read(NAME, ring).aliases, {'a.test': None, 'b.test': None})
+        ring = [leads('a.test', 'b.test'), leads('b.test', 'c.test'), leads('c.test', 'b.test')]
+        self.assertIsNone(model.read(NAME, ring).aliases['a.test'])
+        odd = [{'type': 'DNS_NAME', 'data': 'a.test', 'dns_children': children} for children in ([1], {'CNAME': 5}, None)]
+        self.assertEqual(model.read(NAME, odd).aliases, {})
+
+    def test_a_tool_fills_in_aliases_that_bbot_did_not_see(self):
+        names = {'www.acme.test': {'a': [], 'cname': ['edge.acme.test']}, 'edge.acme.test': {'a': [], 'cname': ['x9.test']},
+                 'gone.acme.test': {'a': [], 'cname': ['x9.test']}}
+        events = [leads('www.acme.test'), leads('edge.acme.test', 'pop.test')]
+        self.assertEqual(model.read(NAME, events, {'tools': {'names': names}}).aliases,
+                         {'www.acme.test': ['edge.acme.test', 'pop.test'], 'edge.acme.test': ['pop.test']})
+
+    def test_a_long_chain_of_aliases_has_no_order(self):
+        for length, known in ((model.MAX_ALIASES, True), (model.MAX_ALIASES + 1, False), (1500, False)):
+            with self.subTest(length):
+                names = [f'n{n}.test' for n in range(length + 1)]
+                chain = [leads(a, b, scope_distance=int(a != names[0])) for a, b in zip(names, names[1:])]
+                self.assertEqual(model.read(NAME, chain).aliases, {names[0]: names[1:] if known else None})
+        many = leads('a.test', *(f'n{n}.test' for n in range(200)))
+        self.assertEqual(model.read(NAME, [many]).aliases, {'a.test': None})
+
+    def test_facts_of_the_wrong_kind_cost_only_themselves(self):
+        good = {'names': {'www.acme.test': {'cname': ['edge.test']}}, 'networks': {'192.0.2.1': {'kind': 'cdn', 'name': 'x'}},
+                'tls': [{'host': 'a.test', 'port': 443, 'version': 'tls13', 'versions': ['tls13']}],
+                'web': [{'url': 'https://a.test/', 'server': 'nginx', 'location': '/x'}],
+                'pages': [{'url': 'https://a.test/', 'login': True}]}
+        page = {'type': 'URL', 'data_json': {'url': 'https://a.test/'}, 'host': 'a.test', 'port': 443}
+        events = [leads('www.acme.test'), leads('b.test'), page, FINISHED]
+
+        def facts(tls, tools):
+            snap = model.read(NAME, events, {'tls': tls, 'tools': tools})
+            site = snap.sites['https://a.test:443']
+            return (snap.tls, snap.aliases, snap.networks, snap.protocols, [site[key] for key in model.PAGE])
+
+        whole = facts([CERTIFICATE], good)
+        self.assertEqual(whole[1:], ({'www.acme.test': ['edge.test']}, good['networks'],
+                                     {'a.test:443': {'version': 'tls13', 'versions': ['tls13']}}, ['/x', 'nginx', True]))
+        odd = (None, 5, 'text', [1], {'x': 1}, True)
+        for bad in odd:
+            with self.subTest('a row', bad=bad):
+                tools = {key: rows | ({'b.test': bad} if key == 'names' else {'192.0.2.9': bad}) if isinstance(rows, dict)
+                         else [bad, *rows, bad] for key, rows in good.items()}
+                self.assertEqual(facts([bad, CERTIFICATE, bad], tools), whole)
+            with self.subTest('everything', bad=bad):
+                self.assertEqual(facts(bad, bad), facts([], {}))
+                self.assertEqual(facts([], dict.fromkeys(good, bad)), facts([], {}))
+                self.assertIs(model.read(NAME, [FINISHED], {'tls': bad}).tls_read, bad == [1])
+            if bad == [1]:
+                continue
+            with self.subTest('a list', bad=bad):  # and no text becomes a list of its letters
+                self.assertEqual(facts([{**CERTIFICATE, 'names': bad}], good)[0]['www.acme.test:443']['names'], [])
+                tools = {'names': {'www.acme.test': {'cname': bad}}, 'tls': [{**good['tls'][0], 'versions': bad}]}
+                self.assertEqual(facts([], tools)[1:4], ({}, {}, {'a.test:443': {'version': 'tls13', 'versions': []}}))
+        for port in (None, '<b>', '443', 0, -1, 70000, True):
+            with self.subTest(port=port):
+                self.assertEqual(facts([{**CERTIFICATE, 'port': port}], {'tls': [{**good['tls'][0], 'port': port}]})[::3], ({}, {}))
+        for more in (-5, 0, 'x', True, None):
+            self.assertNotIn('more_names', facts([{**CERTIFICATE, 'more_names': more}], {})[0]['www.acme.test:443'])
+        mixed = facts([{**CERTIFICATE, 'names': ['a', 1, None, 'b'], 'issuer': {'a': 1}}], {})[0]['www.acme.test:443']
+        self.assertEqual((mixed['names'], mixed['issuer']), (['a', 'b'], ''))
+        self.assertEqual(facts([], {'networks': {'nowhere': {'kind': 'cdn'}, '192.0.2.1': {'kind': '<b>'}}})[2], {})
+
+    def test_facts_have_the_limits_of_the_scanner(self):
+        long, page = 'x' * 10_000, {'type': 'URL', 'data_json': {'url': 'https://a.test/'}, 'host': 'a.test', 'port': 443}
+        row = {**CERTIFICATE, 'issuer': long, 'subject': long, 'sha256': long, 'names': [long] * 300, 'more_names': 7}
+        tools = {'networks': {f'10.0.{n // 256}.{n % 256}': {'kind': 'cdn', 'name': long} for n in range(model.MAX_ADDRESSES + 1)},
+                 'tls': [{'host': 'a.test', 'port': n + 1, 'version': long, 'versions': [long] * 300}
+                         for n in range(model.MAX_PLACES + 1)],
+                 'names': {'a.test': {'cname': [long]}},
+                 'web': [{'url': 'https://a.test/', 'server': long, 'location': long}]}
+        snap = model.read(NAME, [leads('a.test'), page], {'tls': [row, {**CERTIFICATE, 'host': long}], 'tools': tools})
+        found, = snap.tls.values()
+        self.assertEqual([len(found[key]) for key in ('issuer', 'subject', 'sha256', 'names')], [200, 200, 64, 100])
+        self.assertEqual((len(found['names'][0]), found['more_names']), (253, 207))  # 7 that the scanner left out, 200 here
+        self.assertEqual((len(snap.networks), len(snap.networks['10.0.0.0']['name'])), (model.MAX_ADDRESSES, 100))
+        self.assertEqual((len(snap.protocols), snap.aliases), (model.MAX_PLACES, {}))
+        self.assertEqual(snap.protocols['a.test:1'], {'version': 'x' * 20, 'versions': ['x' * 20] * model.MAX_VERSIONS})
+        site = snap.sites['https://a.test:443']
+        self.assertEqual((len(site['server']), len(site['redirect'])), (300, 500))
+        page['data_json'] = {**page['data_json'], 'redirect_location': '/' + long}
+        self.assertEqual(len(model.read(NAME, [page]).sites['https://a.test:443']['redirect']), 500)
+
+    def test_where_a_page_sends_people(self):
+        def page(url, **more):
+            return {'type': 'URL', 'data_json': {'url': url, **more}, 'host': 'a.test', 'port': 443}
+
+        plain = model.read(NAME, [page('https://a.test/')]).sites['https://a.test:443']
+        self.assertEqual((plain['redirect'], plain['server'], plain['login']), ('', '', False))
+        site = model.read(NAME, [page('https://a.test/', redirect_location='/login?token=abcdef')]).sites['https://a.test:443']
+        self.assertEqual(site['redirect'], '/login?token=…')
+        web = [{'url': 'https://a.test/', 'server': 'nginx', 'location': '/start'},
+               {'url': 'http://a.test/', 'server': 'other', 'location': '/other'}, {'url': 'http://[broken'}]
+        pages = [{'url': 'https://a.test/start', 'login': False}, {'url': 'https://a.test/login', 'login': True}]
+        extra = {'tools': {'web': web, 'pages': pages}}
+        site = model.read(NAME, [page('https://a.test/')], extra).sites['https://a.test:443']
+        self.assertEqual((site['redirect'], site['server'], site['login']), ('/start', 'nginx', True))
+        seen = model.read(NAME, [page('https://a.test/', redirect_location='/bbot')], extra).sites['https://a.test:443']
+        self.assertEqual(seen['redirect'], '/bbot')
+
+    def test_networks_and_versions_of_tls(self):
+        tools = {'networks': {'192.0.2.1': {'kind': 'cdn', 'name': 'Made up', 'html': 1}},
+                 'tls': [{'host': 'a.test', 'port': 443, 'version': 'tls13', 'cipher': 'x', 'versions': ['tls12', 'tls13']}]}
+        snap = model.read(NAME, [FINISHED], {'tools': tools})
+        self.assertEqual(snap.networks, {'192.0.2.1': {'kind': 'cdn', 'name': 'Made up'}})
+        self.assertEqual(snap.protocols, {'a.test:443': {'version': 'tls13', 'versions': ['tls12', 'tls13']}})
+        self.assertFalse(snap.tls_read)  # the versions are no certificate
+
+    def test_json_and_back(self):
+        events = [leads('www.acme.test', 'edge.test', 'x9.test'), leads('b.test', 'edge.test')]
+        extra = {'tls': [CERTIFICATE], 'tools': {'networks': {'192.0.2.1': {'kind': 'cdn', 'name': 'x'}}}}
+        snap = model.read(NAME, events, extra)
+        self.assertEqual(model.Snapshot.from_json(json.loads(json.dumps(snap.to_json(), sort_keys=True))), snap)
+
+    def test_a_snapshot_of_1_3_0(self):
+        body = lab().to_json()
+        for name in ('tls', 'tls_read', 'aliases', 'networks', 'protocols'):
+            del body[name]
+        for _, site in body['sites']:
+            for name in ('redirect', 'server', 'login'):
+                del site[name]
+        self.assertEqual(model.Snapshot.from_json(json.loads(json.dumps(body))), lab())
+
+    def test_nothing_about_a_host_that_is_not_ours(self):
+        extra = {'tls': [CERTIFICATE, {**CERTIFICATE, 'host': 'no.test'}],
+                 'silent': ['www.acme.test:8443', 'no.test:8443'],
+                 'tools': {'networks': {f'192.0.2.{n}': {'kind': 'cdn', 'name': 'x'} for n in range(1, 6)},
+                           'tls': [{'host': h, 'port': 443, 'version': 'tls13', 'versions': []} for h in ('www.acme.test', 'no.test')]}}
+        events = [leads('www.acme.test', 'no.test', 'pop.test', resolved_hosts=['192.0.2.1', '192.0.2.2', '192.0.2.3']),
+                  leads('no.test', 'pop.test', resolved_hosts=['192.0.2.3', '192.0.2.4']), leads('b.test', 'x.no.test'),
+                  leads('c.test', 'x.test', 'y.test'),
+                  {'type': 'OPEN_TCP_PORT', 'data': '192.0.2.5:80', 'host': '192.0.2.5', 'port': 80}]
+        run = register.Run(model.read(NAME, events, extra), {}, True)
+        marks = {name: {'mine': 'no'} for name in ('no.test', '192.0.2.2')}
+        snap = view.report_runs([run], marks, ['www.acme.test'])[0].snapshot
+        self.assertEqual((list(snap.tls), list(snap.protocols), list(snap.networks)),
+                         (['www.acme.test:443'], ['www.acme.test:443'], ['192.0.2.1', '192.0.2.3', '192.0.2.5']))
+        self.assertEqual(snap.silent, frozenset({'www.acme.test:8443'}))
+        self.assertEqual(snap.aliases, {'www.acme.test': ['pop.test'], 'c.test': None})
+        self.assertEqual(len(run.snapshot.tls), 2)  # the evidence stays
 
 
 class Secrets(unittest.TestCase):
