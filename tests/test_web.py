@@ -34,6 +34,11 @@ ROUTES = {
     ("POST", "/executive/visit"): ("viewer", {}, 200),
     ("GET", TARGET): ("viewer", None, 200),
     ("GET", TARGET + "/state"): ("viewer", None, 200),
+    ("POST", "/deadlines"): ("admin", {"critical": 5, "high": 21}, 200),
+    ("GET", TARGET + "/coverage"): ("viewer", None, 200),
+    ("POST", TARGET + "/coverage"): ("analyst", {"text": "www.example.test"}, 200),
+    ("POST", TARGET + "/campaigns"): ("analyst", {"name": "Update", "owner": "Web", "due": "2099-01-01"}, 200),
+    ("POST", TARGET + "/watches"): ("analyst", {"kind": "coverage"}, 200),
     ("GET", TARGET + "/compare"): ("viewer", None, 200),
     ("GET", ISSUE + "/history"): ("viewer", None, 200),
     ("POST", TARGET + "/preferences"): ("viewer", {"name": "Triage", "filters": {"severity": "HIGH"}}, 200),
@@ -397,7 +402,7 @@ class Everything(WebCase):
         before = self.state(tenant)
         for (method, path), (least, body, status) in ROUTES.items():
             with self.subTest(role=role, method=method, path=path):
-                if path == TARGET + "/triage":
+                if path in (TARGET + "/triage", TARGET + "/campaigns"):
                     body = {**body, "issues": [ids["issue"]]}
                 if path == TARGET + "/reviews":
                     pair = person.get(address(TARGET + "/compare", ids)).json()

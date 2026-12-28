@@ -197,7 +197,7 @@ def _signature(conn, t, target, now, known):
         ' WHERE r.tenant=x.id AND r.target=%(target)s), '
         '(SELECT array[count(*), max(d.id)] FROM issue_decisions d WHERE d.tenant=x.id AND d.target=%(target)s), '
         '(SELECT json_object_agg(r.kind, r.version ORDER BY r.kind) FROM target_records r '
-        " WHERE r.tenant=x.id AND r.target=%(target)s AND r.kind<>'workspace'), "
+        " WHERE r.tenant=x.id AND r.target=%(target)s AND r.kind NOT IN ('workspace','reference','campaigns','watches')), "
         '(SELECT json_object_agg(l.name, l.updated_at ORDER BY l.name) FROM public_lists l) '
         'FROM tenants x WHERE x.id=%(t)s', {'t': t, 'target': target}).fetchone()
     if not row:
@@ -272,7 +272,7 @@ def _story(created):
 
 
 def _records(conn, t, target):
-    rows = conn.execute("SELECT kind, body FROM target_records WHERE tenant=%s AND target=%s AND kind<>'workspace'", (t, target))
+    rows = conn.execute("SELECT kind, body FROM target_records WHERE tenant=%s AND target=%s AND kind NOT IN ('workspace','reference','campaigns','watches')", (t, target))
     return dict(rows.fetchall())
 
 
@@ -485,7 +485,7 @@ def _json(value):
 
 def change_record(conn, t, target, kind, change, actor, actor_id, action, detail):
     """Replace a record by what `change` makes of it, and return the new one. One change waits for another."""
-    if kind not in RECORDS and kind != 'workspace':
+    if kind not in RECORDS and kind not in ('workspace', 'reference', 'campaigns', 'watches'):
         raise ValueError(f'no record {kind!r}')
     with conn.transaction():
         _exists(conn, t, target)

@@ -9,7 +9,7 @@ These tools use saved results within one customer and target. Opening history or
 3. Enter a name and press **Apply filters** to save the view. Leave the name empty for a temporary filter. Open **Filters** again to apply or remove a saved view. An existing name updates that view. Each member can save 30 views per target.
 4. Use **Previous** and **Next** to move through pages of 50. Links to issues and the j and k keys can cross pages. If you open an issue outside your current filters, closing it brings you back.
 
-Age starts again when a fixed issue returns. The Executive view and Fix first use the same deadlines. Scores of 80 and above get 7 days, scores of 60 to 79 get 30 days. Lower scores have no deadline.
+Age starts again when a fixed issue returns. The Executive view and Fix first use the same deadlines. By default, scores of 80 and above get 7 days and scores of 60 to 79 get 30 days. Lower scores have no deadline.
 
 Analysts can press **Select**, tick open issues and choose **Assign** or **Accept risk**. Selection applies to one page. Review the list before submitting. Risk acceptance requires a reason and an end date. If one issue is missing or no longer open, the whole batch is refused. Each decision appears in the audit log.
 
@@ -34,6 +34,38 @@ Under **Changes**, choose the later scan in **To**, then the earlier scan in **F
 
 Filter by importance or review status. Analysts can label a change **Expected**, **Reviewed** or **Investigate**. Choose **Unreviewed** to clear it. These labels are shared for this pair of scans and do not close issues or accept risk. **Export comparison (JSON)** includes all matching rows, including those still behind **Show more**, plus dates, scan profile, coverage and counts.
 
+## Coordinate a campaign
+
+Select issues in **Fix first** and choose **Campaign**, or go to **Campaigns → New campaign**. Add an owner, a due date and any dated milestones. A campaign can include up to 500 issues. Ownership of the individual issues stays with the existing assignees. Expand the campaign to open their checklists, evidence and linked tickets.
+
+Only a verified fix contributes to completion. Risk acceptance, hand closure, completing a milestone and losing sight of an issue all leave it unfinished. A return reduces the count and reopens a completed campaign. Refresh before retrying if another analyst edited the same campaign. Removing a campaign discards its milestones but leaves the issues, tickets and evidence intact.
+
+Administrators can use **Campaigns → Edit deadlines** to set the critical and high priority time limits for every target of this customer. Enter 1 to 3,650 days with the shorter or equal period for critical issues. Historical views use the current policy. Campaign due dates stay independent.
+
+## Measure coverage
+
+Under **Coverage → Import inventory**, paste or upload an independent DNS, cloud or CMDB list. Use one host or address per line, the JSON Lines format used by the coverage command, or a CSV like this one.
+
+```csv
+host,answer,source
+shop.example.test,yes,CMDB
+192.0.2.1,yes,cloud export
+retired.example.test,no,DNS review
+```
+
+CSV requires only the host column. An omitted answer column means yes. Duplicate hosts combine their sources. Conflicting answers reject the whole replacement. This shared reference list never grants permission or starts a scan. Importing again replaces it for the target.
+
+The comparison uses the latest finished scan of each profile or one scan you select. Accounted for means independently discovered plus supplied to the scan, divided by all expected entries. The denominator includes expected assets outside permission. A dash means there are no expected entries. Review the missing names, unexpected results, failed sources and skipped checks before relying on that fraction. **Current inventory** always shows today's ownership and 30-day freshness, even when comparing an older scan. The JSON export includes the reference list.
+
+## Follow changes
+
+Open **Inbox → New watch**. Analysts can create up to 30 shared watches per target. Choose critical issues, critical returns, changes to tagged assets, acceptances ending within seven days, products in the CISA known exploited list, open work by owner, missed deadlines or gaps in coverage. Owner and tag names match without regard to case. A product match needs an applicability review.
+
+- **When a match appears** includes existing matches at creation. Tag watches start with a baseline and report later changes in addresses, ports, technologies, sites or issue counts and top scores. Removing a tag also counts.
+- **Daily** and **weekly** digests start one or seven days after creation. They summarize current matches, except for tag and product watches which collect changes over the period. Empty digests are skipped.
+- The worker checks saved results roughly every five minutes. Changes that come and go between checks can be missed. Press **Refresh** to fetch the latest results. The inbox retains the latest 200 notifications with up to 30 matches each. **Mark all read** affects only you.
+- Administrators can also send summaries to the customer's configured Slack webhook for real targets. Messages include target names and example matches. Delivery retries on later worker turns and can repeat if the service accepts a message but its acknowledgement is lost. Removing a watch cancels queued deliveries. Existing scan alerts are independent.
+
 ## Upgrading
 
-Rebuild the application images and start the updated services as described in [Setup](setup.md). Migration 006 extends the allowed values for issue decisions and target records. All existing evidence and decisions stay in place.
+Rebuild the application images and start the updated services as described in [Setup](setup.md). Migration 006 extends the allowed values for issue decisions and target records. Migration 007 adds customer deadlines and records for campaigns, inventories and watches. Existing evidence and decisions stay in place.

@@ -77,7 +77,7 @@ Status, "new" and open counts are worked out when read. Promotion has to stop if
 | Where an earlier day comes from | The register notes every change of a status while it tells the story (`states` in `register.fold`), so the open, new and fixed numbers are those it recorded. Scores, owners and the estate are today's, and the page says so |
 | What "proven fixed" counts | Fixes that a scan or check proved. What somebody closed by hand is named apart until a scan has looked |
 | What a good verdict needs | Every target scanned in the last 30 days, without a failed check, source or scan. Otherwise it reads "Not certain" |
-| Fix-time targets | 7 days for a score of 80 or more, 30 days from 60. They can't be changed yet. When a problem comes back, the time starts again |
+| Fix-time targets | Administrators set deadlines for the customer in Campaigns. Defaults are 7 days for a score of 80 or more and 30 days from 60. When a problem comes back, the time starts again |
 | The last visit | One row per member and customer in the table `visits`, because browsers may forget what a page stores within a week. Who comes back within 8 hours is still on the same visit |
 
 ## How the open questions were settled
@@ -89,3 +89,8 @@ Status, "new" and open counts are worked out when read. Promotion has to stop if
 - **"Ask your results":** only a model that the operator runs.
 - **The key for customers' settings:** the operator holds it (`EASM_SECRET_KEY`).
 - **BBOT's license** (AGPL-3.0): still open. Get advice before offering this as a hosted service.
+
+
+## Analyst workflows
+
+[Working through exposures](analyst.md) covers the personal queue, shared checklists, history and proof, scan comparisons, remediation campaigns, reference inventory and notification settings.

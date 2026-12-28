@@ -14,9 +14,9 @@ export const FILTERS = [
 ];
 
 const DAY = 864e5;
-export function timing(i, now) {
+export function timing(i, now, deadlines) {
   const since = Date.parse(i.opened_at || i.first_seen);
-  const days = limitOf(i.score.value);
+  const days = limitOf(i.score.value, deadlines);
   const left = days && unresolved(i) ? Math.ceil((since + days * DAY - now) / DAY) : null;
   return { age: Math.max(0, Math.floor((now - since) / DAY)), left, late: days && unresolved(i) && now > since + days * DAY };
 }
@@ -31,7 +31,7 @@ export function queue(state, options) {
     if (severity && i.severity !== severity || tagged && !tagged.has(i.host)) return false;
     if (term && ![i.host, i.place, i.name, i.playbook.title, ...i.cves].join(" ").toLowerCase().includes(term)) return false;
     if (!age && !due) return true;
-    const t = timing(i, now);
+    const t = timing(i, now, state.deadlines);
     if (age && t.age < Number(age)) return false;
     return !due || (due === "late" ? t.late : due === "none" ? t.left === null : t.left !== null && !t.late && t.left <= 7);
   });

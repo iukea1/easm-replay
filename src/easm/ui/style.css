@@ -451,7 +451,7 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 /* Analyst queue */
 .fix { min-height: 0; }
 .fix > header { flex-shrink: 0; }
-.queue-tools { display: flex; gap: 12px; align-items: center; font-size: 14px; }
+.queue-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 14px; }
 .fix header > .queue-tools { padding: 7px 0; border-top: 1px solid var(--line); }
 .paging { justify-content: space-between; }
 .filter-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -477,3 +477,19 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .change { flex-wrap: wrap; overflow-wrap: anywhere; }
 .change .grow { flex: 1 1 150px; }
 .change select { width: auto; font-size: 14px; }
+
+/* Coverage, campaigns and notifications */
+.tabs { overflow-x: auto; scrollbar-width: thin; gap: clamp(14px, 1.4vw, 24px); }
+.tabs a { flex: none; }
+.operations { max-width: 1080px; overflow-wrap: anywhere; }
+.operations > .stack { gap: 20px; }
+.operations .stat b { font-size: 46px; }
+.operations .stat { border-top: 1px solid var(--ink); padding-top: 10px; }
+.operations .row { flex-wrap: wrap; }
+.operations .row .grow { flex: 1 1 140px; }
+.operations .duo { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.operations .notice { border-top: 1px solid var(--line); padding-block: 10px; }
+.campaign progress { width: 100%; accent-color: var(--good); height: 12px; }
+.pick-issues { max-height: 35dvh; overflow: auto; }
+.milestone { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+@media (max-width: 500px) { .milestone { grid-template-columns: 1fr auto; } .milestone input:first-child { grid-column: 1/-1; } }

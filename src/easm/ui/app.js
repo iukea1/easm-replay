@@ -1,3 +1,4 @@
+import { campaignSheet, campaignsView, coverageView, inboxView, unread } from "./operations.js";
 import { FILTERS, PAGE, defaults, pageOf, queue, remedy, timing, unresolved } from "./queue.js";
 import { bulkSheet, filtersSheet } from "./triage.js";
 import { get, onSignedOut, post } from "./api.js";
@@ -15,7 +16,7 @@ import { targetSheet } from "./targets.js";
 import { assetSheet, assetsView, changesView, exportLinks, reportView } from "./views.js";
 import { ago, counter, day, dialog, fill, h, hideTip, icon, plural, sheetHead, strip, toast } from "./ui.js";
 
-const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["report", "Report"]];
+const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["coverage", "Coverage"], ["campaigns", "Campaigns"], ["inbox", "Inbox"], ["report", "Report"]];
 const ALL = "~executive"; // the view over all targets, which lies left of the others
 const main = document.getElementById("main"), bar = document.getElementById("bar");
 
@@ -100,6 +101,9 @@ async function route() {
     waiting();
     poll();
     await load();
+  } else if (changed && ["inbox", "campaigns"].includes(S.view) && Date.now() - S.read > 60000) {
+    swap(render);
+    await load(true);
   } else if (changed) S.state ? swap(render) : (waiting(), load());
   else if (S.view === "map") focusIssue();
 }
@@ -143,7 +147,7 @@ function render(quiet) {
   }
   if (S.view === "map") home();
   else {
-    const view = { assets: assetsView, companies: companiesView, changes: changesView, report: reportView }[S.view];
+    const view = { assets: assetsView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
     fill(main, h("div", { class: `page${quiet === true ? " still" : ""}` }, view(S.state, { openIssue, scan, refresh })));
   }
 }
@@ -238,7 +242,7 @@ function header() {
     brand,
     placeMenu(t),
     h("nav", { class: "tabs", "aria-label": settled ? "Settings" : "Views" }, tabs.map(([v, label, href, on]) =>
-      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : null))),
+      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : v === "inbox" && unread(S.state) ? h("sup", null, unread(S.state)) : null))),
     S.section === ALL ? null : S.section ? h("a", { class: "btn main", href: S.targets?.length ? link(S.name || S.targets[0].name, S.view) : link() }, S.targets?.length ? "Back to results" : "Done") : t ? [
       h("button", { class: "find", onclick: palette, "aria-label": "Search or check a CVE" }, icon("search"), h("span", null, "Find a host or CVE"), h("kbd", null, "/")),
       canAsk() ? h("button", { class: "link", onclick: () => askSheet(S.state, null, openIssue) }, "Ask") : null,
@@ -399,13 +403,14 @@ function fixList(fresh = false) {
       }
       controls();
     }, !eligible.length), h("span", { class: "soft", "aria-live": "polite" }, chosen.size),
-    button("Assign", () => act("assign"), !chosen.size), button("Accept risk", () => act("accept"), !chosen.size));
+    button("Assign", () => act("assign"), !chosen.size), button("Accept risk", () => act("accept"), !chosen.size),
+    button("Campaign", () => campaignSheet(s, refresh, null, [...chosen]), !chosen.size));
   };
   if (select) controls();
   const draw = (i, n) => {
     const card = issueCard(i, { target: S.name, domains: s.target.targets, open: i.id === S.open, busy: verifying === i.id, supplier: s.target.kind === "supplier", state: s, openIssue, onjob: started, ontoggle: (id) => (S.open === id ? go(S.name, "map") : openIssue(id)), refresh });
     if (layout === "table") {
-      const t = timing(i, Date.parse(s.generated));
+      const t = timing(i, Date.parse(s.generated), s.deadlines);
       card.firstChild.append(h("span", { class: "cut soft" }, i.owner || "—"), h("span", { class: "num", tip: "Age in days" }, `${t.age}d`));
     }
     if (select && unresolved(i)) card.prepend(h("label", { class: "select-row tick" },

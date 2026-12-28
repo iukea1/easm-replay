@@ -88,6 +88,8 @@ assert.equal(q({group:'fix'}).list[1].id, '2');
 assert.equal(q({group:'fix'}).groups.size, 2);
 state.issues[0].opened_at = '2026-02-28T00:00:00Z';
 assert.equal(q({due:'soon'}).list.length, 1);
+state.deadlines = {critical: 90, high: 180};
+assert.equal(q({due:'late'}).list.length, 0);
 assert.equal(timing(state.issues[0], Date.parse(state.generated)).age, 1);
 """
         done = subprocess.run(['node', '--input-type=module', '-', path],

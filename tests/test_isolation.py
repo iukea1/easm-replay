@@ -28,7 +28,7 @@ ADD, KEEP = {"SELECT", "INSERT"}, {"SELECT", "INSERT", "UPDATE"}
 # {table: {privilege or (privilege, column)}}. Everything else must be refused.
 GRANTS = {
     "easm_app": {
-        "tenants": {"SELECT", ("UPDATE", "active_projection")},
+        "tenants": {"SELECT", ("UPDATE", "active_projection"), ("UPDATE", "critical_days"), ("UPDATE", "high_days")},
         **dict.fromkeys(
             ("pipeline_versions", "evidence_objects", "observations", "edge_evidence", "quarantine",
              "ownership_decisions", "audit_log"), ADD),
@@ -65,6 +65,7 @@ GRANTS = {
 # The functions that see every tenant, and all that they may tell. Only the worker may call them.
 DEFINERS = {
     "claim_job(interval)": "TABLE(tenant text, id uuid, attempt uuid)",
+    "due_watches()": "TABLE(tenant text, target text)",
     "due_schedules()": "TABLE(tenant text, target text)",
     "due_proofs()": "TABLE(tenant text, value text)",
     "member_role(uuid)": "text",  # and this one only tells about the current tenant

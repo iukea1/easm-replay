@@ -29,8 +29,8 @@ from .recon import KitError
 
 log = logging.getLogger('easm.web')
 BODY_LIMIT = 64 * 1024
-UPLOAD_LIMIT, UPLOAD_SECONDS = 8 * 1024 * 1024, 60  # an export of a cloud account, only from someone signed in
-UPLOAD = re.compile(r'/api/tenants/[^/]+/targets/[^/]+/cloud')
+UPLOAD_LIMIT, UPLOAD_SECONDS = 8 * 1024 * 1024, 60  # an inventory export, only from someone signed in
+UPLOAD = re.compile(r'/api/tenants/[^/]+/targets/[^/]+/(?:cloud|coverage)')
 TENANT_PATH = re.compile(r'/api/tenants/([^/]+)')
 PICTURES = re.compile(r'/api/tenants/[^/]+/targets/[^/]+/shots/.+')
 STREAM = 'application/x-ndjson'

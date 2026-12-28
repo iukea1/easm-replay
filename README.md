@@ -41,7 +41,9 @@ Every issue has a score from 0 to 100, with the points that make it up. Confirme
 
 **Working through a long queue?** Open *Filters* to combine owner, severity, asset tag, age and deadline. Save the result as a personal view, switch to a compact table, or group exposures that have the same fix. *Select* lets an analyst assign several issues or accept a risk with a reason and an end date.
 
-Open an exposure to see the shared checklist. *View history* shows who did what, which checks ran and when a problem came back. Once a fix is proven, download its evidence from there. [How the analyst tools work](docs/analyst.md)
+Open an exposure to see the shared checklist. *View history* shows who did what, which checks ran and when a problem came back. Once a fix is proven, download its evidence from there.
+
+**Campaigns** groups related issues by owner and deadline and counts verified fixes. **Coverage** compares saved results with an independent inventory. In **Inbox**, watch for changes or schedule a daily or weekly digest. [How the analyst tools work](docs/analyst.md)
 
 ## A new CVE is in the news. Does it affect you?
 
@@ -123,7 +125,7 @@ In the app, add a target under *Settings → Targets*, add the DNS record that i
 
 ## Know before you rely on it
 
-This is version 0.5.0. The [test results](docs/TEST_RESULTS.md) say what has been checked and what has not.
+This is version 0.6.0. The [test results](docs/TEST_RESULTS.md) say what has been checked and what has not.
 
 - There is no second factor, single sign-on, invitation by email or API token yet. So recon-recursion's GitHub Action isn't here either.
 - BBOT is the only scanner. There is no ProjectDiscovery adapter.

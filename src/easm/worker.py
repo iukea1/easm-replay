@@ -362,13 +362,24 @@ class Worker:
         if time.monotonic() < self.chores_at:
             return
         self.chores_at = time.monotonic() + CHORES
-        for chore in (self._schedules, self._proofs, self._lists):
+        for chore in (self._schedules, self._proofs, self._lists, self._watches):
             try:
                 chore(pool)
             except (psycopg.OperationalError, TimeoutError):
                 raise
             except Exception:
                 log.exception('%s failed', chore.__name__)
+
+    def _watches(self, pool):
+        from . import watches
+
+        with db.scope(pool) as conn:
+            due = conn.execute('SELECT tenant, target FROM due_watches()').fetchall()
+        for tenant, target in due:
+            try:
+                watches.process(pool, self.store, tenant, target)
+            except Exception as exc:
+                log.warning('watch delivery for %s in %s failed (%s)', target, tenant, type(exc).__name__)
 
     def _schedules(self, pool):
         with db.scope(pool) as conn:
