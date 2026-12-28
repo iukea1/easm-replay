@@ -2,10 +2,22 @@
 
 A cache, made from the scans and people's answers. It may be emptied at any time together with target_states, never
 alone: the signature there vouches for both, so an empty table would pass as up to date.
+
+What people type reaches SQL only as a parameter. Names of filters, sorts and groups only choose from the dicts below.
 """
+import datetime as dt
+import ipaddress
 import json
+import re
+
+from .recon import KitError
 
 BATCH = 1000  # rows in one statement, so that each stays far below the time limit
+MOST_ROWS = 200  # of a list at once
+MOST_GROUPS = 500
+MOST_VALUES = 500  # of one filter
+MOST_WORDS = 50  # in the search box
+LONGEST = 1000  # characters in the search box
 
 
 def columns(row):
@@ -59,3 +71,222 @@ def save(conn, t, target, rows):
                 cur.executemany("DELETE FROM services WHERE tenant=%s AND target=%s AND host=%s AND port=%s", gone)
                 changed += cur.rowcount
     return changed
+
+
+# Filters. Each is a function: values in, (SQL, parameters) out. The value "none" finds what has none.
+
+# One text for each service, or NULL
+TEXTS = {
+    "host": "host", "port": "port::text", "domain": "nullif(domain, '')", "title": "nullif(title, '')",
+    "network": "nullif(network, '')", "issuer": "nullif(tls_issuer, '')", "cloud": "cloud", "mine": "ownership",
+}  # fmt: skip
+# Any number of texts
+LISTS = {"tech": "tech", "category": "categories", "label": "labels", "tag": "tags", "cname": "cname"}
+STATUS_CLASS = "status / 100 || 'xx'"
+# PostgreSQL makes both sides lower case: Python does it differently for some letters, such as a Greek s.
+SAME = "= ANY(ARRAY(SELECT lower(v) FROM unnest(%s::text[]) v))"
+
+
+def _exactly(*texts):
+    """One of the values is one of these texts. The first is NULL where a service has none."""
+    def sql(values):
+        parts = [f"lower({text}) {SAME}" for text in texts] + [f"%s AND {texts[0]} IS NULL"]
+        return " OR ".join(parts), [_some(values)] * len(texts) + ["none" in values]
+    return sql
+
+
+def _contains(column):
+    """One of the values is in this list."""
+    def sql(values):
+        return (f"EXISTS (SELECT FROM unnest({column}) x WHERE lower(x) {SAME}) OR %s AND {column} = '{{}}'",
+                [_some(values), "none" in values])
+    return sql
+
+
+def _some(values):
+    return [value for value in values if value != "none"]
+
+
+def _choice(**choices):
+    """One of a few words, each with its condition. Another word finds nothing."""
+    def sql(values):
+        return " OR ".join(choices[v] for v in dict.fromkeys(map(str.lower, values)) if v in choices) or "false", []
+    return sql
+
+
+def _since(column):
+    def sql(values):
+        return f"{column} >= %s", [min(map(_moment, values))]
+    return sql
+
+
+def _moment(text):
+    try:
+        found = dt.datetime.fromisoformat(text)
+        # In UTC, because PostgreSQL refuses some time zones that Python knows
+        return found.replace(tzinfo=found.tzinfo or dt.timezone.utc).astimezone(dt.timezone.utc)
+    except (ValueError, OverflowError):
+        raise KitError("enter a date such as 2026-01-31") from None
+
+
+def _address(values):
+    networks = []
+    for value in _some(values):
+        try:
+            networks.append(str(ipaddress.ip_network(value.partition("%")[0], strict=False)))  # no zones, as in `columns`
+        except ValueError:
+            pass  # not an address, so nobody has it
+    return ("EXISTS (SELECT FROM unnest(ips) x WHERE x <<= ANY(%s::text[]::inet[])) OR %s AND ips = '{}'",
+            [networks, "none" in values])
+
+
+def _search(values):
+    """The search box: words, key:value, key:"two words", and a minus in front for "without"."""
+    if sum(map(len, values)) > LONGEST:
+        raise KitError(f"a search has at most {LONGEST} characters")
+    searches = [found for value in values if (found := _words(value))]
+    if sum(map(len, searches)) > MOST_WORDS:
+        raise KitError(f"a search has at most {MOST_WORDS} words")
+    either, params = [], []
+    for words in searches:
+        every = []
+        for without, key, value in words:
+            sql, more = KEYS[key](value) if key else ("position(%s IN search) > 0", [value.lower()])
+            every.append(f"({sql}) IS NOT TRUE" if without else f"({sql})")  # not NOT, which leaves out NULL
+            params += more
+        either.append(f"({' AND '.join(every)})")
+    return " OR ".join(either) or "true", params
+
+
+def _words(text):
+    """[(without, key or None, value)]. An unknown key belongs to the text, and a key without a value is ignored."""
+    found = []
+    for minus, key, value in re.findall(r'(-?)(?:([a-z]+):)?("[^"]*"?|\S+)', text, re.IGNORECASE):
+        known, value = _key(key), value.replace('"', "")
+        if key and not known:
+            value = f"{key}:{value}"
+        if value and (known or not (value.endswith(":") and _key(value[:-1]))):
+            found.append((bool(minus), known, value))
+    return found
+
+
+def _key(text):
+    key = text.lower()
+    key = {"technology": "tech", "net": "network", "certificate": "cert"}.get(key, key)
+    return key if key in KEYS else None
+
+
+def _part(texts, empty):
+    """The value is a part of one of the texts, which a query gives."""
+    def sql(value):
+        if value.lower() == "none":
+            return empty, []
+        return f"EXISTS (SELECT FROM ({texts}) x(v) WHERE position(lower(%s::text) IN lower(v)) > 0)", [value]
+    return sql
+
+
+def _whole(name):
+    """As the filter of this name."""
+    return lambda value: FILTERS[name]([value.lower()])
+
+
+FILTERS = {
+    "q": _search,
+    **{name: _exactly(text) for name, text in TEXTS.items()},
+    **{name: _contains(column) for name, column in LISTS.items()},
+    "status": _exactly("status::text", STATUS_CLASS),
+    "ip": _address,
+    "priority": _choice(critical="score >= 80", high="score BETWEEN 60 AND 79", medium="score BETWEEN 35 AND 59",
+                        low="score BETWEEN 1 AND 34", none="score = 0"),
+    # A certificate that nobody could read is "unread", never "none".
+    "cert": _choice(ended="tls_state = 'read' AND tls_not_after < now()",
+                    soon="tls_state = 'read' AND tls_not_after BETWEEN now() AND now() + interval '30 days'",
+                    later="tls_state = 'read' AND tls_not_after > now() + interval '30 days'",
+                    self="tls_self_signed", plain="tls_state = 'none'", none="tls_state = 'none'",
+                    unread="tls_state IN ('silent', 'unknown')"),
+    "web": _choice(yes="body->>'url' <> ''", no="coalesce(body->>'url', '') = ''"),
+    "new": _choice(yes="is_new", no="NOT is_new"),
+    "gone": _choice(yes="NOT present", no="present"),
+    "seen_since": _since("last_seen"), "first_since": _since("first_seen"), "changed_since": _since("changed_at"),
+}  # fmt: skip
+# What the search box knows as key:value
+KEYS = {
+    **{name: _whole(name) for name in ("port", "status", "ip", "network", "cert", "cloud")},
+    **{name: _part(f"VALUES ({TEXTS[name]})", f"{TEXTS[name]} IS NULL") for name in ("host", "domain", "title", "issuer")},
+    **{name: _part(f"SELECT unnest({LISTS[name]})", f"{LISTS[name]} = '{{}}'") for name in ("tag", "cname")},
+    "label": _part("SELECT unnest(labels || tags)", "labels || tags = '{}'"),  # people don't care who gave it
+    "tech": _part("SELECT concat_ws(' ', x->>'name', x->>'version') FROM jsonb_array_elements(body->'tech') x",
+                  "tech = '{}'"),
+}
+# (what to sort by, the usual way). Empty is NULL, which goes last both ways.
+SORTS = {
+    "priority": (("score",), "down"), "name": (("host", "port"), "up"), "host": (("host",), "up"),
+    "domain": ((TEXTS["domain"],), "up"), "ip": (("ips[1]",), "up"), "port": (("port",), "up"),
+    "title": ((f"lower({TEXTS['title']})",), "up"), "status": (("status",), "up"), "cert": (("tls_not_after",), "up"),
+    "first": (("first_seen",), "down"), "last": (("last_seen",), "down"),
+}  # fmt: skip
+WAYS = {"up": "ASC", "down": "DESC"}
+# A query for the values v of one service, each of them once. Spellings that a filter doesn't tell apart are one group.
+GROUPS = {
+    **{name: f"SELECT {TEXTS[name]}" for name in ("host", "port", "domain", "title", "network", "issuer")},
+    **{name: f"SELECT min(x) FROM unnest({column}) x GROUP BY lower(x)" for name, column in LISTS.items()
+       if name != "tag"},
+    "status": f"SELECT {STATUS_CLASS}",
+    "ip": "SELECT DISTINCT host(x) FROM unnest(ips) x",
+}
+
+
+def _pick(known, name, what):
+    if name not in known:
+        raise KitError(f"{what} must be one of {', '.join(known)}")
+    return known[name]
+
+
+def _plain(text):
+    """Without what PostgreSQL cannot take: NUL, and halves of a character."""
+    return str(text).encode("utf-8", "ignore").decode().replace("\0", "")
+
+
+def where(t, target, filters):
+    """(SQL, parameters) for {name: [values]}: one of the values of each name. The only place that makes SQL of them."""
+    parts, params = ["tenant=%s", "target=%s"], [t, target]
+    for name, values in filters.items():
+        make = _pick(FILTERS, name, "a filter")
+        values = [value for value in map(_plain, values) if value]
+        if len(values) > MOST_VALUES:
+            raise KitError(f"a filter has at most {MOST_VALUES} values")
+        if values:
+            sql, more = make(values)
+            parts.append(f"({sql})")
+            params += more
+    return " AND ".join(parts), params
+
+
+def search(conn, t, target, filters, sort="priority", way=None, offset=0, limit=50):
+    """One page of the services that fit, and how many there are on all pages."""
+    keys, usual = _pick(SORTS, sort, "sort")
+    way = _pick(WAYS, usual if way is None else way, "way")
+    order = ", ".join([*(f"{key} {way} NULLS LAST" for key in keys), "host", "port"])
+    sql, params = where(t, target, filters)
+    total = conn.execute(f"SELECT count(*) FROM services WHERE {sql}", params).fetchone()[0]
+    offset, limit = min(max(offset, 0), total), min(max(limit, 0), MOST_ROWS)
+    rows = conn.execute(f"SELECT body FROM services WHERE {sql} ORDER BY {order} OFFSET %s LIMIT %s",
+                        [*params, offset, limit]).fetchall()
+    return {"rows": [body for body, in rows], "total": total}
+
+
+def groups(conn, t, target, filters, by):
+    """How many of the services that fit have each value, and their worst score. The value None is "has none"."""
+    values = _pick(GROUPS, by, "a group")
+    sql, params = where(t, target, filters)
+    rows = conn.execute(f"SELECT min(v), count(*), max(score) FROM services LEFT JOIN LATERAL ({values}) g(v) ON true "
+                        f"WHERE {sql} GROUP BY lower(v) ORDER BY count(*) DESC, lower(v) LIMIT %s",
+                        [*params, MOST_GROUPS]).fetchall()
+    return [{"value": value, "count": count, "score": score} for value, count, score in rows]
+
+
+def one(conn, t, target, host, port):
+    """The row of one service, or None."""
+    found = conn.execute("SELECT body FROM services WHERE tenant=%s AND target=%s AND host=%s AND port=%s",
+                         (t, target, _plain(host), port)).fetchone()
+    return found and found[0]
