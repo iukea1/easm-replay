@@ -20,9 +20,10 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import integrations, runs, targets
+from . import integrations, runs, services, targets
 from .inventory import audit
 from .recon import KitError, analyst, executive, family, intel, model, playbook, ranges, register, rules, scope, view
+from .recon.services import rows as service_rows
 
 RECORDS = ('family', 'cloud', 'assets', 'owners', 'tickets', 'rules', 'feed')
 MAX_SNAPSHOTS = 256  # runs in memory, of all tenants together
@@ -383,13 +384,18 @@ def _build(connection, store, t, target, now):
     lost = []
     ws.picture = _pictures(connection, store, t, lost)
     body = view.body(ws)
-    if lost:  # everything else is right, so people see it, but the next one who asks tries again
-        return ws, body
-    with connection() as conn:
-        conn.execute('INSERT INTO target_states(tenant, target, signature, body) VALUES(%s,%s,%s,%s) '
-                     'ON CONFLICT (tenant, target) DO UPDATE SET signature=excluded.signature, body=excluded.body, '
-                     'built_at=now()', (t, target, signature, Jsonb({
-                         'summary': view.summary(body), 'state': body, 'executive': executive.part(ws, body)})))
+    found = service_rows(ws, body)
+    kept = None if lost else Jsonb({
+        'summary': view.summary(body), 'state': body, 'executive': executive.part(ws, body)})
+    with connection() as conn, conn.transaction():  # both or none, and one process after the other
+        services.save(conn, t, target, found)
+        if lost:  # everything else is right, so people see it, but the next one who asks tries again
+            # Another process may have saved a newer State meanwhile. It must not vouch for these rows.
+            conn.execute("UPDATE target_states SET signature='' WHERE tenant=%s AND target=%s", (t, target))
+        else:
+            conn.execute('INSERT INTO target_states(tenant, target, signature, body) VALUES(%s,%s,%s,%s) '
+                         'ON CONFLICT (tenant, target) DO UPDATE SET signature=excluded.signature, body=excluded.body, '
+                         'built_at=now()', (t, target, signature, kept))
     return ws, body
 
 
@@ -409,6 +415,22 @@ def fresh(connection, store, t, target, now=None):
         return ready
     with _lock(t, target):  # the others wait for the first one's work, without a connection
         return _ready(connection, t, target, now) or view.finish(*_build(connection, store, t, target, now))
+
+
+def ready(connection, store, t, target, now=None):
+    """Afterwards the table `services` is as fresh as the State. Doesn't read the State, which can be large."""
+    def current():
+        known = _known(connection, t)
+        with connection() as conn:
+            row = conn.execute('SELECT signature FROM target_states WHERE tenant=%s AND target=%s', (t, target)).fetchone()
+            return bool(row) and row[0] == _signature(conn, t, target, now, known)
+
+    now = _utc(now)
+    if current():
+        return
+    with _lock(t, target):
+        if not current():
+            _build(connection, store, t, target, now)
 
 
 def fresh_part(connection, store, t, target, now):
