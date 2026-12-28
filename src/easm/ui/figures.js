@@ -10,7 +10,7 @@ const GONE = ["fixed", "closed"]; // proven by a scan, or only said by a person
 const DOORS = 5; // other problems in one path, as in the app
 
 const time = (iso) => new Date(iso).getTime();
-const limitOf = (score) => (score >= 80 ? TARGET_DAYS.critical : score >= 60 ? TARGET_DAYS.high : null);
+export const limitOf = (score) => (score >= 80 ? TARGET_DAYS.critical : score >= 60 ? TARGET_DAYS.high : null);
 const lastOf = (list, at, key) => list.findLast((x) => key(x) <= at) || null;
 const evening = (at) => new Date(at).setHours(23, 59, 59, 999);
 

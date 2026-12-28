@@ -169,6 +169,7 @@ function pages(read, key, row) {
 
 // ~ is whom or what it was done to; it comes last if there is none.
 const DID = {
+  preferences_changed: "updated personal views for", change_reviewed: "reviewed changes to",
   asset_decided: "decided who owns", assets_marked: "marked assets of", cloud_export_added: "compared a cloud export with", companies_changed: "changed the companies of", companies_looked_up: "looked up the companies of", domain_decided: "decided on a domain of",
   demo_created: "created the demo",
   integration_deleted: "disconnected", integration_saved: "set up", invitation_revoked: "withdrew the invitation of", issue_decided: "decided on an exposure of", member_invited: "invited", member_joined: "joined as", member_removed: "removed", member_role_changed: "changed the role of",

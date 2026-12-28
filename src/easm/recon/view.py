@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import quote, urlsplit
 
-from . import cloud, family, kinds, model, owners, playbook, register, retire, rules, score, tickets, visual
+from . import KitError, cloud, family, kinds, model, owners, playbook, register, retire, rules, score, tickets, visual
 from . import assets as owned
 from .health import broke
 from .modules import INVASIVE, LOUD
@@ -208,6 +208,12 @@ def body(ws):
         for issue in {path["start"], *path["others"]}:
             on.setdefault(issue, []).append(path["id"])
     for issue in rated:
+        states = issues.get("states", {}).get(issue["id"], [])
+        if states and states[-1][1] == "closed":
+            issue["manual"] = True
+        for previous, current in zip(states, states[1:]):
+            if previous[1] in ("fixed", "closed") and current[1] not in ("fixed", "closed"):
+                issue["opened_at"] = current[0]
         issue["paths"] = on.get(issue["id"], [])
         issue["ticket"] = tickets.about(opened.get(issue["id"]), issue)
     scans = sorted(issues["scans"], key=lambda s: s["at"], reverse=True)
@@ -264,6 +270,13 @@ def _with_shots(ws, row):
     return {**row, "before": with_src(row["before"]), "after": with_src(row["after"])}
 
 
+def _inventory_difference(one, other, skipped):
+    return {
+        "hosts": sorted(host for host in one.hosts.keys() - other.hosts.keys() if not skipped(host)),
+        "ports": sorted(port for port in one.ports.keys() - other.ports.keys() if not skipped(one.ports[port]["host"])),
+    }
+
+
 def _changes(snaps, scans, issues, left_out):
     """New and gone since the scan before, for the same profile. What the other scan left out is neither."""
     empty = {"hosts": [], "ports": [], "findings": []}
@@ -289,10 +302,7 @@ def _changes(snaps, scans, issues, left_out):
         ]
         missing.sort(key=lambda f: (-model.SEVERITIES.index(f["severity"]), f["host"], f["id"]))
         return {
-            "hosts": sorted(host for host in set(one.hosts) - set(other.hosts) if not skipped(host)),
-            "ports": sorted(
-                port for port in set(one.ports) - set(other.ports) if not skipped(one.ports[port]["host"])
-            ),
+            **_inventory_difference(one, other, skipped),
             "findings": [
                 {"id": f["id"], "title": titles.get(f["id"], f["name"]), "host": f["host"], "severity": f["severity"]}
                 for f in missing
@@ -540,3 +550,61 @@ def tree(name, allowed, assets, issues):
                 add_site(site, row)
     shown = sum(node["kind"] == "host" for node in nodes.values())
     return {"nodes": list(nodes.values()), "more": len(rows) - shown}
+
+
+def compare_runs(tenant, target, runs, before, after, picture, signs=None):
+    """Compare observations at two endpoints. A missing finding needs independent proof of a fix."""
+    by_name = {r.snapshot.name: r for r in runs if r.snapshot.target == target}
+    snapshots = list(reversed(_finished(by_name.values())))
+    if not before and not after:
+        counts = {}
+        for snap in snapshots:
+            counts[snap.profile] = counts.get(snap.profile, 0) + 1
+        profile = next((s.profile for s in snapshots if counts[s.profile] >= 2), None)
+        if not profile:
+            return None
+        after, before = [s.name for s in snapshots if s.profile == profile][:2]
+    pair = [s for s in snapshots if s.name in (before, after)]
+    if len(pair) != 2 or pair[0].name != after or pair[0].profile != pair[1].profile:
+        raise KitError('choose two finished scans in date order with the same profile')
+    new, old = pair
+    result = []
+    for side, source, other in [('new', new, old), ('gone', old, new)]:
+        inventory = _inventory_difference(source, other, by_name[other.name].left_out.by)
+        for kind, labels in inventory.items():
+            result.extend({'side': side, 'kind': kind, 'label': label} for label in labels)
+    for host in sorted(old.hosts.keys() & new.hosts.keys()):
+        was, now = (s.hosts[host]['ips'] for s in (old, new))
+        if was and now and was != now:
+            result.append({'side': 'changed', 'kind': 'addresses', 'label': host,
+                           'before': ', '.join(was), 'after': ', '.join(now)})
+    for origin in sorted(old.sites.keys() & new.sites.keys()):
+        was, now = (s.sites[origin] for s in (old, new))
+        if was['url'] == now['url'] and was['status'] and now['status'] and was['status'] != now['status']:
+            result.append({'side': 'changed', 'kind': 'http', 'label': model.mask(now['url']),
+                           'before': str(was['status']), 'after': str(now['status'])})
+    # Include gaps too, even when the newer scan skipped a check. Never call those fixes.
+    judge = register.judge_absence(by_name[before], by_name[after])
+    for side, source, other in [('new', new, old), ('gone', old, new)]:
+        seen = {f['id'] for f in other.findings}
+        for f in source.findings:
+            if f['id'] in seen:
+                continue
+            row = {'side': side, 'kind': 'findings', 'id': f['id'], 'label': f['name'],
+                   'host': f['host'], 'severity': f['severity']}
+            if side == 'gone':
+                verdict, why = judge(f)
+                if verdict == 'fixed':
+                    row['side'] = 'fixed'
+                else:
+                    row['why'] = why or 'The later scan did not repeat the same checks'
+            elif (by_name[before].left_out.by(f['host']) or broke(by_name[before].health, f['module'])
+                  or f['module'] in by_name[before].health['skipped']
+                  or f['module'] not in register.ALWAYS_ON and f['module'] not in old.modules):
+                row['why'] = 'The earlier scan had a coverage gap'
+            result.append(row)
+    for change in visual.compare(pair, picture, signs):
+        sides = {key: {**change[key], 'src': shot(tenant, target, change[key]['scan'], change[key]['file'])}
+                 for key in ('before', 'after')}
+        result.append({'side': 'visual', 'kind': 'sites', 'label': change['summary'], **change, **sides})
+    return {'before': before, 'after': after, 'rows': result}

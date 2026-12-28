@@ -2,11 +2,11 @@
 
 import { cloudSheet } from "./cloud.js";
 import { trail } from "./issue.js";
-import { post } from "./api.js";
+import { get, post } from "./api.js";
 import { land, rearrange, refuse, underline } from "./motion.js";
 import { X, can, onLeave } from "./place.js";
 import { additionSheet } from "./targets.js";
-import { ago, choice, counter, day, dialog, field, fill, form, h, plural, scoreMark, sheetHead, svg, tip, toast } from "./ui.js";
+import { ago, choice, counter, day, dialog, download, field, fill, form, h, plural, scoreMark, sheetHead, svg, tip, toast } from "./ui.js";
 
 const shot = (src, alt = "") => h("img", { src, alt, loading: "lazy", decoding: "async" });
 const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Default page", "dead-dns": "Points nowhere", stale: "Looks abandoned" };
@@ -150,33 +150,159 @@ export function assetSheet(s, host, { openIssue, refresh, onclose }) {
 
 const LOOKS = { "new-login": "New login page", changed: "Looks different", "defaced?": "Possibly defaced" };
 
+const REVIEWS = [["", "Unreviewed"], ["expected", "Expected"], ["reviewed", "Reviewed"], ["investigate", "Investigate"]];
+const SIDES = [["new", "Appeared"], ["fixed", "Proven fixed"], ["gone", "No longer seen"], ["changed", "Changed properties"], ["visual", "Page changes"]];
+const KIND = { hosts: "Host", ports: "Port", findings: "Exposure", addresses: "Addresses", http: "HTTP status" };
+const stamp = (s) => `${new Date(s.at).toLocaleString()} · ${s.profile}`;
+
 export function changesView(s, { openIssue }) {
-  const c = s.changes, rows = [["hosts", "Host"], ["ports", "Port"], ["findings", "Exposure"]];
-  const side = (what, title, cls) => {
-    const all = rows.flatMap(([k, i]) => (what[k] || []).map((v) => [v, i]));
-    const list = h("div", { class: "rows" });
-    const paint = (n) => fill(list, ...all.slice(0, n).map(([v, i]) => {
-      const issue = i === "Exposure" ? v : null;
-      const text = [h("span", { class: "kind" }, i), issue ? h("span", { class: "grow cut" }, issue.title, h("span", { class: "host soft" }, issue.host)) : h("span", { class: "grow host cut" }, v)];
-      return issue ? h("button", { class: `row ${cls}`, onclick: () => openIssue(issue.id) }, text) : h("div", { class: `row ${cls}` }, text);
-    }), ...(all.length > n ? [h("button", { class: "btn small", onclick: () => paint(1e4) }, `Show all ${all.length}`)] : []));
-    paint(8);
-    return h("section", { class: "stack" }, h("h2", null, counter(title, all.length), ` ${title}`), all.length ? list : h("p", { class: "soft" }, "Nothing"));
-  };
-  return h("div", { class: "wrap" },
-    s.visual.length ? h("section", { class: "duo" }, s.visual.map(compare)) : null,
-    h("div", { class: "duo" }, side(c.new || {}, "appeared", "add"), side(c.gone || {}, "no longer seen", "gone")),
-    h("section", { class: "stack" }, h("h2", null, "Scans"), h("div", { class: "rows" }, s.scans.slice(0, 30).map((x) => h("div", { class: "row" },
-      h("span", { class: "grow" }, day(x.at), h("span", { class: "soft" }, `  ${x.profile}`)),
-      x.left_out?.count ? h("span", { class: "soft", tabindex: 0, tip: `Not yours: ${x.left_out.hosts.join(", ")}${x.left_out.count > x.left_out.hosts.length ? ` and ${x.left_out.count - x.left_out.hosts.length} more` : ""}` }, `${x.left_out.count} left out`) : null,
+  const scans = s.scans, target = s.target.name, byName = new Map(scans.map((scan) => [scan.name, scan]));
+  const oldest = new Map(scans.map((x) => [x.profile, x]));
+  const previous = (scan) => scans.filter((x) => x.profile === scan.profile && x.at < scan.at);
+  const choices = scans.filter((x) => oldest.get(x.profile).at < x.at);
+  const history = h("section", { class: "stack" }, h("h2", null, "Scans"), h("div", { class: "rows" },
+    scans.map((x) => h("div", { class: "row" },
+      h("span", { class: "grow" }, stamp(x)),
+      x.left_out?.count ? h("span", { class: "soft", tabindex: 0, tip: x.left_out.hosts.join(", ") }, `${x.left_out.count} left out`) : null,
       x.health.ok ? null : h("span", { class: "warn", tabindex: 0, tip: () => h("div", null, x.health.blind.map((b) => h("div", null, b))) }, "Blind spot"),
-      h("span", { class: "soft num" }, plural(x.hosts, "host")), h("span", { class: "soft num" }, `${x.issues_open} open`))))));
+      h("span", { class: "soft num" }, plural(x.hosts, "host")), h("span", { class: "soft num" }, `${x.issues_open} open`)))));
+  if (!choices.length) return h("div", { class: "wrap" }, h("h2", null, "Compare scans"),
+    h("p", null, "A comparison needs two finished scans with the same profile."), history);
+  const controls = h("div", { class: "stack" }), result = h("div", { class: "stack", "aria-live": "polite" });
+  let pinned = s.preferences?.baseline, turn = 0, data, importance = "", review = "";
+  const baselineEnd = () => choices.find((x) => x.profile === byName.get(pinned)?.profile && x.at > byName.get(pinned).at);
+  const pinnedEnd = baselineEnd();
+  let after = pinnedEnd || choices[0], before = pinnedEnd ? byName.get(pinned) : previous(after)[0];
+  const issueIds = new Set(s.issues.map((i) => i.id));
+  const scanPicker = (label, options, value, onchange) => choice(label, label, options.map((x) => [x.name, stamp(x)]),
+    value.name, { onchange: (e) => onchange(byName.get(e.target.value)) });
+  const pickEnd = (scan) => {
+    after = scan;
+    const earlier = previous(after);
+    before = earlier.find((x) => x.name === pinned) || earlier[0];
+    load();
+  };
+  const pin = async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      s.preferences = await post(`${X(target)}/preferences`, { baseline: pinned === before.name ? "" : before.name });
+      pinned = s.preferences.baseline;
+      draw();
+    } catch (error) { toast(error.message, "bad"); }
+    finally { button.disabled = false; }
+  };
+  const draw = () => {
+    const earlier = previous(after);
+    const interval = (days, label) => {
+      const scan = earlier.find((x) => Date.parse(x.at) <= Date.parse(after.at) - days * 864e5);
+      return h("button", { class: "link", disabled: !scan, tip: scan ? `From ${stamp(scan)}` : "No earlier scan covers this period",
+        onclick: () => { before = scan; load(); } }, label);
+    };
+    fill(controls, h("h2", null, "Compare scans"),
+      h("div", { class: "entry scan-pair" },
+        scanPicker("From", earlier, before, (x) => { before = x; load(); }), scanPicker("To", choices, after, pickEnd)),
+      h("div", { class: "tools" }, interval(7, "Week"), interval(30, "30 days"),
+        h("button", { class: "link", onclick: pin }, pinned === before.name ? "Unpin baseline" : "Pin baseline"),
+        pinned && pinned !== before.name && baselineEnd() ? h("button", { class: "link", onclick: () => {
+          const end = baselineEnd();
+          if (end) pickEnd(end);
+        } }, `Use baseline · ${day(byName.get(pinned).at)}`) : null),
+      [before, after].map((x) => {
+        const gaps = [...x.health.blind, ...(!x.kit ? ["Some checks did not finish"] : []), ...(x.left_out?.count ? [`${x.left_out.count} left out`] : [])];
+        return gaps.length ? h("p", { class: "warn" }, `${day(x.at)} · ${gaps.join(" · ")}`) : null;
+      }));
+  };
+  const load = async () => {
+    const request = ++turn;
+    draw();
+    fill(result, "Comparing saved scans…");
+    try {
+      const answer = await get(`${X(target)}/compare?before=${encodeURIComponent(before.name)}&after=${encodeURIComponent(after.name)}`);
+      if (request !== turn) return;
+      data = answer;
+      paint();
+    } catch (e) {
+      if (request === turn) fill(result, h("p", { class: "hot" }, e.message), h("button", { class: "link", onclick: load }, "Try again"));
+    }
+  };
+  const status = (row) => {
+    const current = row.review?.status || "";
+    const save = async (e) => {
+      const input = e.target, pair = data;
+      input.disabled = true;
+      try {
+        row.review = await post(`${X(target)}/reviews`, { before: pair.before, after: pair.after, key: row.key, status: input.value });
+        if (pair === data && review) paint();
+        else input.title = row.review.actor;
+      } catch (error) {
+        input.value = row.review?.status || "";
+        toast(error.message, "bad");
+      } finally { input.disabled = false; }
+    };
+    return can("analyst") ? h("select", { "aria-label": `Review ${row.label}`, onchange: save, title: row.review?.actor },
+      REVIEWS.map(([key, label]) => h("option", { value: key, selected: current === key }, label))) :
+      h("span", { class: "soft" }, REVIEWS.find(([key]) => key === current)?.[1]);
+  };
+  const item = (row) => {
+    if (row.side === "visual") return h("div", { class: "stack" }, compare(row), h("p", null, row.summary), status(row));
+    const link = issueIds.has(row.id);
+    return h("div", { class: "row change" },
+      h(link ? "button" : "div", { class: "grow", onclick: link ? () => openIssue(row.id) : null },
+        h("div", { class: "soft" }, row.severity || KIND[row.kind]),
+        h("div", { class: link ? "link" : "host" }, row.label),
+        row.host ? h("div", { class: "host" }, row.host) : null,
+        row.side === "changed" ? h("div", { class: "host" }, row.before, " → ", row.after) : null, row.why ? h("small", { class: "warn" }, row.why) : null),
+      status(row));
+  };
+  const paint = () => {
+    const filtered = data.rows.filter((row) => {
+      if (review && (row.review?.status || "pending") !== review) return false;
+      if (importance === "high") return ["CRITICAL", "HIGH"].includes(row.severity) || row.kind === "defaced?";
+      if (importance === "pages") return row.side === "visual";
+      if (importance === "properties") return row.side === "changed";
+      return !importance || row.kind === importance;
+    });
+    const groups = SIDES.map(([key, label]) => [key, label, filtered.filter((r) => r.side === key)]);
+    const section = ([key, title, rows]) => {
+      if (!rows.length) return null;
+      const list = h("div", { class: key === "visual" ? "duo" : "rows" });
+      const more = h("button", { class: "link" });
+      let shown = 0;
+      const next = () => {
+        list.append(...rows.slice(shown, shown + 30).map(item));
+        shown += 30;
+        more.hidden = shown >= rows.length;
+        more.textContent = `Show more (${Math.max(0, rows.length - shown)} left)`;
+      };
+      more.addEventListener("click", next);
+      next();
+      return h("section", { class: "stack" }, h("h2", null, `${title} · ${rows.length}`), list, more);
+    };
+    const report = () => download(`${target}-changes.json`, JSON.stringify({
+      target, ...data, from: before.at, to: after.at, profile: after.profile, coverage: [before.health, after.health],
+      rows: filtered, importance, review, summary: Object.fromEntries(groups.map(([key, , rows]) => [key, rows.length])),
+    }, null, 2));
+    fill(result,
+      h("div", { class: "tools" },
+        choice("Importance", "importance", [["", "All changes"], ["high", "High or critical"], ["findings", "All exposures"], ["hosts", "Hosts"], ["ports", "Ports"], ["properties", "Changed properties"], ["pages", "Page changes"]],
+          importance, { onchange: (e) => { importance = e.target.value; paint(); } }),
+        choice("Review", "review", [["", "Any status"], ["pending", "Unreviewed"], ...REVIEWS.slice(1)], review,
+          { onchange: (e) => { review = e.target.value; paint(); } }),
+        h("button", { class: "link", onclick: report }, "Export comparison (JSON)")),
+      h("p", { class: "soft" }, groups.map(([, title, rows]) => `${rows.length} ${title.toLowerCase()}`).join(" · ")),
+      h("p", { class: "soft" }, "Only these two scans are compared. A missing host, port or exposure may still exist. Proven fixes refer to the later scan."),
+      data.missing_pictures ? h("p", { class: "warn" }, "Some pictures could not be read.") : null,
+      filtered.length ? [section(groups[4]), h("div", { class: "duo" }, groups.slice(0, 4).map(section))] : h("p", null, data.rows.length ? "No matching changes." : "No changes between these scans."));
+  };
+  load();
+  return h("div", { class: "wrap" }, controls, result, history);
 }
 
 function compare(v) {
   const box = h("div", { class: "compare", vars: { "--at": "50%" }, onpointerdown: () => box.classList.add("held") }, shot(v.before.src, "Before"), h("img", { class: "after", src: v.after.src, alt: "After" }),
     h("input", { type: "range", min: 0, max: 100, value: "50", "aria-label": "Compare before and after", oninput: (e) => box.style.setProperty("--at", `${e.target.value}%`) }), h("div", { class: "bar" }));
-  return h("article", { class: "stack" }, h("div", { class: "tools" }, h("h3", { class: "grow host cut" }, v.host), h("span", { tabindex: 0, class: v.kind === "changed" ? "soft" : "hot", tip: v.summary }, LOOKS[v.kind] || "Changed")), box);
+  return h("article", { class: "stack" }, h("div", { class: "tools" }, h("h3", { class: "grow host cut" }, v.host), h("span", { tabindex: 0, class: v.kind === "changed" ? "soft" : "hot", tip: v.summary }, LOOKS[v.kind] || "Changed")), v.before.src && v.after.src ? box : h("p", { class: "soft" }, "No pair of pictures available."));
 }
 
 // ---- report ----

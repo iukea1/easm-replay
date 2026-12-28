@@ -22,7 +22,7 @@ from psycopg.types.json import Jsonb
 
 from . import integrations, runs, targets
 from .inventory import audit
-from .recon import KitError, analyst, executive, family, intel, model, ranges, register, rules, scope, view
+from .recon import KitError, analyst, executive, family, intel, model, playbook, ranges, register, rules, scope, view
 
 RECORDS = ('family', 'cloud', 'assets', 'owners', 'tickets', 'rules', 'feed')
 MAX_SNAPSHOTS = 256  # runs in memory, of all tenants together
@@ -197,7 +197,7 @@ def _signature(conn, t, target, now, known):
         ' WHERE r.tenant=x.id AND r.target=%(target)s), '
         '(SELECT array[count(*), max(d.id)] FROM issue_decisions d WHERE d.tenant=x.id AND d.target=%(target)s), '
         '(SELECT json_object_agg(r.kind, r.version ORDER BY r.kind) FROM target_records r '
-        ' WHERE r.tenant=x.id AND r.target=%(target)s), '
+        " WHERE r.tenant=x.id AND r.target=%(target)s AND r.kind<>'workspace'), "
         '(SELECT json_object_agg(l.name, l.updated_at ORDER BY l.name) FROM public_lists l) '
         'FROM tenants x WHERE x.id=%(t)s', {'t': t, 'target': target}).fetchone()
     if not row:
@@ -210,7 +210,7 @@ def _signature(conn, t, target, now, known):
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def _runs(conn, t, target):
+def _runs(conn, t, target, selected=None):
     """The target's regular runs in the active projection, from memory where possible."""
     active = conn.execute('SELECT active_projection FROM tenants WHERE id=%s', (t,)).fetchone()
     if not active or active[0] is None:
@@ -218,7 +218,7 @@ def _runs(conn, t, target):
     ended = dict(conn.execute(
         "SELECT s.run, r.manifest->>'ended' FROM run_snapshots s JOIN scan_runs r ON r.tenant=s.tenant AND r.id=s.run AND r.purpose='scan' "
         'WHERE s.tenant=%s AND s.projection=%s AND s.target=%s ORDER BY s.at, s.run', (t, active[0], target)).fetchall())
-    names = list(ended)
+    names = [name for name in ended if selected is None or name in selected]
     found = {name: run for name in names if (run := _snapshots.get((t, active[0], name)))}
     missing = [name for name in names if name not in found]
     for start in range(0, len(missing), 10):  # not all of the text in memory at once
@@ -272,7 +272,7 @@ def _story(created):
 
 
 def _records(conn, t, target):
-    rows = conn.execute('SELECT kind, body FROM target_records WHERE tenant=%s AND target=%s', (t, target))
+    rows = conn.execute("SELECT kind, body FROM target_records WHERE tenant=%s AND target=%s AND kind<>'workspace'", (t, target))
     return dict(rows.fetchall())
 
 
@@ -352,17 +352,7 @@ def _kept(conn, t, target, signature, part):
     return (row[0] == signature, row[1]) if row else (False, None)
 
 
-def _build(connection, store, t, target, now):
-    """(Workspace, body of the State), freshly made and kept for the next one who asks."""
-    known = _known(connection, t)
-    with connection() as conn:
-        # Taken before reading: if something changes in between, the next one who asks builds again.
-        signature = _signature(conn, t, target, now, known)
-        ws, parts = _workspace(conn, store, t, target, now, known)
-    _complete(ws, parts)
-
-    lost = []
-
+def _pictures(connection, store, t, lost):
     def picture(run, file):
         if lost:  # when the store is down, every try takes long
             return None
@@ -374,7 +364,20 @@ def _build(connection, store, t, target, now):
             lost.append(file)
             return None
 
-    ws.picture = picture
+    return picture
+
+
+def _build(connection, store, t, target, now):
+    """(Workspace, body of the State), freshly made and kept for the next one who asks."""
+    known = _known(connection, t)
+    with connection() as conn:
+        # Taken before reading: if something changes in between, the next one who asks builds again.
+        signature = _signature(conn, t, target, now, known)
+        ws, parts = _workspace(conn, store, t, target, now, known)
+    _complete(ws, parts)
+
+    lost = []
+    ws.picture = _pictures(connection, store, t, lost)
     body = view.body(ws)
     if lost:  # everything else is right, so people see it, but the next one who asks tries again
         return ws, body
@@ -482,7 +485,7 @@ def _json(value):
 
 def change_record(conn, t, target, kind, change, actor, actor_id, action, detail):
     """Replace a record by what `change` makes of it, and return the new one. One change waits for another."""
-    if kind not in RECORDS:
+    if kind not in RECORDS and kind != 'workspace':
         raise ValueError(f'no record {kind!r}')
     with conn.transaction():
         _exists(conn, t, target)
@@ -516,15 +519,91 @@ def act(conn, t, target, issue_id, action, fields, actor, actor_id=None, now=Non
         _exists(conn, t, target)
         issue = _issue(conn, t, target, issue_id, now)
         fields = register.check_action(action, fields, now.date(), issue)
-        if action == 'reopen' and issue['status'] in view.UNRESOLVED:
-            return None
-        if action == 'close' and issue['evidence'] == 'fixed' and not issue['accepted_until']:
-            return None
-        decision, at = conn.execute(
-            'INSERT INTO issue_decisions(tenant, target, issue_id, action, fields, actor, actor_id) '
-            'VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING id, decided_at',
-            (t, target, issue_id, action, _json(fields), actor, actor_id)).fetchone()
-        audit(conn, t, 'issue_decided', {'target': target, 'issue': issue_id, 'name': issue['name'],
-                                         'action': action, 'fields': fields}, actor, actor_id)
+        if action == 'step':
+            guide = issue.get('playbook') or playbook.guide(issue, _ruleset(_records(conn, t, target).get('rules') or {}))
+            steps = guide['steps']
+            if fields['index'] >= len(steps) or steps[fields['index']] != fields['text']:
+                raise KitError('the checklist has changed. Refresh the issue and try again')
+        return _save_decision(conn, t, target, issue, action, fields, actor, actor_id)
+
+
+def _save_decision(conn, t, target, issue, action, fields, actor, actor_id):
+    issue_id = issue['id']
+    if action == 'reopen' and issue['status'] in view.UNRESOLVED:
+        return None
+    if action == 'close' and issue['evidence'] == 'fixed' and not issue['accepted_until']:
+        return None
+    decision, at = conn.execute(
+        'INSERT INTO issue_decisions(tenant, target, issue_id, action, fields, actor, actor_id) '
+        'VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING id, decided_at',
+        (t, target, issue_id, action, _json(fields), actor, actor_id)).fetchone()
+    audit(conn, t, 'issue_decided', {'target': target, 'issue': issue_id, 'name': issue['name'],
+                                     'action': action, 'fields': fields}, actor, actor_id)
     return {'id': decision, 'issue_id': issue_id, 'action': action, 'fields': fields, 'actor': actor,
             'at': view.iso(at)}
+
+
+def bulk(connection, store, t, target, ids, action, fields, actor, actor_id):
+    """Check the entire selection against one snapshot. Rebuilding after every decision would be quadratic."""
+    if action not in ('assign', 'accept') or not 1 <= len(ids) <= 200 or len(set(ids)) != len(ids):
+        raise KitError('choose up to 200 different issues to assign or accept')
+    now = _utc(None)
+    fresh(connection, store, t, target, now)
+    with connection() as conn:
+        _exists(conn, t, target)
+        signature = _signature(conn, t, target, now, _targets(conn, t))
+        current, shown = _kept(conn, t, target, signature, 'state')
+        if not current:
+            raise KitError('results changed. Refresh and review the selection')
+        issues = {i['id']: i for i in shown['issues']}
+        for key in ids:
+            issue = issues.get(key)
+            if not issue or issue['status'] not in view.UNRESOLVED:
+                raise KitError('choose only open issues')
+            clean = register.check_action(action, fields, now.date(), issue)
+            _save_decision(conn, t, target, issue, action, clean, actor, actor_id)
+
+
+def issue_history(connection, t, target, key):
+    """Reconstruct the uncapped history on demand, including ticket events for just this issue."""
+    now = _utc(None)
+    with connection() as conn:
+        _exists(conn, t, target)
+        about = _targets(conn, t)[target]
+        current = _story(about[-1])[0] if about[2] else _public(conn, 'intel', intel.parse, intel.EMPTY)
+        _, _, records, found, decisions, checks, _ = _gathered(conn, t, target, now)
+        tickets = conn.execute(
+            "SELECT at, actor, action, detail->>'ticket' FROM audit_log WHERE tenant=%s "
+            "AND action IN ('ticket_opened','ticket_updated') AND detail->>'target'=%s AND detail->>'issue'=%s "
+            "ORDER BY at, id", (t, target, key)).fetchall()
+    versions = rules.versions(_ruleset(records.get('rules') or {}))
+    folded = register.fold(target, found, decisions, checks, now.date(), versions, full_history=key, current_intel=current)
+    if key not in folded['issues']:
+        raise LookupError('unknown issue')
+    events = folded['issues'][key]['history']
+    events.extend({'at': view.iso(at), 'actor': actor, 'event': event, 'detail': ticket}
+                  for at, actor, event, ticket in tickets)
+    return {'events': sorted(events, key=lambda e: e['at']), 'states': folded['states'][key]}
+
+
+def workspace_record(conn, t, target, section):
+    _exists(conn, t, target)
+    row = conn.execute("SELECT body->%s FROM target_records WHERE tenant=%s AND target=%s AND kind='workspace'",
+                       (section, t, target)).fetchone()
+    return (row and row[0]) or {}
+
+
+def comparison(connection, store, t, target, before, after):
+    with connection() as conn:
+        reviews = workspace_record(conn, t, target, 'reviews')
+        found = _runs(conn, t, target, {before, after} if before or after else None)
+    lost = []
+    compared = view.compare_runs(t, target, found, before, after, _pictures(connection, store, t, lost), _Signs(t))
+    if not compared:
+        return {'rows': []}
+    for row in compared['rows']:
+        key = [compared['before'], compared['after'], row['side'], row['kind'],
+               row.get('id') or row.get('url') or row['label']]
+        row['key'] = hashlib.sha256(json.dumps(key).encode()).hexdigest()
+        row['review'] = reviews.get(row['key'])
+    return {**compared, 'missing_pictures': bool(lost)}

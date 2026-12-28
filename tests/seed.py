@@ -327,6 +327,7 @@ def story(conn, store):
             ("raced", "close", -10 + 1 / 48, {"reason": "Done"}), ("accepted", "accept", -40, until),
             ("lapsed", "accept", -40, {**until, "until": f"{at(-20):%Y-%m-%d}"}),
             ("assigned", "assign", -39, {"owner": "Web team"}), ("assigned", "note", -38, {"text": "Two\nlines"}),
+            ("assigned", "step", -37, {"index": 0, "text": "A former instruction", "done": True}),
             ("worse", "accept", -37, until), ("unseen", "accept", -37, {"until": "soon"}), ("never-found", "note", -36, {"text": "Its rule is gone"})):
         insert(conn, "issue_decisions", {
             "tenant": SHAPES, "target": "everything", "issue_id": issue(name), "action": action, "fields": fields,
@@ -365,6 +366,7 @@ def records(conn):
                     issue("gone"): ticket("servicenow", "fixed", "https://seed-example.service-now.com"),
                     issue("lapsed"): ticket("demo", "accepted"),
                     issue("raced"): {"busy": {"at": at(-9).isoformat(), "by": "a worker that died"}}},
+        "workspace": {str(fixed("analyst")): {"views": {"Urgent": {"severity": "HIGH"}}}},
         "feed": {"splunk-000000000000": ["00000000000000000000"]},
     }
     for kind, body in bodies.items():

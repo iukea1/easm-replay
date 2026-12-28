@@ -61,6 +61,25 @@ class Action(Body):
     reason: Remark = None
     owner: Remark = None
     text: Remark = None
+    index: int | None = None
+    done: bool | None = None
+
+
+class Selection(Action):
+    issues: list[limited(200)]
+
+
+class Preference(Body):
+    name: limited(64) = ''
+    filters: dict[limited(20), limited(300)] | None = None
+    baseline: limited(200) | None = None
+
+
+class Review(Body):
+    before: limited(200)
+    after: limited(200)
+    key: limited(64)
+    status: limited(20)
 
 
 class Confirmation(Body):
@@ -226,7 +245,10 @@ def show_target(member: Viewer, target: Target, request: Request):
 
 @tenant_routes.get('/targets/{target}/state')
 def show_state(member: Viewer, target: Target, request: Request):
-    return _send(request, _state(request, member, target))
+    shown = _state(request, member, target)
+    with _inventory(request, member) as conn:
+        preferences = state.workspace_record(conn, member.tenant, target, str(member.user.id))
+    return _send(request, {**shown, 'preferences': preferences})
 
 
 @tenant_routes.get('/targets/{target}/affected')
@@ -297,9 +319,12 @@ def _issue(found, issue):
 
 @tenant_routes.post('/targets/{target}/issues/{issue}')
 def decide_issue(member: Analyst, target: Target, issue: Issue, body: Action, request: Request):
-    if body.action not in DECISIONS:
+    if body.action == 'step':
+        fields = {'index': body.index, 'text': body.text, 'done': body.done}
+    elif body.action not in DECISIONS:
         raise KitError('unknown action')
-    fields = {name: getattr(body, name) or '' for name in DECISIONS[body.action]}
+    else:
+        fields = {name: getattr(body, name) or '' for name in DECISIONS[body.action]}
     with _inventory(request, member) as conn:
         state.act(conn, member.tenant, target, issue, body.action, fields, *_who(member))
     # The same shape as in State, so that the page can swap it in.
@@ -635,3 +660,76 @@ def stop_scans(member: Analyst, request: Request, body: Where = Where()):
 def resume_scans(member: Admin, request: Request, body: Where = Where()):
     with _inventory(request, member) as conn:
         return {'stopped': targets.resume(conn, member.tenant, body.target, *_who(member))}
+
+
+@tenant_routes.get('/targets/{target}/issues/{issue}/history')
+def issue_history(member: Viewer, target: Target, issue: Issue, request: Request):
+    return _found(state.issue_history, _scoped(request, member), member.tenant, target, issue)
+
+
+@tenant_routes.post('/targets/{target}/triage')
+def triage(member: Analyst, target: Target, body: Selection, request: Request):
+    fields = {key: getattr(body, key) or '' for key in DECISIONS.get(body.action, ())}
+    _found(state.bulk, _scoped(request, member), request.app.state.store, member.tenant, target,
+           body.issues, body.action, fields, *_who(member))
+    return {'updated': len(body.issues)}
+
+
+@tenant_routes.post('/targets/{target}/preferences')
+def preference(member: Viewer, target: Target, body: Preference, request: Request):
+    person = str(member.user.id)
+    if body.baseline and not any(s['name'] == body.baseline for s in _state(request, member, target)['scans']):
+        raise KitError('choose a finished scan of this target')
+
+    def change(record):
+        own = record.setdefault(person, {})
+        if body.baseline is not None:
+            own['baseline'] = body.baseline
+        else:
+            name = body.name.strip()
+            if not name:
+                raise KitError('name the saved view')
+            views = own.setdefault('views', {})
+            if body.filters is None:
+                views.pop(name, None)
+            else:
+                if set(body.filters) - {'filter', 'owner', 'severity', 'tag', 'age', 'due', 'query', 'layout', 'group'}:
+                    raise KitError('unknown filter')
+                views[name] = body.filters
+                if len(views) > 30:
+                    raise KitError('remove an older view first. You can save 30 per target')
+        return record
+
+    return _record(request, member, target, 'workspace', 'preferences_changed', {}, change)[person]
+
+
+def _comparison(request, member, target, before, after):
+    return _found(state.comparison, _scoped(request, member), request.app.state.store,
+                  member.tenant, target, before, after)
+
+
+@tenant_routes.get('/targets/{target}/compare')
+def compare(member: Viewer, target: Target, request: Request, before: Annotated[str, Query(max_length=200)] = '',
+            after: Annotated[str, Query(max_length=200)] = ''):
+    return _send(request, _comparison(request, member, target, before, after))
+
+
+@tenant_routes.post('/targets/{target}/reviews')
+def review(member: Analyst, target: Target, body: Review, request: Request):
+    if body.status not in ('', 'expected', 'reviewed', 'investigate') or not body.before or not body.after:
+        raise KitError('choose a review status and two scans')
+    compared = _comparison(request, member, target, body.before, body.after)
+    if not any(row['key'] == body.key for row in compared['rows']):
+        raise KitError('choose a change in this comparison')
+    entry = {'status': body.status, 'actor': member.user.email}
+
+    def change(record):
+        reviews = record.setdefault('reviews', {})
+        if body.status:
+            reviews[body.key] = entry
+        else:
+            reviews.pop(body.key, None)
+        return record
+
+    _record(request, member, target, 'workspace', 'change_reviewed', body.model_dump(), change)
+    return entry

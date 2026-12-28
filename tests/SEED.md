@@ -54,6 +54,7 @@ Tests count the rows of the first three, so leave them as they are.
 | A check in the second in which a scan starts | the check counts as later. The worker avoids it now, but older rows have it | ad19ba2 |
 | A source that did not answer | it is a blind spot | 4d176fe |
 | What a scan left out, answers "not ours" | one that is followed and keeps a host below it, one that is not followed | be18469 |
+| Shared work | A checked step from an older playbook and a personal view | `register._step`, `api.preference` |
 | `issue_decisions` | each action; accepted until later, until a day that is over, and before it got worse; closed while a scan ran; one that would be refused today; made first and stored last | `register.py`, `test_state.py` |
 | `target_records` | each kind; tickets in each system and state, and one that is still being opened | schema, `integrations.ticket` |
 | `integrations` | each kind. `seed-longest` has two ticket systems, which the table allows and `integrations.save` does not. Read them with `seed.KEY` as `EASM_SECRET_KEY` | schema, `integrations.py` |
