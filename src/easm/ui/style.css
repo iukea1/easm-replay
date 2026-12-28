@@ -493,3 +493,27 @@ input[type="file"] { width: 100%; font-size: 15px; font-weight: 440; margin-top:
 .pick-issues { max-height: 35dvh; overflow: auto; }
 .milestone { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
 @media (max-width: 500px) { .milestone { grid-template-columns: 1fr auto; } .milestone input:first-child { grid-column: 1/-1; } }
+.operations .tools select { width: auto; max-width: 100%; }
+.operations input[type="range"] { width: 100%; accent-color: var(--route); cursor: pointer; }
+.operations [aria-busy="true"] { opacity: .65; }
+.history-bars { height: 62px; display: flex; align-items: end; gap: 1px; overflow-x: auto; }
+.history-bars button { flex: 1 0 2px; padding: 0; height: var(--height); background: var(--sea1); }
+.history-bars button:is(:hover, [aria-current]) { background: var(--route); }
+.history-view { gap: 20px; }
+.history-view > .timeline-controls { gap: 8px; }
+.history-view .tools { gap: 8px 14px; }
+.history-view .bookmark-tools input { flex: 1 1 150px; min-width: 0; }
+.history-view .bookmark-tools select { max-width: min(100%, 260px); }
+.history-view summary { cursor: pointer; font-weight: 600; }
+.history-view details p { margin-top: 8px; }
+.history-view .row > span { font-size: 14px; }
+.history-view .row .link { text-align: left; }
+@media (max-width: 600px) {
+  .history-view, .history-view > .stack { gap: 14px; }
+  .history-view > .timeline-controls { gap: 6px; }
+  .history-view .history-bars { height: 40px; }
+  .history-view .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .history-view .stat b { font-size: 34px; }
+  .history-view .row .grow { flex-basis: 100%; }
+  .history-view .row { gap: 6px 12px; }
+}

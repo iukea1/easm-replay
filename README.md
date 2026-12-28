@@ -65,6 +65,12 @@ In **Inbox**, create a shared watch for returning critical issues, overdue fixes
 
 Choose two scans with the same profile in *Changes*, or pin a baseline for next time. Mark individual changes as expected, reviewed or worth investigating and export the filtered comparison.
 
+## Explore the estate on a recorded day
+
+**What did we know on launch day?** Open [Time Machine](docs/analyst.md#explore-a-target-in-time-machine) on a target. Pick a day on the activity chart, press *Play* to move forward, or bookmark a milestone. Search the inventory and issues as they stood that day.
+
+Switch from *What we knew then* to *What we know now* to see how today’s ownership and intelligence change priorities for the same evidence. Both views use the active replay and current scoring rules. Earlier days omit historical EPSS values, so scores are estimates.
+
 ## One page for the board
 
 **Are we exposed right now? What needs a decision from me?** The Executive view answers eight questions like these in plain sentences, over all your targets and suppliers. Press a number to see what is behind it, or drag the time line and the whole page shows that day.
@@ -94,6 +100,12 @@ A scan marks an issue fixed only when the same module looks at the same place ag
 Open an issue’s *View history* to see who did what, which checks ran and when the problem came back. Once the fix is verified, choose *Download proof of fix* to keep the evidence with the ticket.
 
 **Did the scan find everything you expected?** In [Coverage](docs/analyst.md#measure-coverage), compare saved results with an independent DNS, cloud or CMDB inventory. See which hosts the scan found on its own, which it started with and which it missed. Importing the list leaves scan permissions unchanged.
+
+## Did the fix last?
+
+[Fix durability](docs/analyst.md#measure-fix-durability) shows how many verified fixes held for **30, 60 and 90 days**. Each percentage comes with the counts behind it. Fixes that are too recent or lack follow-up appear separately.
+
+Start with the issues that returned most often. Open one to read its history, or look for the same problem across teams and locations. The average time to return measures when the problem was observed again.
 
 ## And there is more
 
@@ -156,7 +168,7 @@ See [Testing](docs/testing.md) for prerequisites, cleanup and the optional pre-p
 | Read this | To find out |
 |---|---|
 | [Setup](docs/setup.md) | How to install, configure, operate, upgrade and develop it |
-| [Analyst guide](docs/analyst.md) | How to prioritize issues, compare scans, track verified fixes and set up watches |
+| [Analyst guide](docs/analyst.md) | How to prioritize issues, compare scans, explore Time Machine, measure fix durability and set up watches |
 | [Replayable pipeline](docs/replayable-pipeline.md) | Why evidence and interpretation are kept apart, and where this is going |
 | [Scanning](docs/scanning.md) | Who may scan what, how a scan runs, what ends it |
 | [Ownership accuracy](docs/ownership-accuracy.md) | How to measure the automatic "is this yours?" answers, and what the numbers can't tell |

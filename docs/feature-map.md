@@ -101,6 +101,8 @@ Status, "new" and open counts are worked out when read. Promotion has to stop if
 | Checklist and proof | Steps are shared decisions. A return starts a fresh checklist. History draws on observations, checks, decisions and tickets. Downloadable proof requires a verified fix, even if every step is ticked. |
 | Changes | A pinned baseline is personal. Review labels are shared for a particular pair of finished scans with the same profile. |
 | Campaigns | The team sets an owner, a due date and milestones. Progress counts only verified fixes, so a return can reopen a campaign. The customer's fix deadlines apply independently to individual issues. |
+| [Time Machine](analyst.md#explore-a-target-in-time-machine) | Rebuilds a target through the selected UTC day from finished scans, checks, issue decisions and ownership audit entries. Bookmarks are personal. Both interpretations use the active projection and current scoring code. |
+| [Fix durability](analyst.md#measure-fix-durability) | Tracks each verified fix through subsequent conclusive observations. Separates missing follow-up from immature fixes and groups repeated issues by name across teams and locations. |
 | Coverage | A reference inventory lets analysts compare expected assets with what a scan discovered or was given. Importing the list grants no scan permission. |
 | Inbox | The worker evaluates shared watches against saved results, including overdue work and gaps in scan coverage. Read status is personal. Administrators can also send summaries to Slack for real targets. |
 
