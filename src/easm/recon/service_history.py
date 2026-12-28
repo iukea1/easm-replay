@@ -1,9 +1,10 @@
 """What became of each service (host and port), and what changed on it: told anew from the saved scans.
 
-A service that a scan does not show may be gone, or the scan could not see it. Two kinds of scan tell the two apart: one of
-the same profile that looked there, with the modules that found the service before, and one of any profile that found no
-address for the name. Everything else is "unseen". Once such a scan has called a service gone, only a scan that shows it
-again takes that back: the others know nothing better.
+A service that a scan does not show may be gone, or the scan could not see it: `_Story._verdict` has the rules. Once a scan
+has called a service gone, only one that shows it again takes that back: the others know nothing better.
+
+BBOT alone never proves that a name was removed. When a DNS server fails, it writes nothing down, and the name has no
+address or is missing. So there has to be a second witness, dnsx, which asks again after BBOT: see `_Scan.removed`.
 """
 from functools import cached_property
 from typing import NamedTuple
@@ -11,13 +12,14 @@ from typing import NamedTuple
 from . import cloud, model, view
 from .health import broke
 from .register import ALWAYS_ON
+from .scope import registrable
 
 MOST_CHANGES = 20  # of one service
 HERE, UNSEEN, GONE = "here", "unseen", "gone"
 STARTS = ("SEED", "confirmed")  # what a scan is told to look at, by a permission or a person's answer
 # BBOT names the record of DNS as if it were a module.
 RECORDS = frozenset("A AAAA CNAME MX NS SOA TXT SRV PTR host".split())
-DNS_ERRORS = frozenset(("a-error", "aaaa-error"))  # BBOT's tags for a name whose addresses it could not ask for
+TIMED_OUT = frozenset(("a-error", "aaaa-error"))  # BBOT's tags for some of the lookups that failed, by far not for all
 NO_RECORD = "No record of what found it"
 
 
@@ -62,6 +64,7 @@ class _Scan:
             for row in found.values():
                 self.rows.setdefault((row["host"], row["port"]), []).append(row)
         self.places = self.rows.keys() | self.software.keys()
+        self._by_domain = {}  # domain -> its names in this scan
         self.services = self.places | {(row["host"], row["port"]) for row in self.snap.findings}
 
     def found_by(self, key):
@@ -130,21 +133,31 @@ class _Scan:
     def _answering(self):
         return {host for host, _ in self.services}
 
-    @cached_property
-    def _resolves(self):
-        """Whether DNS worked: the scan has an address for some name."""
-        return any(map(_has_address, self.snap.hosts.values())) and not self.gap({"dnsresolve"})
+    def without_address(self, name):
+        """The scan has the name, but BBOT found no address for it, and nothing answered there."""
+        return name in self.snap.hosts and not _has_address(self.snap.hosts[name]) and name not in self._answering
 
-    def _bare(self, host):
-        """The scan has the name, but no address for it."""
-        return host in self.snap.hosts and not _has_address(self.snap.hosts[host]) and host not in self._answering
+    def reached(self, name):
+        return name in self.hosts and not self.without_address(name)
 
-    def unanswered(self, host):
-        return self._bare(host) and not DNS_ERRORS.isdisjoint(self.snap.hosts[host]["tags"])
+    def removed(self, name):
+        """Whether the name has no address any more, as BBOT and dnsx say, and dnsx got answers for others like it.
 
-    def without_address(self, host):
-        """The scan asked for the addresses of the name, and there are none. So nothing can answer there."""
-        return self._bare(host) and self._resolves and not self.unanswered(host) and not self.run.left_out.by(host)
+        dnsx is only asked for names that BBOT still has, so one that is missing from the scan is never proven removed."""
+        return (self.snap.lookups.get(name) is False and self.without_address(name)
+                and TIMED_OUT.isdisjoint(self.snap.hosts[name]["tags"]) and not self.run.left_out.by(name)
+                and not self.gap({"dnsresolve", "dnsx"}) and self._answers(registrable(name), name))
+
+    def _answers(self, domain, name):
+        """Whether dnsx found an address for another name of the domain, or for any name if the scan has no other there."""
+        if domain not in self._by_domain:
+            names = self.snap.hosts.keys() | self.snap.lookups.keys()
+            self._by_domain[domain] = {n for n in names if domain and (n == domain or n.endswith(f".{domain}"))}
+        return any(map(self.snap.lookups.get, self._by_domain[domain] - {name} or self.snap.lookups))
+
+
+def _no_answer(name):
+    return f"DNS gave no answer for {name}"
 
 
 def _not_from(name):
@@ -202,21 +215,14 @@ class _Story:
     # Here or not
 
     def _judge(self, scan, at, profile):
-        mine, day = self.holders.setdefault(profile, set()), at[:10]
+        mine = self.holders.setdefault(profile, set())
         for key in self.last.keys() - scan.services:
             if self.missing.get(key, (HERE, ""))[0] == GONE:
                 continue
-            if key in self.shown and scan.without_address(key[0]):
-                why = f"The {profile} scan of {day} found no address for {key[0]}"
-            elif key not in mine:
-                continue  # each profile looks differently
-            elif blind := self._blind(key, scan):
-                self.missing[key] = UNSEEN, blind
-                continue
-            else:
-                why = f"Not in the {profile} scan of {day}"
-            self.missing[key] = GONE, why
-            self._log(key, at, "service", HERE, GONE)
+            if verdict := self._verdict(key, scan, key in mine):
+                self.missing[key] = verdict
+                if verdict[0] == GONE:
+                    self._log(key, at, "service", HERE, GONE)
         for key in self.missing.keys() & scan.services:
             if self.missing.pop(key)[0] == GONE:
                 self._log(key, at, "service", GONE, HERE)
@@ -224,26 +230,44 @@ class _Story:
             held -= scan.services
         mine.update(scan.services)
 
-    def _blind(self, key, scan):
-        """Why the scan could not have seen the service, or "" if it would have."""
-        if scan.run.left_out.by(key[0]):
-            return "Left out as not yours"
+    def _verdict(self, key, scan, mine):
+        """("gone" or "unseen", why) for a service that the scan does not show, or None if it says nothing about it.
+        The first rule that fits counts. mine: whether a scan of the same profile was the last to see the service."""
+        host, which = key[0], f"{scan.snap.profile} scan of {scan.snap.at[:10]}"
+        if key in self.shown and scan.removed(host):
+            return GONE, f"The {which} found no address for {host}"
+        if not mine:
+            return None  # each profile looks differently
+        if scan.run.left_out.by(host):
+            return UNSEEN, "Left out as not yours"
         if key not in self.shown:
-            return "No scan has seen its port or website"
-        if scan.unanswered(key[0]):
-            return f"DNS gave no answer for {key[0]}"
+            return UNSEEN, "No scan has seen its port or website"
+        if scan.without_address(host):
+            return UNSEEN, _no_answer(host)
+        if why := scan.gap(self.shown[key].found_by(key)):
+            return UNSEEN, why
+        if host not in scan.hosts and (why := self._astray(key, scan)):
+            return UNSEEN, why  # nobody got to look at the ports of a host that nothing led to
+        return GONE, f"Not in the {which}"
+
+    def _astray(self, key, scan):
+        """Why the scan may have missed a host that it does not have, or "" if there is no way to it any more. That is
+        never so for a name: only its removal would show it, which has a rule of its own."""
         shown = self.shown[key]
-        why = scan.gap(shown.found_by(key))
-        if why or key[0] in scan.hosts:
-            return why
-        # Nobody got to look at the ports of a host that nothing led to.
-        paths = shown.paths(key)
-        names = [key[0], *(step["value"] for path in paths for step in path if step["type"] == "DNS_NAME")]
-        for name in names:
+        if not (paths := shown.paths(key)):
+            return NO_RECORD
+        own = [] if cloud._is_ip(key[0]) else [key[0]]
+        way = dict.fromkeys([*own, *(step["value"] for path in paths for step in path if step["type"] == "DNS_NAME")])
+        lost = [name for name in way if not scan.reached(name) and not scan.removed(name)]
+        for name in lost:
             # Its path may tell of what found it first, in an earlier scan, and not that it was a starting point since.
             if name not in scan.hosts and "seed" in shown.snap.hosts.get(name, {}).get("tags", ()):
                 return _not_from(name)
-        return next(filter(None, map(scan.astray, paths)), "") if paths else NO_RECORD
+        if nameless := next(filter(scan.without_address, lost), ""):
+            return _no_answer(nameless)
+        if why := next(filter(None, map(scan.astray, paths)), ""):
+            return why
+        return (f"The scan did not find {lost[0]}" if lost[0] else NO_RECORD) if lost else ""
 
     # What is different
 

@@ -77,8 +77,6 @@ def expected(reference, tenant, found, made):
     for asset in want["assets"]:
         asset["mine"] |= {"left_out": "", "held": ""}
         asset["listed"] = bool(asset["ports"]) or asset["host"] in ports
-        if asset["host"].startswith("forms."):  # its only service is gone, and the list leaves those out
-            asset["listed"] = False
     for row in want["scans"]:
         row["left_out"] = {"count": 0, "hosts": []}
     # The story's public lists are as old as the target.

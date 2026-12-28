@@ -55,7 +55,7 @@ Tests count the rows of the first three, so leave them as they are.
 | A source that did not answer | it is a blind spot | 4d176fe |
 | Certificates | ended, ending in 12 days, good for 80 days, signed by itself, shared by two services, with more names than are kept, of a host that isn't ours, of an IPv6 address; one place that did not answer, one whose certificate could not be described, and scans that kept none | `model._certificates`, `services._certificates` |
 | Aliases | in order, and in an order that nobody knows | `model._in_order` |
-| What the tools after BBOT know | a page that sends people to a login, its server, each kind of network, an old version of TLS | `scan/tools.py`, `model._add_tools` |
+| What the tools after BBOT know | a name that dnsx got no answer for, a page that sends people to a login, its server, each kind of network, an old version of TLS | `scan/tools.py`, `model._add_tools` |
 | What a scan left out, answers "not ours" | one that keeps a host below it, one that rejects a target listed in the permission | be18469 |
 | Operations | Reference DNS list, campaign with one unavailable issue, daily coverage watch and both bounds of fix deadlines | `operations.py`, `watches.py` |
 | Shared work | A checked step from an older playbook; a personal view of exposures, with one text per filter, and one of services, with lists | `register._step`, `api.preference` |

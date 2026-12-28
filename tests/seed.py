@@ -197,7 +197,7 @@ def new_facts():
             certificate("not-ours", -10, 80, "e"), {**certificate("www", -10, 80, "f"), "host": "2001:db8:ff::1"}],
         "silent": ["dangling.everything.example:443"],
         "tools": {
-            "names": names, "pages": [login],
+            "names": names, "unanswered": ["dangling.everything.example"], "pages": [login],
             "networks": {"203.0.113.10": {"kind": "waf", "name": "seed-waf"}, "198.51.100.7": {"kind": "cloud", "name": "seed-cloud"},
                          "2001:db8:c::1": {"kind": "cdn", "name": "seed-cdn"}, "198.51.100.8": {"kind": "cdn", "name": "seed-cdn"}},
             "web": [{"url": SITE, "host": www, "port": 443, "status": 302, "title": "", "server": "seed/1.0",
