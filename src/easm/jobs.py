@@ -29,7 +29,7 @@ PROFILES = {
                                 'Nothing loud or invasive.',
                  'intensity': 'standard', 'modules': 59, 'invasive': False},
     'full': {'description': 'Standard plus leaked secrets, DNS brute force, port scan and nuclei. '
-                            'An owner has to confirm it.',
+                            'It also reads the pages of websites. An owner has to confirm it.',
              'intensity': 'full', 'modules': 67, 'invasive': True},
 }
 ROLES = ('viewer', 'analyst', 'admin', 'owner')

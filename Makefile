@@ -96,7 +96,7 @@ collect: up ## BBOT scan of config/targets.txt -> evidence -> candidate projecti
 
 test-scanner: env ## Gate, scanner and checks against the real BBOT, without a network
 	$(COMPOSE) --profile worker build scanner
-	docker run --rm --platform linux/amd64 --network none -v "$(CURDIR)/src:/src:ro" -v "$(CURDIR)/tests:/tests:ro" \
+	docker run --rm --platform linux/amd64 --network none --dns 127.0.0.1 -v "$(CURDIR)/src:/src:ro" -v "$(CURDIR)/tests:/tests:ro" \
 	  -e PYTHONPATH=/src -w /tests --entrypoint python "$$($(COMPOSE) --profile worker config --images scanner)" -W ignore -m unittest discover -s /tests -p 'test_scan_*.py'
 
 lab: ## End to end: real scans of a throwaway lab in a network without a way out

@@ -70,12 +70,36 @@ def events(issue):
     return [(int(e['at'][8:10]), e['event']) for e in issue['history']]
 
 
+def late(event, module):
+    """The same event, from a tool that ran after BBOT."""
+    key = f"{event['type']}:{event['host']}"
+    return {**event, 'module': module, 'uuid': key, 'parent_chain': [key], 'discovery_path': [module]}
+
+
 PLACE = [dns('web.a.test'), port('web.a.test', 8081), site()]
 THERE, GONE, BLIND = (*PLACE, finding()), tuple(PLACE), ()
 QUIET = {'profile': 'passive', 'modules': ('crt',)}
 
 
 class GoneOrNot(unittest.TestCase):
+    def test_a_place_that_only_a_late_tool_found_proves_nothing(self):
+        """git never saw it, because httpx ran after BBOT. Then the issue is not fixed, whatever the site says."""
+        tools = {'modules': (*STANDARD, 'subfinder', 'httpx', 'naabu')}
+        host, open_port, page = late(dns('web.a.test'), 'subfinder'), late(port('web.a.test', 8081), 'naabu'), late(site(), 'httpx')
+        self.assertEqual(only(scan(1, *THERE), scan(2, host, open_port, page, **tools))['status'], 'unseen')
+        self.assertEqual(only(scan(1, *THERE), scan(2, *PLACE, page, **tools))['status'], 'fixed')
+        server = finding('nuclei', '', 'web.a.test', 8081)
+        known, full = scan(1, *PLACE, server, modules=FULL), {'modules': (*FULL, 'naabu', 'subfinder')}
+        self.assertEqual(only(known, scan(2, host, open_port, **full))['status'], 'unseen')
+        self.assertEqual(only(known, scan(2, *GONE, **full))['status'], 'fixed')
+
+    def test_our_certificate_check_does_look_there(self):
+        bad = model.finding('Expired', module='certificate', host='web.a.test', port=443)
+        page = late(site('https://web.a.test:443/'), 'httpx')
+        tools = {'modules': (*STANDARD, 'httpx', 'certificate')}
+        first = scan(1, *PLACE, page, kit={'findings': [bad], 'modules': ['certificate']}, **tools)
+        self.assertEqual(only(first, scan(2, *PLACE, page, kit={'findings': []}, **tools))['status'], 'fixed')
+
     CASES = [
         # the same place was probed by the same module, and it was gone
         (finding(), dict(events=PLACE), 'fixed'),

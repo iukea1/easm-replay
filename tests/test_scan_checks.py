@@ -301,6 +301,31 @@ class Checks(unittest.TestCase):
         assert checks.describe_certificate(own) is None  # anyone can sign that
         assert checks.describe_certificate(b"nonsense") is None
 
+    def test_the_facts_of_every_certificate_are_kept(self):
+        """Also of the good ones: the dates of a certificate that nobody wrote down are gone for good."""
+        async def connect(address, port, name):
+            if name.startswith("junk"):
+                return b"junk"
+            good = name.startswith("www")
+            return certificate(names=[name], issuer="Test CA" if good else "leaf", start=-30, days=60).public_bytes(
+                serialization.Encoding.DER)
+
+        snap = make_snapshot(ports=[("www.example.com", 443), ("own.example.com", 443), ("junk.example.com", 443)])
+        result = run(GOOD_MAIL, snapshot=snap, active=True, connect=connect)
+        own, www = result["tls"]
+        assert www.pop("sha256") != own.pop("sha256")
+        assert www == {
+            "host": "www.example.com", "port": 443, "issuer": "Test CA", "subject": "leaf", "names": ["www.example.com"],
+            "not_before": (NOW - dt.timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "not_after": (NOW + dt.timedelta(days=60)).strftime("%Y-%m-%dT%H:%M:%SZ"), "self_signed": False}  # fmt: skip
+        assert (own["host"], own["self_signed"]) == ("own.example.com", True)
+        assert run(GOOD_MAIL)["tls"] == []
+
+    def test_a_certificate_with_very_many_names(self):
+        names = [f"n{i}.example.com" for i in range(300)]
+        facts = checks.certificate_facts(certificate(names=names).public_bytes(serialization.Encoding.DER))
+        assert len(facts["names"]) == 100 and facts["more_names"] == 200
+
     def test_only_open_tls_ports_in_scope_are_visited(self):
         snap = make_snapshot(
             hosts={"www.example.com": ["2001:db8::1", "192.0.2.1"], "old.example.com": ["203.0.113.9"]},

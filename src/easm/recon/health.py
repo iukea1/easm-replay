@@ -31,11 +31,11 @@ BLIND = {
     'Subdomains from certificate logs may be missing': 'crt crt_db certspotter myssl',
     'Subdomains from public sources may be missing': (
         'anubisdb bevigil bufferoverrun builtwith c99 censys_dns chaos dnsdumpster fullhunt hackertarget leakix otilabs'
-        ' otx rapiddns securitytrails shodan_dns subdomaincenter subdomainradar trickest urlscan virustotal wayback'
+        ' otx rapiddns securitytrails shodan_dns subdomaincenter subdomainradar subfinder trickest urlscan virustotal wayback'
     ),
     'Subdomains found by guessing may be missing': 'dnsbrute dnsbrute_mutations dnscommonsrv',
-    'Websites may be missing': 'http',
-    'Open ports may be missing': 'portscan shodan_idb fingerprintx',
+    'Websites may be missing': 'http httpx',
+    'Open ports may be missing': 'portscan shodan_idb fingerprintx naabu',
     'Known vulnerabilities may be missing': 'nuclei',
     'Screenshots may be missing': 'gowitness',
     'Subdomain takeover risks may be missing': 'baddns baddns_direct baddns_zone',
@@ -48,6 +48,10 @@ BLIND = {
     'Mail security problems may be missing': 'email',
     'Lookalike domains may be missing': 'lookalike',
     'Certificate problems may be missing': 'certificate',
+    'Aliases of names may be missing': 'dnsx',
+    'Networks of addresses may be missing': 'cdncheck',
+    'Old TLS versions may be missing': 'tlsx',
+    'Pages of websites may be missing': 'katana',
 }
 PHRASES = {module: phrase for phrase, modules in BLIND.items() for module in modules.split()}
 ALL = '*'  # stands for every module, when nobody can say which ones worked

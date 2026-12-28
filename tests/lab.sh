@@ -440,6 +440,12 @@ lab_goes_on() {
     psql "SELECT path FROM evidence_objects WHERE tenant='$TENANT' AND run='$run'" >"$files/files.txt"
     expect "logs, results of our checks and screenshots are kept" sh -c \
         "grep -q '^console.log' '$files/files.txt' && grep -q '^scan.log' '$files/files.txt' && grep -q '^kit.json' '$files/files.txt' && grep -q '^gowitness/screenshots/' '$files/files.txt'"
+    compose exec -T "worker$(test "$TENANT" = labcorp || echo 2)" cat "/data/evidence/$(psql "SELECT object_key FROM evidence_objects
+        WHERE tenant='$TENANT' AND run='$run' AND path='kit.json'")" >"$files/kit.json"
+    expect "ProjectDiscovery's tools ran too" holds "$files/kit.json" \
+        "set(it['tools']['versions']) == {'dnsx', 'cdncheck', 'httpx', 'tlsx'} and not set(it['tools']['versions']) & set(it['failed'])"
+    expect "httpx names the server of each website" holds "$files/kit.json" \
+        "{'lab.test', 'dev.lab.test', 'staging.lab.test'} <= {w['host'] for w in it['tools']['web'] if 'SimpleHTTP' in w['server']}"
     shot="$(grep '^gowitness/screenshots/' "$files/files.txt" | head -1)"
     shot="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$shot")"
     api GET "$at/shots/$run/$shot" >"$files/shot"

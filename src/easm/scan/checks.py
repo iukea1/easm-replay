@@ -24,6 +24,7 @@ LOOKALIKE = "Lookalike domain "  # then the domain; also how a known finding is 
 TLS_AT_ONCE = 20
 TLS_SECONDS = 8
 MAX_PLACES = 1000
+MAX_NAMES = 100  # of one certificate, in the facts
 EXPIRY_DAYS = 21
 
 # Everyone at these providers gets the same nameservers or addresses, so sharing them proves nothing.
@@ -397,6 +398,29 @@ def describe_certificate(der):
     return {"org": org[0][:200] if org else "", "domains": domains[:50]}
 
 
+def certificate_facts(der):
+    """What the certificate says, good or bad, or None. Nobody can ask an old one again, so every scan keeps this."""
+    from cryptography import x509
+
+    def name(who):
+        found = [str(a.value) for kind in (x509.NameOID.COMMON_NAME, x509.NameOID.ORGANIZATION_NAME)
+                 for a in who.get_attributes_for_oid(kind)]
+        return _short(found[0] if found else who.rfc4514_string())
+
+    try:
+        cert = x509.load_der_x509_certificate(der)
+        names = sorted({_short(n.lower(), 253) for n in _names(cert)})
+        found = {
+            "issuer": name(cert.issuer), "subject": name(cert.subject), "names": names[:MAX_NAMES],
+            "not_before": f"{cert.not_valid_before_utc:%Y-%m-%dT%H:%M:%SZ}",
+            "not_after": f"{cert.not_valid_after_utc:%Y-%m-%dT%H:%M:%SZ}",
+            "self_signed": cert.issuer == cert.subject, "sha256": hashlib.sha256(der).hexdigest(),
+        }  # fmt: skip
+    except ValueError:
+        return None
+    return found | ({"more_names": len(names) - MAX_NAMES} if len(names) > MAX_NAMES else {})
+
+
 def judge_certificate(der, host, now):
     """[(name, severity, description)] for the certificate that `host` presents.
 
@@ -451,6 +475,8 @@ async def _certificate(job):
                 return
         if about := describe_certificate(der):
             job.certificates.append({"host": host, **about})
+        if facts := certificate_facts(der):
+            job.tls.append({"host": host, "port": port, **facts})
         for name, severity, text in problems:
             job.add(
                 "certificate", name, severity, "CONFIRMED", host, text,
@@ -471,7 +497,7 @@ class _Job:
         self.scope, self.snapshot, self.now, self.known = scope, snapshot, now, known
         self._lookup, self.connect = lookup, connect
         self._excluded = _bbot_target(scope) if scope.excluded else None
-        self.findings, self.silent, self.certificates = [], set(), []
+        self.findings, self.silent, self.certificates, self.tls = [], set(), [], []
         self._may_continue = may_continue
         self.stopped = asyncio.get_running_loop().create_future()  # the reason, once there is one
 
@@ -502,7 +528,7 @@ class _Job:
 
 def run(scope, snapshot, active, *, known=None, may_continue=None, lookup=None, connect=None, now=None):
     """{"findings": [...], "failed": {check: reason}, "ran": [checks], "silent": ["host:port"],
-    "certificates": [{host, org, domains}]}.
+    "certificates": [{host, org, domains}], "tls": [{host, port, and the facts of its certificate}]}.
     Never raises, always ends.
 
     `failed` is for a check that broke, was stopped or learned too little. `silent` lists the
@@ -535,6 +561,7 @@ async def _run(names, scope, snapshot, lookup, *options):
     return {
         "findings": findings, "failed": failed, "ran": names, "silent": sorted(job.silent),
         "certificates": sorted(job.certificates, key=lambda c: c["host"]),
+        "tls": sorted(job.tls, key=lambda c: (c["host"], c["port"])),
     }  # fmt: skip
 
 
