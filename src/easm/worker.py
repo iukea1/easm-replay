@@ -28,8 +28,9 @@ from .scan import spool
 
 log = logging.getLogger('easm.worker')
 
-IDLE = 2  # seconds between looks at an empty queue
+IDLE = 0.5  # seconds between looks at an empty queue. One takes half a millisecond, and somebody waits for the scan
 BEAT = 1.5  # seconds between looks at a running scan. A stop reaches the scanner within two of them
+LOOK = 0.2  # seconds between looks for its answer, which cost the database nothing
 MEASURE = 10  # seconds between looks at how much a scan has written
 PICKUP = 180  # seconds the scanner gets to take a job; it restarts after each one
 SILENT = 300  # seconds without a sign of life before a scanner counts as dead. It gives one every 5
@@ -125,7 +126,7 @@ class Worker:
                     self.ending.wait(10)
                 except Exception:  # one customer's data must not end the work for all the others
                     log.exception('this turn of the worker broke')
-                    self.ending.wait(IDLE)
+                    self.ending.wait(4 * IDLE)
 
     def _turn(self, pool):
         self.chores(pool)
@@ -324,7 +325,9 @@ class Worker:
                 spool.write(folder / spool.ALIVE, '')
             elif answer or now > give_up:
                 raise Failed(why)
-            time.sleep(BEAT)
+            until = now + BEAT
+            while (left := until - time.monotonic()) > 0 and not spool.result(folder):
+                time.sleep(min(LOOK, left))
 
     def _alive(self, job):
         """Keep the lease while results are stored, on a connection of its own."""
