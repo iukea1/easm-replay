@@ -1,4 +1,5 @@
 """The table of services: written together with the State, and only where something changed."""
+import concurrent.futures
 import contextlib
 import csv
 import datetime as dt
@@ -184,9 +185,58 @@ class Saving(Case):
         self.no_store()
         with self.assertLogs(state.log, "WARNING"):
             state._build(lambda: contextlib.nullcontext(self.conn), self.store, self.t, "corp", NOW)
+            state._saved.kept.clear()  # as in a process that did not save these rows
             with self.builds() as made:
                 self.ready()
         self.assertEqual(made, ["corp"])
+
+    def test_one_unreadable_picture_does_not_build_for_every_request(self):
+        self.pictures()
+        self.no_store()
+        with self.assertLogs(state.log, "WARNING"), self.builds() as made:
+            for _ in range(10):
+                self.ready()
+            self.assertEqual(made, ["corp"])
+            self.record("assets", lambda r: {"www.corp.test": {"mine": "yes", "tags": ["shop"], "at": "2026-01-01"}})
+            self.ready()
+            self.ready()
+            self.assertEqual(made, ["corp"] * 2)  # what changed is built
+            self.state()
+            self.assertEqual(made, ["corp"] * 3)  # and the State tries the picture again
+            with mock.patch.object(state.time, "monotonic", return_value=state.time.monotonic() + state.SAVED_SECONDS + 1):
+                self.ready()
+            self.assertEqual(made, ["corp"] * 4)
+
+    def test_rows_that_another_process_saved_are_not_vouched_for(self):
+        self.pictures()
+        self.no_store()
+        with self.assertLogs(state.log, "WARNING"), self.builds() as made:
+            self.ready()
+            for rows in ([row("www.corp.test", 443, title="Old")], []):  # it began earlier, ended later and lost a picture too
+                services.save(self.conn, self.t, "corp", rows)
+                self.ready()
+                self.assertEqual(set(self.kept()), {"www.corp.test:443"})
+        self.assertEqual(made, ["corp"] * 3)
+
+    def test_a_long_save_does_not_fail_the_next_one(self):
+        rows, waits = [row("a.corp.test", 443)], {**db.TIMEOUTS, "lock_timeout": "100ms"}
+        first = db.connect(support.database()["app"], self.t)
+        self.addCleanup(first.close)
+        with db.pool(support.database()["app"], max_size=1) as pool, mock.patch.object(db, "TIMEOUTS", waits), \
+                concurrent.futures.ThreadPoolExecutor(1) as other:
+            def second():
+                with db.scope(pool, tenant=self.t) as conn:
+                    return services.save(conn, self.t, "corp", [{**rows[0], "title": "New"}])
+
+            with first.transaction():
+                services.save(first, self.t, "corp", rows)
+                saving = other.submit(second)
+                with self.assertRaises(concurrent.futures.TimeoutError):
+                    saving.result(0.5)  # it waits, for longer than others may
+            self.assertEqual(saving.result(10), 1)
+            with db.scope(pool, tenant=self.t) as conn:
+                self.assertEqual(conn.execute("SHOW lock_timeout").fetchone(), ("100ms",))
+        self.assertEqual(self.conn.execute("SELECT title FROM services WHERE tenant=%s", (self.t,)).fetchall(), [("New",)])
 
     def test_ready_builds_once_and_then_only_looks(self):
         self.scan(FIRST, host("www.corp.test", "corp.test"), site("www.corp.test"))
@@ -490,6 +540,13 @@ class Finding(Case):
         self.three({"tracked": True}, {"tracked": False}, {})
         self.check("tracked", ("yes", [A]), ("", [B, C]), (["yes", ""], [A, B, C]))
         self.assertEqual(self.groups("tracked"), [(None, 2, 0), ("yes", 1, 0)])
+
+    def test_ownership_that_nobody_judged_is_not_to_confirm(self):
+        self.keep(row("a.corp.test", 443, mine="unsure"), row("b.corp.test", 443, mine=""), row("c.corp.test", 443, mine="verified"))
+        self.check("mine", *((state, [f"{name}.corp.test:443"]) for state, name in (("unsure", "a"), ("", "b"), ("verified", "c"))))
+        self.assertIn((None, 1, 0), self.groups("mine"))
+        table = csv.DictReader(io.StringIO(exports.services_csv([row("b.corp.test", 443, mine="")]).removeprefix("\ufeff")))
+        self.assertEqual([line["ownership"] for line in table], [""])
 
     def test_dates(self):
         self.three({"first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-02-01T12:00:00Z"},

@@ -30,6 +30,7 @@ MAX_SNAPSHOTS = 256  # runs in memory, of all tenants together
 MAX_KIB = 300_000  # of JSON text in all of them
 MAX_ENTRIES = 300_000  # targets and blacklist entries of the permissions in memory
 MAX_SIGNS = 20_000  # signatures of screenshots, 2 KiB each
+SAVED_SECONDS = 60  # how long the services of a State with lost pictures count as up to date
 OVERVIEW_SECONDS = 5  # after that, `overview` shows the numbers it knows, marked as stale
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,8 @@ _snapshots = _Recent(MAX_SNAPSHOTS, MAX_KIB)
 # (tenant, grant, kind, tenant's limit or None) -> Scope. A grant never changes. Read-only for everybody
 _scopes = _Recent(10_000, MAX_ENTRIES, lambda allowed: 1 + len(allowed.targets) + len(allowed.blacklist))
 _signs = _Recent(MAX_SIGNS)  # (tenant, run, file) -> see visual.compare
+# (tenant, target) -> (signature, services.stamp, until when) of rows that this process saved without a State, see `ready`
+_saved = _Recent(1000)
 _lists = {}  # name of a public list -> (updated_at, parsed). The same for all tenants, and only these two
 _building = weakref.WeakValueDictionary()  # (tenant, target) -> the lock of those who build its State now
 _building_lock = threading.Lock()
@@ -395,10 +398,13 @@ def _build(connection, store, t, target, now):
         if lost:  # everything else is right, so people see it, but the next one who asks tries again
             # Another process may have saved a newer State meanwhile. It must not vouch for these rows.
             conn.execute("UPDATE target_states SET signature='' WHERE tenant=%s AND target=%s", (t, target))
+            stamp = services.stamp(conn, t, target)
         else:
             conn.execute('INSERT INTO target_states(tenant, target, signature, body) VALUES(%s,%s,%s,%s) '
                          'ON CONFLICT (tenant, target) DO UPDATE SET signature=excluded.signature, body=excluded.body, '
                          'built_at=now()', (t, target, signature, kept))
+    if lost:  # only now, when the rows are really there
+        _saved.put((t, target), (signature, stamp, time.monotonic() + SAVED_SECONDS))
     return ws, body
 
 
@@ -421,12 +427,19 @@ def fresh(connection, store, t, target, now=None):
 
 
 def ready(connection, store, t, target, now=None):
-    """Afterwards the table `services` is as fresh as the State. Doesn't read the State, which can be large."""
+    """Afterwards the table `services` is as fresh as the State. Doesn't read the State, which can be large.
+
+    The rows don't depend on what the pictures show. So those that were saved while one could not be read are good for
+    a while, as long as nobody else changed them, or every request would build the State again."""
     def current():
         known = _known(connection, t)
         with connection() as conn:
             row = conn.execute('SELECT signature FROM target_states WHERE tenant=%s AND target=%s', (t, target)).fetchone()
-            return bool(row) and row[0] == _signature(conn, t, target, now, known)
+            signature = _signature(conn, t, target, now, known)
+            if row and row[0] == signature:
+                return True
+            saved, stamp, until = _saved.get((t, target)) or (None, None, 0)
+            return saved == signature and time.monotonic() < until and services.stamp(conn, t, target) == stamp
 
     now = _utc(now)
     if current():
