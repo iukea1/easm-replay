@@ -33,6 +33,7 @@ PULSE = 5  # seconds between signs of life for the worker
 PATIENCE = 30  # seconds that a scan gets to end itself after a stop, on top of BBOT's own time
 UPTIME = 11  # Docker waits longer and longer before it restarts a container that ran for less than ten seconds
 IMAGE_HOME = Path("/root/.bbot")  # with the tools that are built into the image
+WRITTEN = {"sudo_askpass.py"}  # BBOT copies it here itself before each port scan
 
 
 def main():
@@ -63,7 +64,8 @@ def prepare_home(home, image=IMAGE_HOME):
     for name in ("tools", "lib", "temp"):
         (mine / name).mkdir(parents=True)
         for tool in (image / name).iterdir() if (image / name).is_dir() else ():
-            (mine / name / tool.name).symlink_to(tool)
+            if tool.name not in WRITTEN:
+                (mine / name / tool.name).symlink_to(tool)
     if (image / "cache").is_dir():
         shutil.copytree(image / "cache", mine / "cache")
 
