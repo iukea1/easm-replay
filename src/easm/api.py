@@ -70,9 +70,13 @@ class Selection(Action):
     issues: list[limited(200)]
 
 
+Value = limited(services.LONGEST)
+VIEW_SIZE = 10_000  # characters of one saved view
+
+
 class Preference(Body):
     name: limited(64) = ''
-    filters: dict[limited(20), limited(300)] | None = None
+    filters: dict[limited(20), Value | list[Value]] | None = None  # lists for services, single texts for exposures
     bookmark: limited(10) | None = None
     baseline: limited(200) | None = None
     read_through: int | None = None
@@ -314,6 +318,14 @@ def group_services(member: Viewer, target: Target, request: Request, by: str = '
     with _inventory(request, member) as conn:
         found = services.groups(conn, member.tenant, target, filters, by)
     return _send(request, {'groups': found})
+
+
+@tenant_routes.get('/targets/{target}/services/known')
+def known_services(member: Viewer, target: Target, request: Request):
+    """What there is to filter and group by, whatever is chosen."""
+    _ready(request, member, target)
+    with _inventory(request, member) as conn:
+        return services.known(conn, member.tenant, target)
 
 
 @tenant_routes.get('/targets/{target}/services.csv')
@@ -742,6 +754,11 @@ def triage(member: Analyst, target: Target, body: Selection, request: Request):
     return {'updated': len(body.issues)}
 
 
+def _of_services(view):
+    """Whether a saved view belongs to the list of services. Those of the exposures hold one text per filter."""
+    return any(isinstance(value, list) for value in view.values())
+
+
 @tenant_routes.post('/targets/{target}/preferences')
 def preference(member: Viewer, target: Target, body: Preference, request: Request):
     person = str(member.user.id)
@@ -776,6 +793,10 @@ def preference(member: Viewer, target: Target, body: Preference, request: Reques
                 if body.filters.keys() - services.FILTERS.keys() - {'filter', 'owner', 'severity', 'tag', 'age', 'due',
                                                                     'query', 'layout', 'group'}:
                     raise KitError('unknown filter')
+                if len(json.dumps(body.filters, ensure_ascii=False)) > VIEW_SIZE:
+                    raise KitError('the search and filters are too long to save')
+                if name in views and _of_services(views[name]) != _of_services(body.filters):
+                    raise KitError('a view of another page has this name already')
                 views[name] = body.filters
                 if len(views) > 30:
                     raise KitError('remove an older view first. You can save 30 per target')

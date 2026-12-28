@@ -9,13 +9,16 @@ import { companiesView } from "./companies.js";
 import { executiveView } from "./executive.js";
 import { issueCard } from "./issue.js";
 import { ExposureMap } from "./map.js";
-import { FALL, calm, land, move, refuse, underline } from "./motion.js";
+import { calm, land, refuse, underline } from "./motion.js";
 import { T, X, can, enter, link, onLeave, setRole } from "./place.js";
 import { active, liveSheet, scanDialog, stopSheet } from "./scan.js";
+import { screenshotsView } from "./assets.js";
+import { arrived } from "./search.js";
+import { servicesView } from "./services.js";
 import { ROLES, SECTIONS, settingsView } from "./settings.js";
 import { targetSheet } from "./targets.js";
-import { assetSheet, assetsView, changesView, exportLinks, reportView } from "./views.js";
-import { ago, counter, day, dialog, fill, h, hideTip, icon, plural, sheetHead, strip, toast } from "./ui.js";
+import { assetSheet, changesView, exportLinks, reportView } from "./views.js";
+import { ago, counter, day, dialog, fill, h, hideTip, icon, menu, plural, sheetHead, strip, toast } from "./ui.js";
 
 const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["timeline", "Time Machine"], ["coverage", "Coverage"], ["campaigns", "Campaigns"], ["durability", "Fix durability"], ["inbox", "Inbox"], ["report", "Report"]];
 const ALL = "~executive"; // the view over all targets, which lies left of the others
@@ -87,7 +90,8 @@ async function route() {
   const known = S.targets.find((t) => t.name === name);
   if (!known) return S.targets.length ? location.replace(link(S.targets[0].name, "map")) : welcome();
 
-  const changed = S.name !== name || S.view !== (view || "map") || S.section;
+  const changed = S.name !== name || S.view !== (view || "map") || S.section
+    || (view === "assets" && S.open !== (issue || null)); // the pictures have an address of their own
   const before = S.section === ALL ? -1 : VIEWS.findIndex(([v]) => v === S.view);
   S.section = null;
   S.view = VIEWS.some(([v]) => v === view) ? view : "map";
@@ -97,6 +101,7 @@ async function route() {
   S.open = issue || null;
   document.title = `${name} – ${S.tenant.name}`;
   if (S.name !== name) {
+    arrived(name);
     Object.assign(S, { name, state: null, options: defaults(), page: 0, selecting: false, job: null });
     back = null;
     waiting();
@@ -148,8 +153,10 @@ function render(quiet) {
   }
   if (S.view === "map") home();
   else {
-    const view = { timeline: timelineView, durability: durabilityView, assets: assetsView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
+    const view = { timeline: timelineView, durability: durabilityView, assets: S.open === "screenshots" ? screenshotsView : servicesView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
+    const at = quiet === true ? main.firstChild?.scrollTop : 0;
     fill(main, h("div", { class: `page${quiet === true ? " still" : ""}` }, view(S.state, { openIssue, scan, refresh })));
+    main.firstChild.scrollTop = at || 0;
   }
 }
 
@@ -293,34 +300,6 @@ function jobPill() {
   return h("div", { class: "job" }, h("span", { class: "pulse" }),
     h("button", { class: "link", onclick: openLive }, j.error ? "Stopping" : j.status === "queued" ? "Waiting to start" : j.kind === "verify" ? "Checking the fix" : ["Scanning", h("span", { class: "wide" }, " ", h("span", { id: "found" }, counter("job", total(j))), " found")]),
     can("analyst") && !j.error ? h("button", { class: "btn small bad", onclick: () => stopSheet(S.name, stop) }, "Stop") : null);
-}
-
-function menu(button, items, right) {
-  const box = h("div", { class: "menu" }, button);
-  button.setAttribute("aria-expanded", "false");
-  const open = () => box.querySelector(".pop:not([data-closing])");
-  const close = async () => {
-    const pop = open();
-    removeEventListener("pointerdown", outside);
-    removeEventListener("keydown", esc);
-    if (!pop) return;
-    button.setAttribute("aria-expanded", "false");
-    pop.dataset.closing = "";
-    await move(pop, [{ opacity: 1, translate: "0 0", scale: 1 }, { opacity: 0, translate: "0 -10px", scale: 0.95 }], 140, FALL, { fill: "forwards" });
-    pop.remove();
-    land(button, -2);
-  };
-  const outside = (e) => !box.contains(e.target) && close();
-  const esc = (e) => e.key === "Escape" && (close(), button.focus());
-  box.addEventListener("focusout", (e) => e.relatedTarget && !box.contains(e.relatedTarget) && close());
-  button.addEventListener("click", () => {
-    if (open()) return close();
-    button.setAttribute("aria-expanded", "true");
-    box.append(h("div", { class: `pop${right ? " right" : ""}`, onclick: (e) => e.target.closest("a, button") && close() }, items()));
-    addEventListener("pointerdown", outside);
-    addEventListener("keydown", esc);
-  });
-  return box;
 }
 
 // ---- home: the map, and what to fix first ----

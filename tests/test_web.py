@@ -50,6 +50,7 @@ ROUTES = {
     ("GET", TARGET + "/export/{file}"): ("viewer", None, 200),
     ("GET", TARGET + "/services"): ("viewer", None, 200),
     ("GET", TARGET + "/services/groups"): ("viewer", None, 200),
+    ("GET", TARGET + "/services/known"): ("viewer", None, 200),
     ("GET", TARGET + "/services.csv"): ("viewer", None, 200),
     ("GET", TARGET + "/services/{host}/{port}"): ("viewer", None, 200),
     ("GET", TARGET + "/shots/{run}/{file:path}"): ("viewer", None, 200),

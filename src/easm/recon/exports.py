@@ -118,6 +118,7 @@ def services_csv(rows):
                 **row,
                 "technologies": _software(row["tech"]),
                 "labels": row.get("labels", []),
+                "network": row["network"] and row["network"]["provider"],
                 "certificate_ends": row.get("tls_not_after"),
                 "certificate_issuer": row.get("tls_issuer"),
                 "ownership": row["mine"],

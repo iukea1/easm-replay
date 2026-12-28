@@ -106,6 +106,8 @@ RECORDS = {
     ("tenants", "characters that control a terminal"): r"name ~ '[\x01-\x1f]'",
     ("targets", "without a permission"): "NOT EXISTS (SELECT 1 FROM scan_grants g WHERE (g.tenant,g.target)=(x.tenant,x.id))",
     ("targets", "a name that two customers use"): "(SELECT count(*) FROM targets o WHERE o.id=x.id) > 1 AND NOT demo",
+    ("target_records", "a view of exposures"): "kind='workspace' AND body @? '$.*.views.* ? (@.severity.type() == \"string\")'",
+    ("target_records", "a view of services"): "kind='workspace' AND body @? 'strict $.*.views.* ? (@.tech.type() == \"array\")'",
     ("scan_grants", "expired"): "(body->'authorization'->>'expires')::date < now()::date",
     ("scan_grants", "replaced by a newer one"): "id < (SELECT max(id) FROM scan_grants g WHERE (g.tenant,g.target)=(x.tenant,x.target))",
     ("scan_grants", "one that can't be read"): "body='{}'",

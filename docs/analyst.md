@@ -6,13 +6,30 @@ Your saved views, Time Machine bookmarks, pinned baseline and read position in t
 
 ## Review asset ownership
 
-Open **Inbox** on a target to see unanswered ownership questions. Analysts and higher roles can open a host to see the evidence or choose **Review in Assets** for the full list. Marking notifications read leaves these questions open.
+Open **Inbox** on a target to see unanswered ownership questions. Analysts and higher roles can open a host to see the evidence or choose **Review in Assets**, which opens **Hosts to confirm** with the same hosts, also those without an open port. Marking notifications read leaves these questions open.
 
 For an owned target, a score of 70 out of 100 or higher verifies the asset automatically. Lower scores need a decision. The score summarizes evidence about the name and the server. It is not a measured probability. Supplier targets have separate permissions and do not enter this queue.
 
 - **Yes, ours** saves the answer for this target. Scan permissions still apply.
 - **Not ours** excludes the host from future scans and removes its findings from reports, including comparisons of saved scans. A scan already running may finish.
+- **Confirm all** in **Hosts to confirm** answers for all of them. It is only there if none of them runs on a vendor's server or is off limits.
 - **Assets → Not yours → Undo** restores the saved evidence to reports and lets the system assess the host again.
+
+## Find a service in Assets
+
+**Assets → Inventory** has one row for each service, which is a host and a port. Search, filter and group the rows, and save what you use often under **Views**. **Add filter → Tracked by you** finds what somebody added, tagged or answered for.
+
+Open a row to see its picture, all websites on the port, software, open issues, the evidence of ownership, tags, how the host was found and its other ports. An issue that belongs to the host and not to a port is listed apart. A tag or an answer is for the whole host. "No website seen" and "Not known" mean that no scan saw any. They don't mean that there is none.
+
+**Screenshots** shows the pictures of the services that fit the search and filters of the inventory.
+
+Below the list are the hosts that have no row in it or need a look as a whole. The search box looks in these too, the filters don't:
+
+- **Hosts to confirm** are those the scans can't show to be yours.
+- **Names without a port** have no open port or website that a scan has seen. An asset you just added is here until a scan finds a service on it.
+- **Not yours** holds the hosts somebody rejected, with **Undo**.
+- **Only in your cloud** are entries of your cloud accounts that no scan has seen.
+- **Could be shut down** are hosts that look unused, each with the reason.
 
 ## Make a personal queue
 

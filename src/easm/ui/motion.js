@@ -85,17 +85,3 @@ export function underline(key, el) {
       move(line, [{ transform: `translateX(${was.left - left}px) scaleX(${was.width / width})` }, { transform: "none" }], 340);
   });
 }
-
-// ---- things that stay in a grid slide to their new place, new ones come up ----
-
-export function rearrange(box, change) {
-  const before = new Map([...box.children].map((el) => [el, el.getBoundingClientRect()]));
-  change();
-  if (calm() || !box.isConnected) return;
-  [...box.children].forEach((el, n) => {
-    const a = before.get(el), b = el.getBoundingClientRect();
-    if (b.top > innerHeight) return;
-    if (!a) move(el, [{ opacity: 0, translate: "0 14px" }, { opacity: 1, translate: "0 0" }], 320, SETTLE, { delay: Math.min(n, 12) * 18, fill: "backwards" });
-    else if (Math.abs(a.left - b.left) + Math.abs(a.top - b.top) > 1) move(el, [{ translate: `${a.left - b.left}px ${a.top - b.top}px` }, { translate: "0 0" }], 380);
-  });
-}
