@@ -39,7 +39,7 @@ GRANTS = {
         "scan_stops": ADD | {"DELETE"},
         **dict.fromkeys(("target_records", "target_states", "scan_jobs"), KEEP),
         **dict.fromkeys(("scan_proofs", "visits"), KEEP),
-        **dict.fromkeys(("integrations", "schedules"), KEEP | {"DELETE"}),
+        **dict.fromkeys(("integrations", "schedules", "services"), KEEP | {"DELETE"}),
     },
     "easm_worker": {
         "tenants": {"SELECT", ("UPDATE", "active_projection")},
@@ -52,6 +52,7 @@ GRANTS = {
                          "issue_decisions", "integrations"), {"SELECT"}),
         "scan_proofs": {"SELECT", *(("UPDATE", column) for column in ("checked_at", "verified_at", "failed_at"))},
         "schedules": {"SELECT", "UPDATE"},
+        "services": KEEP | {"DELETE"},
     },
     "easm_auth": {
         "tenants": {("SELECT", "id"), ("SELECT", "name")},
@@ -157,6 +158,8 @@ class Isolation(unittest.TestCase):
             "INSERT INTO schedules(tenant, target, profile, every_hours, next_at, actor) "
             "VALUES(%(t)s, %(x)s, 'passive', 24, now() + interval '1 day', 'ann')",
             "INSERT INTO target_states(tenant, target, signature, body) VALUES(%(t)s, %(x)s, 's', '{}')",
+            "INSERT INTO services(tenant, target, host, port, domain, ownership, first_seen, last_seen, search, body) "
+            "VALUES(%(t)s, %(x)s, 'example.test', 443, 'example.test', 'unsure', now(), now(), 'example.test', '{}')",
         ):
             cls.admin.execute(query, {"t": t, "x": target, "g": grant})
         with tempfile.TemporaryDirectory() as root:

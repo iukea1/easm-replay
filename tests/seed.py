@@ -506,6 +506,42 @@ def journal(conn):
                                        "detail": detail})
 
 
+def service_table(conn):
+    """Rows of `services`, one for each `tls_state`, written by hand: the columns of each follow from its body."""
+    def row(host, port, tls_state, first, last, ips=(), tech=(), issues=(), body=(), **columns):
+        body = {"host": host, "port": port, "domain": "everything.example", "ips": list(ips), "network": None, "url": "",
+                "title": "", "status": None, "src": "", "sites": [], "tech": list(tech), "host_tech": [],
+                "issues": list(issues), "score": max((i["score"] for i in issues), default=0), "mine": "unsure",
+                "tags": [], "cloud": None, "first_seen": at(first).isoformat(), "last_seen": at(last).isoformat(),
+                "new": False, **dict(body)}
+        words = [host, body["url"], body["title"], *ips, *(f"{t['name']} {t['version']}" for t in tech), *body["tags"],
+                 *(i["title"] for i in issues)]
+        values = {
+            "tenant": SHAPES, "target": "everything", "host": host, "port": port, "domain": body["domain"],
+            "ips": list(ips), "title": body["title"], "status": body["status"], "network": body["network"],
+            "tls_state": tls_state, "tech": [t["name"].lower() for t in tech], "tags": body["tags"],
+            "ownership": body["mine"], "cloud": body["cloud"], "score": body["score"], "issues": len(issues),
+            "is_new": body["new"], "first_seen": at(first), "last_seen": at(last),
+            "search": " ".join(filter(None, words)).lower(), "body": Jsonb(body), **columns,
+        }  # not `insert`, which would make JSON of the lists
+        marks = ",".join("%s::inet[]" if name == "ips" else "%s" for name in values)
+        conn.execute(f"INSERT INTO services({','.join(values)}) VALUES({marks})", list(values.values()))
+
+    title = "Everything"
+    row("www.everything.example", 443, "read", -60, -10, ips=["203.0.113.10", "2001:db8:a::1"],
+        tech=[{"name": "Nginx", "version": "1.2.3"}],
+        issues=[{"id": issue("assigned"), "title": "Assigned", "severity": "CRITICAL", "score": 80}],
+        body={"url": SITE, "title": title, "status": 200, "network": "aws", "mine": "confirmed", "tags": ["Berlin"],
+              "cloud": "yours"},
+        cname=["edge.everything.example"], categories=["web-server"], labels=["login"], changed_at=at(-10),
+        tls_not_after=at(80), tls_issuer="Seed CA", tls_sha256="a" * 64, tls_self_signed=True)
+    # It did not answer this time, so the certificate is the one read before.
+    row("2001:db8:ff::1", 65535, "silent", -1, -1, ips=["2001:db8:ff::1"], body={"new": True},
+        tls_not_after=at(-1), tls_issuer="Seed CA", tls_sha256="b" * 64, tls_self_signed=False)
+    row("gone.everything.example", 1, "none", -60, -30, present=False, changed_at=at(-10))
+    row("lost.everything.example", 8443, "unknown", -10, -10)
+
+
 def settle(conn):
     """Everything that the program dated with now() happened at noon, so that every run gives the same rows."""
     for table, column in conn.execute(
@@ -539,6 +575,7 @@ def shapes(dsns, store):
         for target in ("everything", "supplier"):
             state.state(conn, store, SHAPES, target)
         conn.execute("UPDATE target_states SET signature='of an older version' WHERE tenant=%s AND target='supplier'", (SHAPES,))
+        service_table(conn)  # after the State, which may come to write this table too
         settle(conn)
 
 
