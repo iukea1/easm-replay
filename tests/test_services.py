@@ -4,16 +4,18 @@ import contextlib
 import csv
 import datetime as dt
 import io
+import json
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import psycopg
 import support
+from test_recon_services import certificate, page, software as detected
 from test_recon_view import host, problem, site
 from test_state import FIRST, ME, NOW, SECOND, SHOTS, Case, picture
 
-from easm import db, runs, services, state, targets
+from easm import db, replay, runs, services, state, targets
 from easm.recon import KitError, exports, technology, view
 
 
@@ -170,6 +172,51 @@ class Saving(Case):
         self.state()
         self.assertEqual(rows(), before)
 
+    def test_asset_details_survive_a_new_projection(self):
+        name, file = "www.corp.test", f"{SHOTS}/alternate.jpeg"
+        alternate = f"http://{name}:443/"
+        shot = picture(name, file)
+        shot["data_json"]["url"] = alternate
+        facts = {"modules": ["certificate"], "tls": [certificate()], "findings": [], "failed": {}}
+        image = (Path(view.__file__).parent / "demo_shots/booking.jpg").read_bytes()
+        self.scan(FIRST, host(name), site(name, "Before"))
+        self.scan(SECOND, host(name), site(name, "Sign in"), page(alternate, 443, 200, "Alternate"), shot,
+                  detected("http_server:2.4", f"https://{name}/"), detected("openssh"),
+                  files={file: image, "kit.json": json.dumps(facts).encode()})
+        self.record("assets", lambda r: {name: {"mine": "yes", "tags": ["Shop"], "hidden": ["public-site"],
+                                                 "at": "2026-01-01"}})
+        self.ready()
+        saved = services.one(self.conn, self.t, "corp", name, 443)
+        src = view.shot(self.t, "corp", SECOND, file)
+        self.assertEqual((saved["title"], saved["src"]), ("Sign in", src))
+        self.assertEqual([s["src"] for s in saved["sites"]], ["", src])
+        self.assertEqual(runs.read_file(self.conn, self.store, self.t, SECOND, file), image)
+        self.assertEqual(saved["tech"][0]["raw"], ["http_server"])
+        self.assertEqual(saved["host_tech"][0]["name"], "OpenSSH")
+        self.assertEqual(saved["labels"][0]["id"], "sign-in")
+        self.assertEqual(saved["hidden_labels"][0]["id"], "public-site")
+        self.assertEqual(saved["tls"]["names"], [name])
+        self.assertIn("title", [c["what"] for c in saved["changes"]])
+
+        with db.connect(support.database()["worker"], self.t) as conn:
+            projection = replay.start(conn, self.t)
+            replay.run(conn, self.store, self.t, projection)
+            replay.promote(conn, self.t, projection)
+        for table in ("services", "target_states"):
+            self.admin.execute(f"DELETE FROM {table} WHERE tenant=%s", (self.t,))
+        self.ready()
+        filters = {"tag": ["Shop"], "mine": ["confirmed"], "tech": ["apache"], "picture": ["yes"],
+                   "sha256": ["a" * 64], "tracked": ["yes"], "label": ["Sign-in"]}
+        self.assertEqual(services.search(self.conn, self.t, "corp", filters)["rows"], [saved])
+        self.assertEqual(services.changes(self.conn, self.t, "corp", filters)["total"], len(saved["changes"]))
+        self.assertEqual(services.groups(self.conn, self.t, "corp", {}, "label")[0]["value"], "Sign-in")
+        targets.create(self.conn, self.t, "second", "Second", "owned", *ME)
+        self.assertEqual(services.changes(self.conn, self.t, "second", {})["total"], 0)
+        other, conn = self.tenant()
+        self.assertIsNone(runs.read_file(conn, self.store, self.t, SECOND, file))
+        self.assertEqual(services.changes(conn, self.t, "corp", {})["total"], 0)
+        self.assertEqual(services.changes(self.admin, other, "corp", {})["total"], 0)
+
     def test_a_lost_picture_does_not_keep_the_rows_old(self):
         self.pictures()
         self.no_store()
@@ -298,7 +345,7 @@ class Saving(Case):
     def test_more_rows_than_one_batch(self):
         rows = [row(f"h{n}.corp.test", 443, ips=["192.0.2.1", "2001:db8::1"]) for n in range(5)]
         with mock.patch.object(services, "BATCH", 2):
-            self.assertEqual(services.save(self.conn, self.t, "corp", rows), 5)
+            self.assertEqual(services.save(self.conn, self.t, "corp", iter(rows)), 5)
             self.assertEqual(services.save(self.conn, self.t, "corp", rows), 0)
             self.assertEqual(services.save(self.conn, self.t, "corp", [{**rows[0], "title": "New"}, *rows[1:3]]), 3)
         self.assertEqual(set(self.kept()), {"h0.corp.test:443", "h1.corp.test:443", "h2.corp.test:443"})

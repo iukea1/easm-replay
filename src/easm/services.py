@@ -76,7 +76,7 @@ def save(conn, t, target, rows):
                 # Not the body alone: a new version of `columns` may read the same body differently.
                 f"WHERE ({', '.join(f'services.{name}' for name in values)}) IS DISTINCT FROM "
                 f"({', '.join(f'excluded.{name}' for name in values)})", (t, target, batch)).rowcount
-        kept = {(row["host"], row["port"]) for row in rows}
+        kept = {(row["host"], row["port"]) for row in made}
         gone = [(t, target, *key) for key in conn.execute(
             "SELECT host, port FROM services WHERE tenant=%s AND target=%s", (t, target)).fetchall() if key not in kept]
         if gone:

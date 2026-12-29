@@ -54,6 +54,7 @@ Tests count the rows of the first three, so leave them as they are.
 | A check in the second in which a scan starts | the check counts as later. The worker avoids it now, but older rows have it | ad19ba2 |
 | A source that did not answer | it is a blind spot | 4d176fe |
 | Certificates | ended, ending in 12 days, good for 80 days, signed by itself, shared by two services, with more names than are kept, of a host that isn't ours, of an IPv6 address; one place that did not answer, one whose certificate could not be described, and scans that kept none | `model._certificates`, `services._certificates` |
+| Screenshots | Only the secondary HTTP site on port 443 of `www.everything.example` has a picture. HTTPS remains the preferred site. | `recon.services.rows` |
 | Aliases | in order, and in an order that nobody knows | `model._in_order` |
 | What the tools after BBOT know | a name that dnsx got no answer for, a page that sends people to a login, its server, each kind of network, an old version of TLS | `scan/tools.py`, `model._add_tools` |
 | Services that a later scan did not show | `removed.everything.example:443` is gone: BBOT and dnsx found no address for its name, and dnsx found one for `www`. `missed.everything.example:443` is not seen: its name is missing, which proves nothing. The table `services` has their rows as the program made them, beside those written by hand | `service_history._verdict` |

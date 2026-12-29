@@ -335,6 +335,7 @@ def story(conn, store):
     web = event("URL", {"url": SITE, "http_title": "Everything"}, host="www.everything.example", port=443,
                 module="http", tags=["in-scope", "status-200"])
     www = host("www.everything.example", "203.0.113.10")
+    alternate, shot = "http://www.everything.example:443/", f"{runs.SHOTS}/alternate.jpeg"
     second, made = at(-10), {}
     # The second scan has the name of the one without an address, and lacks the name of the other.
     removed, missed = host("removed.everything.example", "203.0.113.12"), host("missed.everything.example", "203.0.113.13")
@@ -349,6 +350,9 @@ def story(conn, store):
     made["second"] = run(
         "standard", second, www, web, *map(problem, ("same-second", "accepted", "lapsed", "assigned", "closed", "raced")),
         problem("worse", severity="CRITICAL"), host("removed.everything.example"),
+        event("URL", {"url": alternate, "http_title": "Alternate"}, host=www["host"], port=443,
+              module="http", tags=["in-scope", "status-200"]),
+        event("WEBSCREENSHOT", {"url": alternate, "path": shot}, host=www["host"], module="gowitness"),
         host("lost.everything.example", "2001:db8:a::1"), host("elsewhere.everything.example", "2001:db8:b::1"),
         host("cdn.everything.example", "2001:db8:c::1"), host("partner.everything.example", "eu.supplier.example", "198.51.100.7"),
         host("dangling.everything.example", "gone-1.eu-central-1.elb.amazonaws.com"),
@@ -361,6 +365,7 @@ def story(conn, store):
         **{"kit.json": json.dumps(new_facts()), "scan.log": log("bbot.modules.wayback", 'Query "everything.example" failed (no response)'),
            runs.LEFT_OUT: json.dumps({"excluded": [{"host": "not-ours.everything.example",
                                                     "keeps": ["kept.not-ours.everything.example"]}], "held": []}),
+           shot: (Path(model.__file__).parent / "demo_shots/booking.jpg").read_bytes(),
            f"{runs.SHOTS}/page.png": "not a picture"})  # fmt: skip
     made["cut"] = run("passive", at(-5), **{"output.json": json.dumps(www) + '\n{"type": "DNS_NA'})
     made["empty"] = run("full", at(-4), manifest={"error": "BBOT ended with 1"}, **{"output.json": "", "error.log": None})
