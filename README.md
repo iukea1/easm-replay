@@ -14,7 +14,7 @@
   <a href="#documentation">Docs</a>
 </p>
 
-![Experimental Exposure view with a 3D priority map, ranked issues and scan timeline](docs/images/experimental-exposure.png)
+![Rotating the experimental 3D Exposure map beside the ranked issues and scan timeline](docs/images/gifs/experimental-exposure.gif)
 
 The screenshots and recordings use a made-up company in the real app. Some recordings are sped up. The classic interface opens by default.
 
@@ -70,7 +70,7 @@ In **Inbox**, create a shared watch for returning critical issues, overdue fixes
 
 ![Scrolling the service inventory, filtering to login pages, opening one and viewing their screenshots](docs/images/gifs/assets.gif)
 
-![Assets in the experimental sidebar layout with service screenshots, labels, certificates and technologies](docs/images/experimental-assets.png)
+![Opening an Assets service, scrolling through its certificate and technologies, then viewing the screenshot gallery](docs/images/gifs/experimental-assets.gif)
 
 Open **History** to see when services appeared, changed or disappeared. **Not seen** means the scan could not confirm removal. If you are upgrading an older installation, [switch each customer to the certificate inventory](docs/setup.md#upgrading-to-the-inventory-with-certificates-140) under **Settings → Inventory**.
 
