@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/images/gifs/hype.gif" alt="A 44-second tour of easm-replay: the exposure map, the worst issue first, a CVE search, every service with its picture, before and after, one page for the board, replay and dark mode" width="100%">
-</p>
-
 <h1 align="center">easm-replay</h1>
 
 <p align="center">
@@ -11,13 +7,16 @@
 
 <p align="center">
   <a href="#run-it-in-a-few-minutes"><b>Run it</b></a> ·
+  <a href="#try-the-3d-map">Try 3D</a> ·
   <a href="#fix-the-worst-first">See it work</a> ·
   <a href="#scan-your-own-domains">Scan your domains</a> ·
   <a href="#know-before-you-rely-on-it">Known limits</a> ·
   <a href="#documentation">Docs</a>
 </p>
 
-Every recording on this page shows the real app or its real output, with a made-up company. Some are sped up. You can have the same one on your screen in a few minutes.
+![Experimental Exposure view with a 3D priority map, ranked issues and scan timeline](docs/images/experimental-exposure.png)
+
+The screenshots and recordings use a made-up company in the real app. Some recordings are sped up. The classic interface opens by default.
 
 ## Run it in a few minutes
 
@@ -31,7 +30,21 @@ docker compose run --rm admin invite northwind you@example.com       # prints th
 
 Open the link, create your account, and press the issue at the top of **Fix first**. Port taken, on a Mac, or ready for real domains? See [docs/setup.md](docs/setup.md).
 
+## Try the 3D map
+
+Open your account menu and choose **Try experimental interface**. Select **Exposure** in the sidebar. Each peak represents an issue. The higher the peak, the higher its priority.
+
+- Drag to rotate, Shift-drag to pan, or scroll to zoom. Select a peak to open its issue. The map shows up to 48 peaks and includes the issue you select from the list.
+- Press **Play** or drag the timeline to see what each scan discovered for the first time. The counts come from that scan. Issue scores and status are current. Use **Time Machine** for historical status or **Now** to return to the current queue.
+- Choose **Flat map** to keep the sidebar and timeline without 3D. The flat map also takes over if WebGL is unavailable.
+
+Choose **Return to classic interface** in the account menu to switch back. This browser remembers your choice separately for each account.
+
 ## Fix the worst first
+
+<p align="center">
+  <img src="docs/images/gifs/hype.gif" alt="A 44-second tour of easm-replay: the exposure map, the worst issue first, a CVE search, every service with its picture, before and after, one page for the board, replay and dark mode" width="100%">
+</p>
 
 **One press, and the map draws the way an attacker would take.** Then you get the steps to close it.
 
@@ -56,6 +69,12 @@ In **Inbox**, create a shared watch for returning critical issues, overdue fixes
 **Every service in one table, with its picture, network, certificate and software.** Spot the forgotten trade fair page, the login nobody remembers and the server that is in none of your clouds. Then confirm it, tag it or shut it down.
 
 ![Scrolling the service inventory, filtering to login pages, opening one and viewing their screenshots](docs/images/gifs/assets.gif)
+
+![Assets in the experimental sidebar layout with service screenshots, labels, certificates and technologies](docs/images/experimental-assets.png)
+
+Open **History** to see when services appeared, changed or disappeared. **Not seen** means the scan could not confirm removal. If you are upgrading an older installation, [switch each customer to the certificate inventory](docs/setup.md#upgrading-to-the-inventory-with-certificates-140) under **Settings → Inventory**.
+
+**Using the data outside the app?** The [Assets API guide](docs/assets-api.md) shows how to page through hosts and services, discover filters, retrieve screenshots and certificates, and include ownership and other ports in service details. It uses your existing session and customer permissions.
 
 ## Catch what changed
 
@@ -173,6 +192,7 @@ See [Testing](docs/testing.md) for prerequisites, cleanup and the optional pre-p
 | [Scanning](docs/scanning.md) | Who may scan what, how a scan runs, what ends it |
 | [Ownership accuracy](docs/ownership-accuracy.md) | How to measure the automatic "is this yours?" answers, and what the numbers can't tell |
 | [Your first real scan](docs/first-real-scan.md) | How to scan a domain you own and count what was missed |
+| [Assets API](docs/assets-api.md) | HTTP examples for service inventory, host sections, history and ownership |
 | [Accounts and isolation](docs/accounts-and-isolation.md) | Roles, sessions, the API, and what isolation does not cover |
 | [Architecture](docs/architecture.md) | The intended production design and the data model |
 | [Feature map](docs/feature-map.md) | What came from recon-recursion, and what had to change |
