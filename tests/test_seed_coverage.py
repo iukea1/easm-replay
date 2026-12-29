@@ -173,6 +173,9 @@ RECORDS = {
     ("run_snapshots", "a scan that kept no certificates"): "body->'snapshot'->'tls_read'='false'",
     ("run_snapshots", "a name for which dnsx found an address, and one without"):
         "body @? '$.snapshot.lookups.* ? (@ == true)' AND body @? '$.snapshot.lookups.* ? (@ == false)'",
+    ("run_snapshots", "only the second site on the port has a picture"):
+        SITES.format('@.url == "https://www.everything.example/" && @.screenshot == ""') + " AND " +
+        SITES.format('@.url == "http://www.everything.example:443/" && @.screenshot != ""'),
     ("run_snapshots", "aliases in order"): "body @? '$.snapshot.aliases.*[1]'",
     ("run_snapshots", "aliases in an unknown order"): "body @? 'strict $.snapshot.aliases.* ? (@ == null)'",
     ("run_snapshots", "a site that sends people elsewhere"): SITES.format('@.redirect != ""'),

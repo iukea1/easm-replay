@@ -83,6 +83,8 @@ def rows(ws, body):
                 # In order. None: there are some, but nobody knows their order. What only a finding names has no last look.
                 "cname": last_aliases.get(key, []) if key in until and known["scan"] else aliases.get(host, []),
                 **site,
+                # The gallery shows one picture per service. Each site still names only its own picture.
+                "src": next((page["src"] for page in shown if page["src"]), ""),
                 "sites": shown,
                 "tls": certificates[key],
                 # They have no date of their own, and may be older than a website without encryption.
