@@ -8,9 +8,10 @@ import asyncio
 import gzip
 import json
 import logging
+import re
 import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
@@ -20,7 +21,7 @@ from . import (coverage, db, executive, history, integrations, inventory, jobs, 
                targets, watches)
 from .accounts import allows
 from .evidence import for_tenant
-from .recon import KitError, affected, analyst, assets, cloud, exports, family, owners, report, rules
+from .recon import KitError, affected, analyst, assets, cloud, exports, family, labels, owners, report, rules, view
 from .web import (BIGINT, NOT_FOUND, STREAM, UPLOAD_LIMIT, Admin, Analyst, Body, Viewer, _inventory, accepts_gzip,
                   limited, refuse, tenant_routes)
 
@@ -301,6 +302,56 @@ def _filters(request, *own):
     return {name: asked.getlist(name) for name in asked if name not in own}
 
 
+def _host_text(asset):
+    return ' '.join(filter(None, [asset['host'], *asset['ips'], *asset['mine']['tags'],
+                                  *(t['name'] for t in asset['tech']), *(s['title'] for s in asset['sites'])]))
+
+
+def _host_section(shown, section):
+    """Rows and searchable text of the sections below the service list, including names with no port."""
+    if section == 'unseen':
+        for row in (shown['cloud'] or {}).get('unseen', []):
+            yield row, f"{row['name']} {row['kind']} {row['where']}"
+    elif section == 'retire':
+        hosts = {a['host']: a for a in shown['assets']}
+        for row in shown['retire']:
+            asset = hosts.get(row['host'])
+            if not asset or asset['mine']['state'] != 'rejected':
+                yield row, f"{_host_text(asset) if asset else row['host']} {row['reason']}"
+    else:
+        for asset in shown['assets']:
+            rejected = asset['mine']['state'] == 'rejected'
+            if (section == 'all' or (section == 'rejected' and rejected)
+                    or (section == 'review' and not rejected and asset['mine']['review'])
+                    or (section == 'portless' and not rejected and not asset['listed'])):
+                yield asset, _host_text(asset)
+
+
+@tenant_routes.get('/targets/{target}/assets')
+def target_assets(member: Viewer, target: Target, request: Request,
+                  section: Literal['all', 'review', 'portless', 'rejected', 'unseen', 'retire'] = 'all',
+                  q: Annotated[str, Query(max_length=services.LONGEST)] = '',
+                  offset: Annotated[int, Query(ge=0, le=BIGINT)] = 0,
+                  limit: Annotated[int, Query(ge=1, le=services.MOST_ROWS)] = 50):
+    if _filters(request, 'section', 'q', 'offset', 'limit'):
+        raise KitError('choose section, q, offset or limit for hosts')
+    # As in search.js, host sections search one text. Service-only keys stay part of the word.
+    keys = {'host', 'domain', 'ip', 'tag', 'label', 'tech', 'technology', 'title'}
+    words = [(bool(minus), ('' if not key or key.lower() in keys else key.lower() + ':') + value.replace('"', '').lower())
+             for minus, key, value in re.findall(r'(-?)(?:([a-z]+):)?("[^"]*"?|\S+)', q, re.IGNORECASE)]
+    if len(words) > services.MOST_WORDS:
+        raise KitError(f'a search has at most {services.MOST_WORDS} words')
+    shown = _state(request, member, target)
+    rows, total = [], 0
+    for row, text in _host_section(shown, section):
+        text = text.lower()
+        if all((word in text) != minus for minus, word in words):
+            if offset <= total < offset + limit:
+                rows.append(row)
+            total += 1
+    return _send(request, {'rows': rows, 'total': total, 'scanned': shown['target']['last_scan']})
+
+
 @tenant_routes.get('/targets/{target}/services')
 def list_services(member: Viewer, target: Target, request: Request, sort: str = 'priority', way: str | None = None,
                   offset: Annotated[int, Query(ge=0, le=BIGINT)] = 0,
@@ -325,11 +376,19 @@ def group_services(member: Viewer, target: Target, request: Request, by: str = '
 
 
 @tenant_routes.get('/targets/{target}/services/known')
-def known_services(member: Viewer, target: Target, request: Request):
+def known_services(member: Viewer, target: Target, request: Request, options: bool = False):
     """What there is to filter and group by, whatever is chosen."""
     _ready(request, member, target)
     with _inventory(request, member) as conn:
-        return services.known(conn, member.tenant, target)
+        found = services.known(conn, member.tenant, target)
+    if options:
+        found['options'] = {
+            'filters': list(services.FILTERS), 'search': list(services.KEYS), 'groups': list(services.GROUPS),
+            'sort': {key: way for key, (_, way) in services.SORTS.items()}, 'ways': list(services.WAYS),
+            'max_rows': services.MOST_ROWS, 'max_groups': services.MOST_GROUPS,
+            'labels': [{'id': label.id, 'name': label.name} for label in labels.RULES.labels],
+        }
+    return found
 
 
 @tenant_routes.get('/targets/{target}/services/changes')
@@ -355,12 +414,25 @@ def export_services(member: Viewer, target: Target, request: Request, sort: str 
 
 @tenant_routes.get('/targets/{target}/services/{host}/{port}')
 def show_service(member: Viewer, target: Target, host: Annotated[str, Path(max_length=300)],
-                 port: Annotated[int, Path(ge=1, le=65535)], request: Request):
-    _ready(request, member, target)
+                 port: Annotated[int, Path(ge=1, le=65535)], request: Request, context: bool = False):
+    shown = _state(request, member, target) if context else None
+    if shown is None:
+        _ready(request, member, target)
     with _inventory(request, member) as conn:
         row = services.one(conn, member.tenant, target, host, port)
     if row is None:
         raise refuse(404, 'not_found', 'There is no such service.')
+    if shown is not None:
+        name = row['host']
+        asset = next((a for a in shown['assets'] if a['host'] == name), None)
+        issues = [i for i in shown['issues'] if i['host'] == name and i['status'] in view.UNRESOLVED]
+        ports = set(asset['ports'] if asset else ()) | {i['port'] for i in issues}
+        row['context'] = {
+            'asset': asset, 'issues': issues, 'other_ports': sorted(p for p in ports if p and p != port),
+            'retire': next((r for r in shown['retire'] if r['host'] == name), None),
+            'targets': shown['target']['targets'], 'kind': shown['target']['kind'],
+        }
+        return _send(request, row)
     return row
 
 
