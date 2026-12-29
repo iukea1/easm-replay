@@ -8,6 +8,8 @@ import { askSheet } from "./ask.js";
 import { companiesView } from "./companies.js";
 import { executiveView } from "./executive.js";
 import { issueCard } from "./issue.js";
+import { PEAKS, chart, experimental, replay, symbol } from "./experiment.js";
+import { Relief } from "./relief.js";
 import { ExposureMap } from "./map.js";
 import { calm, land, refuse, underline } from "./motion.js";
 import { T, X, can, enter, link, onLeave, setRole } from "./place.js";
@@ -28,12 +30,19 @@ const main = document.getElementById("main"), bar = document.getElementById("bar
 // ---- what we know. All of it but the person belongs to one customer, and is dropped when we leave it ----
 
 const S = { user: null, tenants: [] };
-let map = null, live = null, back = null, watching = 0, turns = 0;
-const nothing = () => ({ tenant: null, ready: null, targets: null, profiles: [], job: null, name: null, state: null, read: 0, view: "map", options: defaults(), page: 0, selecting: false, open: null, proven: null, section: null, detail: null, whole: null });
-onLeave(() => {
-  clearTimeout(watching);
+let timeline = null, map = null, live = null, back = null, watching = 0, turns = 0;
+const nothing = () => ({ discovery: null, flat: false, tenant: null, ready: null, targets: null, profiles: [], job: null, name: null, state: null, read: 0, view: "map", options: defaults(), page: 0, selecting: false, open: null, proven: null, section: null, detail: null, whole: null });
+function clearMap() {
+  timeline?.pause();
+  timeline = S.discovery = null;
   map?.destroy();
-  map = live = back = null;
+  map = null;
+}
+onLeave(() => {
+  document.body.classList.remove("experimental");
+  clearTimeout(watching);
+  clearMap();
+  live = back = null;
   Object.assign(S, nothing());
   main.replaceChildren();
   bar.replaceChildren();
@@ -119,8 +128,7 @@ async function route() {
 const closeSheets = () => document.querySelectorAll("#layer dialog").forEach((box) => box.dismiss());
 
 function waiting() {
-  map?.destroy();
-  map = null;
+  clearMap();
   header();
   fill(main, h("div", { class: "empty late" }, h("span", null, h("span", { class: "pulse" }), " Reading the results")));
 }
@@ -148,10 +156,7 @@ const swap = (fn) => (document.startViewTransition && !calm() ? document.startVi
 function render(quiet) {
   header();
   if (!S.state) return;
-  if (S.view !== "map") {
-    map?.destroy();
-    map = null;
-  }
+  if (S.view !== "map") clearMap();
   if (S.view === "map") home();
   else {
     const view = { timeline: timelineView, durability: durabilityView, assets: S.open === "screenshots" ? screenshotsView : S.open === "history" ? historyView : servicesView, companies: companiesView, changes: changesView, campaigns: campaignsView, coverage: coverageView, inbox: inboxView, report: reportView }[S.view];
@@ -165,7 +170,7 @@ const refresh = () => load(true);
 
 // ---- the person ----
 
-const known = ({ user, tenants }) => Object.assign(S, { user, tenants });
+const known = ({ user, tenants }) => Object.assign(S, { user, tenants, experimental: experimental(user?.id) });
 
 function signedIn(me) {
   known(me);
@@ -239,6 +244,7 @@ async function lost(error) {
 // ---- top bar ----
 
 function header() {
+  document.body.classList.toggle("experimental", !!(S.experimental && S.tenant && S.targets?.length));
   const t = S.targets?.find((x) => x.name === S.name) || S.state?.target;
   const brand = h("a", { class: "home-link", href: S.section && S.name ? link(S.name, S.view) : "#/", "aria-label": "Start" }, h("img", { class: "brand", src: "/icon.svg", alt: "" }));
   if (!S.tenant) return fill(bar, brand, h("strong", { class: "grow" }, "easm-replay"), S.user && accountMenu());
@@ -252,13 +258,13 @@ function header() {
     brand,
     placeMenu(t),
     h("nav", { class: "tabs", "aria-label": settled ? "Settings" : "Views" }, tabs.map(([v, label, href, on]) =>
-      h("a", { href, "aria-current": on ? "page" : null }, label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : v === "inbox" && pending ? h("sup", null, pending) : null))),
+      h("a", { href, "aria-current": on ? "page" : null }, S.experimental && symbol(v), label, v === "changes" && fresh && !S.section ? h("sup", null, fresh) : v === "inbox" && pending ? h("sup", null, pending) : null))),
     S.section === ALL ? null : S.section ? h("a", { class: "btn main", href: S.targets?.length ? link(S.name || S.targets[0].name, S.view) : link() }, S.targets?.length ? "Back to results" : "Done") : t ? [
       h("button", { class: "find", onclick: palette, "aria-label": "Search or check a CVE" }, icon("search"), h("span", null, "Find a host or CVE"), h("kbd", null, "/")),
       canAsk() ? h("button", { class: "link", onclick: () => askSheet(S.state, null, openIssue) }, "Ask") : null,
       jobPill() || (can("admin") ? h("button", { class: "btn main", onclick: () => scan() }, "Scan") : null)] : null,
     accountMenu());
-  underline("tabs", bar.querySelector(".tabs [aria-current]"));
+  if (!S.experimental) underline("tabs", bar.querySelector(".tabs [aria-current]"));
   strip(bar.querySelector(".tabs"), bar.querySelector(".tabs [aria-current]"));
 }
 
@@ -283,6 +289,14 @@ function placeMenu(t) {
 
 const accountMenu = () => menu(h("button", { class: "btn square quiet", "aria-haspopup": "true", "aria-label": `Your account: ${S.user.email}` }, icon("person")), () => [
   h("div", { class: "whoami" }, h("div", { class: "cut" }, S.user.name || S.user.email), h("div", { class: "soft cut" }, S.user.email), S.tenant ? h("div", { class: "soft" }, `${ROLES[S.tenant.role][0]} at ${S.tenant.name}`) : null),
+  h("button", { onclick: () => {
+    S.experimental = !S.experimental;
+    if (experimental(S.user.id, S.experimental) !== S.experimental) toast("This browser couldn’t save the interface choice.", "bad");
+    S.flat = false;
+    header();
+    if (map) home();
+    bar.querySelector(".menu:last-child > button")?.focus();
+  } }, S.experimental ? "Return to classic interface" : "Try experimental interface"),
   h("button", { onclick: flip }, isDark() ? "Light colors" : "Dark colors"),
   h("button", { onclick: passwordSheet }, "Change password"),
   h("button", { onclick: signOut }, "Sign out"),
@@ -305,34 +319,94 @@ function jobPill() {
 
 // ---- home: the map, and what to fix first ----
 
-const matching = () => queue(S.state, S.options).list;
+function results() {
+  if (!S.discovery) return queue(S.state, S.options);
+  return { list: S.state.issues.filter(i => i.first_scan === S.discovery.name), chips: [], groups: new Map() };
+}
+const matching = () => results().list;
 
 function home() {
-  map?.destroy();
-  const canvas = h("canvas", { role: "img", "aria-label": "Map of everything found. The list beside it holds the same exposures." });
+  clearMap();
+  const stage = h("div", { class: "stage", role: "img" });
+  const mode = h("button", { class: "mode", onclick: () => {
+    S.flat = !S.flat;
+    mount();
+  } });
+  const keys = h("div", { class: "mapkeys" }, S.experimental && mode,
+    h("button", { "aria-label": "Zoom in", onclick: e => map.zoom(1.4) || refuse(e.currentTarget) }, icon("plus")),
+    h("button", { "aria-label": "Zoom out", onclick: e => map.zoom(0.7) || refuse(e.currentTarget) }, icon("minus")),
+    h("button", { "aria-label": "Show everything", tip: "Show everything", onclick: () => { map.highlight(null); map.fit(); } }, icon("fit")));
   fill(main, h("div", { class: "home" },
-    h("div", { class: "sea" }, canvas,
-      h("div", { class: "headline", id: "headline" }),
-      h("div", { class: "mapkeys" },
-        h("button", { "aria-label": "Zoom in", onclick: (e) => map.zoom(1.4) || refuse(e.currentTarget) }, icon("plus")),
-        h("button", { "aria-label": "Zoom out", onclick: (e) => map.zoom(0.7) || refuse(e.currentTarget) }, icon("minus")),
-        h("button", { "aria-label": "Show everything", tip: "Show everything", onclick: () => { map.highlight(null); map.fit(); } }, icon("fit")))),
+    h("div", { class: "sea" }, stage, h("div", { class: "headline", id: "headline" }), keys),
     h("aside", { class: "fix", id: "fix", "aria-label": "What to fix first" })));
-  map = new ExposureMap(canvas, {
-    onissue: (id) => openIssue(id),
+  const actions = {
+    onissue: openIssue,
     onhost: (host) => {
       const first = matching().find((i) => i.host === host);
       first ? openIssue(first.id) : assetSheet(S.state, host, { openIssue, refresh, onclose: () => map?.thud(host) });
     },
     onclear: () => { map.highlight(null); if (S.open) go(S.name, "map"); },
-  });
+  };
+  function fallback() {
+    S.flat = true;
+    mount();
+    toast("3D unavailable. Showing the flat map.");
+  }
+  function mount() {
+    map?.destroy();
+    map = null;
+    stage.replaceChildren();
+    if (S.experimental && !S.flat) {
+      try { map = new Relief(stage, actions, fallback); }
+      catch { return fallback(); }
+    } else {
+      const canvas = h("canvas");
+      stage.append(canvas);
+      map = new ExposureMap(canvas, actions);
+    }
+    mode.textContent = S.flat ? "3D relief" : "Flat map";
+    mode.setAttribute("aria-label", "Switch to " + mode.textContent);
+    const relief = map instanceof Relief;
+    stage.setAttribute("aria-label", (relief ? "Exposure relief. Height shows priority." : "Exposure map.") + " Select an exposure from the list.");
+    if (document.getElementById("fix").firstChild) focusIssue(false);
+    map.setScanning(active(S.job) && S.job.kind === "scan");
+  }
+  mount();
   updateHome();
-  map.setScanning(active(S.job) && S.job.kind === "scan");
+}
+
+function drawChart() {
+  const list = matching();
+  const graph = chart(S.state, list, S.open);
+  const count = list.length > PEAKS ? `Showing ${PEAKS} of ${list.length} · ` : "";
+  main.querySelector(".legend").textContent = count + (S.flat ? "Drag to pan" : "Height = priority · Drag to rotate");
+  map.set(graph, S.state.target.targets);
+  return graph.nodes.find(n => S.open && n.issue_id === S.open);
+}
+
+function chooseScan(scan) {
+  S.discovery = scan;
+  discoveryHeading(scan);
+  S.page = 0;
+  S.selecting = false;
+  S.open = null;
+  history.replaceState(null, "", link(S.name, "map"));
+  fixList(true);
+  focusIssue(false);
+}
+
+function discoveryHeading(scan) {
+  main.querySelector(".big").hidden = !!scan;
+  main.querySelector(".facts").hidden = !!scan;
+  const caption = main.querySelector(".discoveries");
+  caption.hidden = !scan;
+  if (scan) caption.textContent = plural(matching().length, "first discovery", "first discoveries");
 }
 
 function updateHome() {
   header();
   const s = S.state, health = s.health || { ok: true };
+  S.discovery = null;
   if (S.open) {
     const it = s.issues.find((i) => i.id === S.open), f = it && FILTERS.find(([, , t]) => t(it));
     if (it && !matching().includes(it) && f) show(f[0]);
@@ -345,7 +419,14 @@ function updateHome() {
       s.target.kind === "supplier" ? h("span", { tabindex: 0, tip: "Suppliers are only watched through public sources" }, "Supplier") : null,
       s.demo ? h("span", { tabindex: 0, tip: "A made-up company. Nothing here is real." }, "Demo data") : null,
       !s.target.stopped ? null : can("admin") ? h("button", { class: "link hot", onclick: resume }, "Scans are stopped. Resume") : h("span", { class: "hot" }, "Scans are stopped")));
-  map.set(s.map, s.target.targets);
+  if (S.experimental) {
+    timeline?.pause();
+    const sea = main.querySelector(".sea");
+    sea.querySelector(".scan-strip")?.remove();
+    timeline = s.scans.length ? replay(s.scans, chooseScan) : null;
+    if (timeline) sea.append(timeline.el);
+    document.getElementById("headline").append(h("h2", { class: "discoveries", hidden: true }), h("div", { class: "legend soft" }));
+  } else map.set(s.map, s.target.targets);
   fixList();
   focusIssue(!!S.open);
 }
@@ -356,12 +437,13 @@ function changeQueue(options, page = 0, selecting = false) {
   history.replaceState(null, "", link(S.name, "map"));
   map.select(null);
   fixList(true);
+  if (S.experimental) focusIssue(false);
 }
 
 function fixList(fresh = false) {
   hideTip();
-  const s = S.state, options = S.options, { filter, layout, group } = options;
-  const { list, groups, chips } = queue(s, options);
+  const s = S.state, options = S.discovery ? defaults() : S.options, { filter, layout, group } = options;
+  const { list, groups, chips } = results();
   const { index, rows } = pageOf(list, S.page, S.open);
   S.page = index;
   const box = document.getElementById("fix"), at = box.querySelector(".list")?.scrollTop || 0;
@@ -404,26 +486,36 @@ function fixList(fresh = false) {
     return [h("h3", { class: "fix-group" }, i.playbook.title, h("span", { class: "soft" }, ` · ${groups.get(remedy(i)).length}`)), card];
   };
   const tabs = chips.filter(([f, , count]) => count || f === "open" || f === filter);
-  const page = (delta) => changeQueue(options, index + delta, select);
+  const page = (delta) => {
+    if (!S.discovery) return changeQueue(options, index + delta, select);
+    timeline.pause();
+    S.page = index + delta;
+    history.replaceState(null, "", link(S.name, "map"));
+    S.open = null;
+    fixList(true);
+    focusIssue(false);
+  };
   fill(box,
     h("header", null,
+      S.discovery ? h("div", null, h("h2", null, "First discovered"), h("span", { class: "soft" }, "Current scores and status")) :
       h("div", null, h("h2", null, filter === "fixed" ? "Fixed" : filter === "accepted" ? "Accepted for now" : "Fix first"),
         h("div", { class: "queue-tools" },
           button(advanced ? `Filters (${advanced})` : "Filters", () => filtersSheet(s, options, changeQueue)),
           can("analyst") && (eligible.length || select) ? button(select ? "Done" : "Select", () => changeQueue(options, index, !select)) : null,
           menu(h("button", { class: "link soft" }, "Export"), () => exportLinks(S.name), true))),
-      h("div", { class: "filters" }, tabs.map(([f, label, count]) => h("button", { "aria-pressed": String(filter === f), onclick: () => changeQueue({ ...options, filter: f }) }, label, h("span", { class: "num" }, count)))),
+      !S.discovery && h("div", { class: "filters" }, tabs.map(([f, label, count]) => h("button", { "aria-pressed": String(filter === f), onclick: () => changeQueue({ ...options, filter: f }) }, label, h("span", { class: "num" }, count)))),
       select ? bulk : null,
       list.length > PAGE ? h("div", { class: "queue-tools paging" }, button("Previous", () => page(-1), !index),
         h("span", { class: "num" }, `${index * PAGE + 1}–${index * PAGE + rows.length} of ${list.length}`),
         button("Next", () => page(1), (index + 1) * PAGE >= list.length)) : null),
     h("div", { class: `list${fresh ? " fresh" : ""}${layout === "table" ? " compact" : ""}` }, list.length
       ? [layout === "table" ? h("div", { class: "columns soft" }, ["Score", "Exposure / host", "Owner", "Age"].map((name) => h("span", null, name))) : null, rows.map(draw)]
-      : h("div", { class: "empty" }, advanced ? ["No matches. ", button("Reset filters", () => changeQueue(defaults()))] :
+      : h("div", { class: "empty" }, S.discovery ? "No first discoveries in this scan." : advanced ? ["No matches. ", button("Reset filters", () => changeQueue(defaults()))] :
         s.scans.length ? (filter === "open" ? "Nothing open. Nice work." : "Nothing here.") : active(S.job) ? "The first scan is on its way. What it finds appears here." : can("admin") ? "Run a first scan to see your exposure." : "No scan yet. An admin can start one.",
         s.scans.length || active(S.job) || !can("admin") ? null : h("button", { class: "btn main", onclick: () => scan() }, "Scan"))));
   box.querySelector(".list").scrollTop = fresh ? 0 : at;
   if (S.proven) box.querySelector(`.card[data-id="${CSS.escape(S.proven)}"]`)?.classList.add("done");
+  if (S.discovery) return;
   strip(box.querySelector(".filters"), box.querySelector('.filters [aria-pressed="true"]'));
   underline("filters", box.querySelector('.filters [aria-pressed="true"]'));
 }
@@ -441,11 +533,18 @@ function openIssue(id) {
 
 function focusIssue(scroll = true) {
   if (!map || !S.state) return;
+  if (S.open) timeline?.pause();
+  if (S.discovery && S.open && !matching().some(i => i.id === S.open)) {
+    S.discovery = null;
+    timeline.reset();
+    discoveryHeading(null);
+    fixList();
+  }
   const box = document.getElementById("fix");
   if (S.open && !box.querySelector(`[data-id="${CSS.escape(S.open)}"]`)) {
     const it = S.state.issues.find((i) => i.id === S.open), f = it && FILTERS.find(([, , t]) => t(it));
     if (f) { if (!matching().includes(it)) show(f[0]); fixList(); }
-  } else if (!S.open && back) {
+  } else if (!S.discovery && !S.open && back) {
     Object.assign(S, back);
     back = null;
     fixList();
@@ -459,7 +558,7 @@ function focusIssue(scroll = true) {
     card.querySelector("button").setAttribute("aria-expanded", String(on));
     if (on && scroll) setTimeout(() => card.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" }), 380);
   }
-  const node = S.open && S.state.map.nodes.find((n) => n.issue_id === S.open);
+  const node = S.experimental ? drawChart() : S.open && S.state.map.nodes.find((n) => n.issue_id === S.open);
   map.select(node ? node.id : null);
   if (!node && !map.lit) map.fit();
 }
@@ -716,8 +815,7 @@ function settings(section, detail) {
   document.documentElement.style.setProperty("--way", S.section ? Math.sign(order(section) - order(S.section)) : 1);
   Object.assign(S, { section, detail });
   document.title = `Settings – ${S.tenant.name}`;
-  map?.destroy();
-  map = null;
+  clearMap();
   swap(() => {
     header();
     fill(main, h("div", { class: "page" }, settingsView(section, detail, { user: S.user, tenant: S.tenant, targets: S.targets, profiles: S.profiles, addTarget, reload: async () => {

@@ -46,84 +46,8 @@ export class ExposureMap {
 
   set(map, domains = []) {
     this.domains = domains;
-    const byId = new Map(map.nodes.map((n) => [n.id, n]));
-    const hosts = map.nodes.filter((n) => n.kind === "root" || n.kind === "host");
-    const hostOf = (n) => {
-      for (let at = n, i = 0; at && i < 20; at = byId.get(at.parent), i++) if (at.kind === "host" || at.kind === "root") return at.id;
-      return null;
-    };
-    const kids = new Map(), roots = [];
-    for (const n of hosts) {
-      const parent = byId.has(n.parent) ? hostOf(byId.get(n.parent)) : null;
-      if (parent && parent !== n.id) kids.set(parent, [...(kids.get(parent) || []), n]);
-      else roots.push(n);
-    }
-    // One root sits in the middle; several share an invisible center.
-    const main = roots.filter((r) => r.kind === "root");
-    let center = main.length === 1 ? main[0] : { id: "\0center", kind: "center", label: "" };
-    kids.set(center.id, [...(kids.get(center.id) || []), ...roots.filter((r) => r !== center)]);
-    // The first domain of the permission is the center itself, not one step away from it.
-    const domain = kids.get(center.id).find((n) => n.label === domains[0]);
-    if (domain) {
-      kids.set(domain.id, [...(kids.get(domain.id) || []), ...kids.get(center.id).filter((n) => n !== domain)]);
-      byId.set(center.id, domain);
-      center = { ...domain, kind: "root" };
-    }
-
-    const weight = (n, seen = new Set()) => {
-      if (seen.has(n.id)) return 0;
-      seen.add(n.id);
-      const below = kids.get(n.id) || [];
-      return (n.w = Math.max(1, below.reduce((sum, k) => sum + weight(k, seen), 0)));
-    };
-    weight(center);
-    const next = new Map(), counts = [];
-    const place = (n, depth, from, to, parent) => {
-      if (next.has(n.id)) return;
-      const old = this.nodes.get(n.id), a = (from + to) / 2;
-      counts[depth] = (counts[depth] || 0) + 1;
-      const node = { ...n, depth, angle: a, up: parent?.id, issues: [], old };
-      next.set(n.id, node);
-      const below = (kids.get(n.id) || []).slice().sort((p, q) => (q.score || 0) - (p.score || 0));
-      // alternate heavy branches left and right so that the map stays balanced
-      const spread = below.filter((_, i) => i % 2).reverse().concat(below.filter((_, i) => !(i % 2)));
-      const total = spread.reduce((sum, k) => sum + k.w, 0) || 1;
-      let at = from;
-      for (const k of spread) {
-        const size = ((to - from) * k.w) / total;
-        place(k, depth + 1, at, at + size, node);
-        at += size;
-      }
-    };
-    place(center, 0, -Math.PI / 2, TAU - Math.PI / 2, null);
-
-    this.radii = [0];
-    counts.forEach((count, depth) => {
-      if (depth) this.radii[depth] = Math.max(this.radii[depth - 1] + Math.max(46, 124 - depth * 17), (count * 24) / TAU);
-    });
-    for (const n of next.values()) {
-      const r = this.radii[n.depth] + (n.depth ? ((this.hash(n.id) % 100) / 100 - 0.5) * 16 : 0);
-      n.tx = Math.cos(n.angle) * r;
-      n.ty = Math.sin(n.angle) * r;
-    }
-    for (const n of map.nodes.filter((m) => m.kind === "issue")) {
-      const host = next.get(hostOf(n)) || next.get(center.id);
-      host.issues.push({ ...n, onHost: host.id });
-    }
-    this.issueNodes = [];
-    for (const host of next.values()) {
-      host.issues.sort((a, b) => b.score - a.score);
-      host.issues.forEach((issue, i) => {
-        const fan = Math.min(2.6, 0.62 * host.issues.length), step = host.issues.length > 1 ? fan / (host.issues.length - 1) : 0;
-        const a = host.depth ? host.angle - fan / 2 + i * step + (host.issues.length > 1 ? 0 : fan / 2) : -Math.PI * ((i + 1) / (host.issues.length + 1)); // above the middle, clear of its name
-        const d = host.depth ? 19 + (i % 2) * 5 : 34;
-        issue.tx = host.tx + Math.cos(a) * d;
-        issue.ty = host.ty + Math.sin(a) * d;
-        issue.old = this.nodes.get(issue.id);
-        this.issueNodes.push(issue);
-      });
-    }
-    for (const issue of this.issueNodes) next.set(issue.id, issue);
+    const { next, radii, issueNodes } = layout(map, domains, this.nodes);
+    Object.assign(this, { radii, issueNodes });
     // New nodes grow out of the place they were found from.
     for (const n of next.values()) {
       const from = n.old || this.nodes.get(n.up || n.onHost) || next.get(n.up || n.onHost);
@@ -132,7 +56,7 @@ export class ExposureMap {
       n.vx = n.vy = 0;
       n.grow = n.old || calm() ? 1 : 0;
       n.swell = n.old?.swell || 0;
-      n.wait = n.old ? 0 : (n.depth ?? (next.get(n.onHost)?.depth || 0) + 1) * 130 + (this.hash(n.id) % 160);
+      n.wait = n.old ? 0 : (n.depth ?? (next.get(n.onHost)?.depth || 0) + 1) * 130 + (hash(n.id) % 160);
       delete n.old;
     }
     const first = !this.nodes.size;
@@ -142,12 +66,6 @@ export class ExposureMap {
     this.select(this.selected, false);
     if (first) this.fit(false);
     this.wake();
-  }
-
-  hash(text) {
-    let v = 7;
-    for (let i = 0; i < text.length; i++) v = (v * 31 + text.charCodeAt(i)) >>> 0;
-    return v;
   }
 
   short(label) {
@@ -587,4 +505,93 @@ export class ExposureMap {
       ctx.stroke();
     }
   }
+}
+
+function hash(text) {
+  let v = 7;
+  for (let i = 0; i < text.length; i++) v = (v * 31 + text.charCodeAt(i)) >>> 0;
+  return v;
+}
+
+// Both renderers follow the same discovery tree, including intermediate site nodes.
+export function layout(map, domains, previous = new Map()) {
+  const byId = new Map(map.nodes.map((n) => [n.id, n]));
+  const hosts = map.nodes.filter((n) => n.kind === "root" || n.kind === "host");
+  const hostOf = (n) => {
+    for (let at = n, i = 0; at && i < 20; at = byId.get(at.parent), i++) if (at.kind === "host" || at.kind === "root") return at.id;
+    return null;
+  };
+  const kids = new Map(), roots = [];
+  for (const n of hosts) {
+    const parent = byId.has(n.parent) ? hostOf(byId.get(n.parent)) : null;
+    if (parent && parent !== n.id) kids.set(parent, [...(kids.get(parent) || []), n]);
+    else roots.push(n);
+  }
+  // One root sits in the middle; several share an invisible center.
+  const main = roots.filter((r) => r.kind === "root");
+  let center = main.length === 1 ? main[0] : { id: "\0center", kind: "center", label: "" };
+  kids.set(center.id, [...(kids.get(center.id) || []), ...roots.filter((r) => r !== center)]);
+  // The first domain of the permission is the center itself, not one step away from it.
+  const domain = kids.get(center.id).find((n) => n.label === domains[0]);
+  if (domain) {
+    kids.set(domain.id, [...(kids.get(domain.id) || []), ...kids.get(center.id).filter((n) => n !== domain)]);
+    byId.set(center.id, domain);
+    center = { ...domain, kind: "root" };
+  }
+
+  const weight = (n, seen = new Set()) => {
+    if (seen.has(n.id)) return 0;
+    seen.add(n.id);
+    const below = kids.get(n.id) || [];
+    return (n.w = Math.max(1, below.reduce((sum, k) => sum + weight(k, seen), 0)));
+  };
+  weight(center);
+  const next = new Map(), counts = [];
+  const place = (n, depth, from, to, parent) => {
+    if (next.has(n.id)) return;
+    const old = previous.get(n.id), a = (from + to) / 2;
+    counts[depth] = (counts[depth] || 0) + 1;
+    const node = { ...n, depth, angle: a, up: parent?.id, issues: [], old };
+    next.set(n.id, node);
+    const below = (kids.get(n.id) || []).slice().sort((p, q) => (q.score || 0) - (p.score || 0));
+    // alternate heavy branches left and right so that the map stays balanced
+    const spread = below.filter((_, i) => i % 2).reverse().concat(below.filter((_, i) => !(i % 2)));
+    const total = spread.reduce((sum, k) => sum + k.w, 0) || 1;
+    let at = from;
+    for (const k of spread) {
+      const size = ((to - from) * k.w) / total;
+      place(k, depth + 1, at, at + size, node);
+      at += size;
+    }
+  };
+  place(center, 0, -Math.PI / 2, TAU - Math.PI / 2, null);
+
+  const radii = [0];
+  counts.forEach((count, depth) => {
+    if (depth) radii[depth] = Math.max(radii[depth - 1] + Math.max(46, 124 - depth * 17), (count * 24) / TAU);
+  });
+  for (const n of next.values()) {
+    const r = radii[n.depth] + (n.depth ? ((hash(n.id) % 100) / 100 - 0.5) * 16 : 0);
+    n.tx = Math.cos(n.angle) * r;
+    n.ty = Math.sin(n.angle) * r;
+  }
+  for (const n of map.nodes.filter((m) => m.kind === "issue")) {
+    const host = next.get(hostOf(n)) || next.get(center.id);
+    host.issues.push({ ...n, onHost: host.id });
+  }
+  const issueNodes = [];
+  for (const host of next.values()) {
+    host.issues.sort((a, b) => b.score - a.score);
+    host.issues.forEach((issue, i) => {
+      const fan = Math.min(2.6, 0.62 * host.issues.length), step = host.issues.length > 1 ? fan / (host.issues.length - 1) : 0;
+      const a = host.depth ? host.angle - fan / 2 + i * step + (host.issues.length > 1 ? 0 : fan / 2) : -Math.PI * ((i + 1) / (host.issues.length + 1)); // above the middle, clear of its name
+      const d = host.depth ? 19 + (i % 2) * 5 : 34;
+      issue.tx = host.tx + Math.cos(a) * d;
+      issue.ty = host.ty + Math.sin(a) * d;
+      issue.old = previous.get(issue.id);
+      issueNodes.push(issue);
+    });
+  }
+  for (const issue of issueNodes) next.set(issue.id, issue);
+  return { next, radii, issueNodes };
 }

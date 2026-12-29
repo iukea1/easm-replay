@@ -170,6 +170,12 @@ assert.deepEqual([readOn(8), readOn(6)], [{text: '70 days left', tone: '', about
         self.assertEqual(done.returncode, 0, done.stderr)
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_experimental_interface(self):
+        done = subprocess.run(['node', str(Path(__file__).with_name('experimental_page.js')), UI.as_uri()],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_page_of_services_as_a_person_uses_it(self):
         done = subprocess.run(['node', str(Path(__file__).with_name('services_page.js')), UI.as_uri()],
                               capture_output=True, text=True, timeout=60)
@@ -325,10 +331,13 @@ class Customers(unittest.TestCase):
                 self.assertIn('onLeave(', text, f'{name} keeps {kept[0]!r}')
         self.assertIn('onLeave(() => spots.clear())', SOURCE['motion.js'])
 
-    def test_the_browser_stores_only_the_theme(self):
+    def test_the_browser_stores_only_appearance_choices(self):
         for name, text in SOURCE.items():
             for key in re.findall(r'localStorage\.\w+Item\(([^,)]+)', text):
-                self.assertEqual(key, '"theme"', name)
+                if name == 'experiment.js':
+                    self.assertEqual(key, '`experimental/${person}`')
+                else:
+                    self.assertEqual(key, '"theme"', name)
         self.assertNotIn('sessionStorage', CODE)
         self.assertIsNone(re.search(r'indexedDB|document\.cookie|caches\.', CODE))
 
