@@ -48,6 +48,7 @@ ROUTES = {
     ("POST", TARGET + "/reviews"): ("analyst", {"before": "a", "after": "b", "key": "k", "status": "reviewed"}, 200),
     ("GET", TARGET + "/affected"): ("viewer", None, 200),
     ("GET", TARGET + "/export/{file}"): ("viewer", None, 200),
+    ("GET", TARGET + "/assets"): ("viewer", None, 200),
     ("GET", TARGET + "/services"): ("viewer", None, 200),
     ("GET", TARGET + "/services/groups"): ("viewer", None, 200),
     ("GET", TARGET + "/services/known"): ("viewer", None, 200),
