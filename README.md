@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/gifs/hype.gif" alt="A 40-second tour of easm-replay: the exposure map, the worst issue first, a CVE search, every system as a picture, before and after, one page for the board, replay and dark mode" width="100%">
+  <img src="docs/images/gifs/hype.gif" alt="A 44-second tour of easm-replay: the exposure map, the worst issue first, a CVE search, every service with its picture, before and after, one page for the board, replay and dark mode" width="100%">
 </p>
 
 <h1 align="center">easm-replay</h1>
@@ -53,9 +53,9 @@ In **Inbox**, create a shared watch for returning critical issues, overdue fixes
 
 ## See everything you own
 
-**Every system as a picture.** Spot the forgotten trade fair page, the login nobody remembers and the server that is in none of your clouds. Then confirm it, tag it or shut it down.
+**Every service in one table, with its picture, network, certificate and software.** Spot the forgotten trade fair page, the login nobody remembers and the server that is in none of your clouds. Then confirm it, tag it or shut it down.
 
-![Scrolling through screenshots of every system and filtering those that could be shut down](docs/images/gifs/assets.gif)
+![Scrolling the service inventory, filtering to login pages, opening one and viewing their screenshots](docs/images/gifs/assets.gif)
 
 ## Catch what changed
 
