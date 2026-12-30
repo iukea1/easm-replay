@@ -22,6 +22,8 @@ Run `make lint test` before pushing. Install [uv](https://docs.astral.sh/uv/) fo
 
 One PostgreSQL container, `easm-test-db-1`, serves all worktrees of a computer. It lives in memory and never waits for a disk. It is not the server of `compose.yaml`, so no test ever gets near real data.
 
+On startup Docker checks TCP readiness every 200 ms for up to 30 seconds. Once healthy, the shared server gets one check every 20 seconds and three consecutive failures mark it unhealthy. Existing servers keep their current settings until the next planned recreation. Stopping one discards every worktree database in it.
+
 ```text
 easm-test-db-1
 ├── easm_tpl_schema_<hash>      all migrations applied             0.15 s to make, once for each set of migrations
