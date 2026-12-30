@@ -67,6 +67,13 @@ class Compose(unittest.TestCase):
 class TestServer(unittest.TestCase):
     """It may lose everything at any time, so it must never be the one with real data."""
 
+    def test_shared_database_probes_slow_down_after_startup(self):
+        server = yaml.safe_load(FILE.with_name("compose.test.yaml").read_text())["services"]["db"]
+        health = server["healthcheck"]
+        self.assertEqual(health["start_interval"], "200ms")
+        self.assertEqual(health["start_period"], "30s")
+        self.assertEqual((health["interval"], health["retries"]), ("20s", 3))
+
     def test_it_is_the_same_postgres_and_shares_nothing(self):
         ours, tests = (yaml.safe_load(path.read_text()) for path in (FILE, FILE.with_name("compose.test.yaml")))
         real, throwaway = ours["services"]["postgres"], tests["services"]["db"]

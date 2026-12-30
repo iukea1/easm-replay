@@ -23,9 +23,10 @@ services:
     healthcheck:
       # Over TCP: the server that sets up a new volume listens on its socket only.
       test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U easm -d easm"]
-      interval: 2s
+      # Poll quickly until ready, then allow about a minute of failed probes.
+      interval: 20s
       timeout: 3s
-      retries: 30
+      retries: 3
       start_period: 30s
       start_interval: 200ms
 
