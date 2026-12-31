@@ -72,6 +72,8 @@ In T3 Code, [t3.json](../t3.json) prepares `.env`, installs the pre-push hook an
 
 [`AGENTS.md`](../AGENTS.md) has their rules. Claude Code also asks [`scripts/guard.py`](../scripts/guard.py) before each shell command, which stops the ones that start a PostgreSQL or copy a database. It is a reminder, not a lock.
 
+Skills for them are in [`.agents/skills`](../.agents/skills), where Codex looks. Claude Code finds them through the links in `.claude/skills`, so edit the files in `.agents`. They start with `easm-`, because a personal skill of the same name would take their place in Claude Code.
+
 ## The lab
 
 `make lab` starts the whole platform with two customers, who scan servers of their own in a network without a way out. It takes about a minute and a half, once the BBOT image is there.
