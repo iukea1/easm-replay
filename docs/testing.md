@@ -70,9 +70,20 @@ In T3 Code, [t3.json](../t3.json) prepares `.env`, installs the pre-push hook an
 
 ## Coding agents
 
-[`AGENTS.md`](../AGENTS.md) has their rules. Claude Code also asks [`scripts/guard.py`](../scripts/guard.py) before each shell command, which stops the ones that start a PostgreSQL or copy a database. It is a reminder, not a lock.
+Codex reads [`AGENTS.md`](../AGENTS.md) and Claude Code imports it through [`CLAUDE.md`](../CLAUDE.md). Both use the same project skills. Claude Code also calls [`scripts/guard.py`](../scripts/guard.py) before Bash commands to catch attempts to start another PostgreSQL server or copy a database. That hook is separate from skills.
 
-Skills for them are in [`.agents/skills`](../.agents/skills), where Codex looks. Claude Code finds them through the links in `.claude/skills`, so edit the files in `.agents`. They start with `easm-`, because a personal skill of the same name would take their place in Claude Code.
+Both tools can pick a skill for the task. You can also ask either tool to `Use easm-tests to add a regression test` or `Use easm-pull-request to draft the description`. Each tool has its own shortcut.
+
+| Task | [Codex CLI](https://learn.chatgpt.com/docs/build-skills) | [Claude Code](https://code.claude.com/docs/en/skills) |
+|---|---|---|
+| [Write or change tests](../.agents/skills/easm-tests/SKILL.md) | `$easm-tests` | `/easm-tests` |
+| [Write, open or update a PR](../.agents/skills/easm-pull-request/SKILL.md) | `$easm-pull-request` | `/easm-pull-request` |
+
+Edit skills only in [`.agents/skills`](../.agents/skills). The entire `.claude/skills` directory links there, so additions, renames and removals reach both tools without a sync step. Keep one folder per skill, with a `SKILL.md` following the [Agent Skills format](https://agentskills.io/specification). Match the `name` to the folder, keep the `easm-` prefix to avoid personal skill names, and describe when to use it.
+
+Keep routine rules and short task cues in `AGENTS.md`. Each project skill takes priority over general skills for the same task, including routine verification. Both clients load the workflow in `SKILL.md` on demand. Keep required steps there and link optional material in `references/` with a sentence saying when to read it. Avoid importing skill files at startup. When the tasks change, update the cues and this table.
+
+Run `make test T=tests/test_skills.py` to check the shared instructions, directory link, skill names, metadata and local file links. To check discovery, start a fresh session in the checkout and look for the names in `/skills` in each CLI. If Git checked out the link as plain text, enable symlinks for the checkout. Both agents can still read the skill directly from `.agents/skills`.
 
 ## The lab
 
