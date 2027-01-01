@@ -2,6 +2,13 @@
 
 Several worktrees of this repository are worked on at the same time, on one computer.
 
+## Project skills
+
+- Use `easm-tests` for features, bug fixes, TDD and test changes. Skip it when only running tests.
+- Use `easm-pull-request` to draft, open or update a PR. Skip it for review alone.
+
+These workflows cover routine verification. Skip overlapping general skills unless explicitly requested. For a missing or conflicting skill, read `.agents/skills/<name>/SKILL.md` when needed.
+
 ## Databases
 
 - `make test` is all you need. It starts the one shared server if it is missing, copies a small made-up seed in milliseconds and cleans up. One file: `make test T=tests/test_web.py`.
