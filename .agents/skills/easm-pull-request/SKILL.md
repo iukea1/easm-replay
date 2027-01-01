@@ -32,4 +32,5 @@ Use one plain sentence describing the change for users or developers. Omit `feat
 1. Reuse the branch's open PR if one exists.
 2. Read the whole diff against the PR's base branch (normally `origin/main`). Check scope and privacy before publishing anything.
 3. Run `make lint test` before pushing. For scanner changes, run `make test-scanner` too. Leave the end-to-end lab to CI because it starts a separate PostgreSQL server.
-4. Include results in the description. Open new PRs ready for review unless asked for a draft. Merging needs a separate request.
+4. Include results in the description. Open new PRs ready for review unless asked for a draft.
+5. When the user asked for the change itself, merge your own PR once `ci` passes, without asking again. Merge with a merge commit. A PR you didn't open needs a separate request, and so does one the user only asked you to draft.
