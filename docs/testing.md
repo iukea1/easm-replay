@@ -99,11 +99,13 @@ Every pull request runs these at the same time. A new push ends the run of the o
 
 | Job | What it does |
 |---|---|
-| `changes` | looks whether there is more than documents |
-| `test` | lint and `make test` on every Python version we support |
+| `changes` | looks whether there is more than documents, and after a merge whether the pull request has tested exactly this |
+| `test` | lint and `make test` on the newest Python. On every version we support when packages or the workflows change, and every night |
 | `docker` | builds our image, tests inside it, the guided demo, the web service |
 | `collector`, `scanner`, `lab` | the BBOT images |
 | `ci` | passes when all of them did. The one to require in the settings of the branch |
+
+Main isn't tested again when a merge holds exactly the files that its pull request has tested, on the same state of main and less than a day ago. [`scripts/ci_reuse.py`](../scripts/ci_reuse.py) asks GitHub for the proof, and any doubt means that everything runs: a direct push, a fork, a main that moved on, a change to the workflow or to that script. "Re-run all jobs" always tests. The run at night never takes the result of a pull request. It is skipped while main hasn't changed since the last one, for a week at most.
 
 All of it is free. GitHub charges nothing for its [standard runners in a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions), and runs up to 20 jobs at once on the Free plan. Larger runners always cost, so `tests/test_workflows.py` refuses them. If this repository ever becomes private, the minutes start to count.
 

@@ -4,37 +4,59 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Every night on every Python, without looking at earlier results. Skipped while main stands still, see scripts/ci_reuse.py.
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
 
 # A new push to a pull request ends the run of the one before. Each commit on main keeps its own.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Text alone breaks nothing, so a pull request that only changes documents skips the rest. Not done with `paths`,
-  # because a required check would wait forever for a workflow that never starts.
+  # because a required check would wait forever for a workflow that never starts. A merge that holds exactly what its pull
+  # request has tested skips it too.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       code: ${{ steps.look.outputs.code }}
+      pythons: ${{ steps.look.outputs.pythons }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
           FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+          BEFORE: ${{ github.event.before }}
         run: |
           code=true
+          newest='["3.14"]' all='["3.11", "3.12", "3.13", "3.14"]'
+          pythons=$all
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             gh api --paginate "$FILES" -q '.[] | .filename, (.previous_filename // empty)' > files.txt
             # README.md is part of the package. Without a list, or with a very long one, everything runs.
             if [ -s files.txt ] && [ "$(wc -l < files.txt)" -lt 1000 ] && ! grep -qvE '^(docs/|LICENSE$)' files.txt; then code=false; fi
+            # Other packages or another way to test can break one Python alone, so those changes get all of them.
+            if [ -s files.txt ] && [ "$(wc -l < files.txt)" -lt 1000 ] && ! grep -qE '^(pyproject\.toml|uv\.lock|\.github/)' files.txt; then pythons=$newest; fi
+          else
+            run=$(python3 -I scripts/ci_reuse.py) || run=
+            if [ -n "$run" ]; then
+              code=false
+              echo "Tested already: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "code=$code" "pythons=$pythons" | tee -a "$GITHUB_OUTPUT"
+      # scripts/ci_reuse.py reads this name after the merge.
+      - name: Tested ${{ github.sha }} for pull request ${{ github.event.pull_request.number || 'none' }}
+        run: "true"
 
   test:
     needs: changes
@@ -44,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13", "3.14"]
+        python: ${{ fromJSON(needs.changes.outputs.pythons) }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     steps:

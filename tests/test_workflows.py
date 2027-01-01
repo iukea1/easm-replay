@@ -1,12 +1,17 @@
 """What GitHub does for us: CI, which has to stay free, and updates.
 
 GitHub charges nothing for its standard runners in a public repository, but larger ones always cost."""
+import json
 import re
+import sys
 import tomllib
 import unittest
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import ci_reuse  # noqa: E402
 
 FOLDER = Path(__file__).resolve().parents[1] / ".github/workflows"
 FREE = re.compile(r"ubuntu-(latest|\d\d\.\d\d)(-arm)?")
@@ -22,9 +27,21 @@ class Free(unittest.TestCase):
                 with self.subTest(f"{path.name}: {name}"):
                     self.assertRegex(job["runs-on"], rf"\A{FREE.pattern}\Z")
                     self.assertLessEqual(job["timeout-minutes"], 30)
-                sizes = [len(values) for values in job.get("strategy", {}).get("matrix", {}).values()]
+                # A list that a job makes up is as long as the longest one in the file.
+                sizes = [len(values) if isinstance(values, list) else
+                         max(len(json.loads(one)) for one in re.findall(r"='(\[.*?\])'", path.read_text()))
+                         for values in job.get("strategy", {}).get("matrix", {}).values()]
                 count += max(1, *sizes) if sizes else 1
             self.assertLessEqual(count, AT_ONCE // 2, f"{path.name}: two runs should fit")
+
+
+    def test_a_result_is_taken_only_from_jobs_that_exist(self):
+        jobs = yaml.safe_load((FOLDER / "ci.yml").read_text())["jobs"]
+        self.assertEqual({name.split(" ")[0] for name in ci_reuse.NEEDED}, set(jobs))
+        text = (FOLDER / "ci.yml").read_text()
+        self.assertIn("name: Tested ${{ github.sha }} for pull request ${{ github.event.pull_request.number || 'none' }}", text)
+        newest = json.loads(re.search(r"newest='(.*?)'", text)[1])
+        self.assertEqual([f"test ({one})" for one in newest], [name for name in ci_reuse.NEEDED if " " in name])
 
 
 @unittest.skipUnless(FOLDER.is_dir(), "no settings of GitHub here")
